@@ -118,3 +118,15 @@ TEST(Log, ARealtimeThreadQueuesAndDropsWhatDoesntFit) {
     EXPECT_NE(written.find("message 0\n"), std::string::npos);
     EXPECT_NE(written.find("messages from the audio thread were dropped"), std::string::npos);
 }
+
+TEST(Log, ARealtimeThreadLogsWithoutAComponent) {
+    extemp::log::set_level(Level::Info);
+    testing::internal::CaptureStderr();
+    std::thread([] {
+        extemp::log::mark_realtime_thread();
+        extemp::log::warn("no component");
+    }).join();
+    extemp::log::flush();
+    EXPECT_NE(testing::internal::GetCapturedStderr().find("warning: no component\n"),
+              std::string::npos);
+}

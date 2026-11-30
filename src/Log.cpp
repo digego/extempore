@@ -90,9 +90,10 @@ public:
         e.level = L;
         e.millis = Millis;
         e.componentLength = std::uint8_t(std::min(Component.size(), kComponentName));
-        std::memcpy(e.component, Component.data(), e.componentLength);
+        // string_view::copy, since memcpy from an empty view's null data() is UB
+        Component.copy(e.component, e.componentLength);
         e.length = std::uint16_t(std::min(Message.size(), kRealtimeMessage));
-        std::memcpy(e.text, Message.data(), e.length);
+        Message.copy(e.text, e.length);
         slot->seq.store(pos + 1, std::memory_order_release);
         return true;
     }
