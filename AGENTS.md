@@ -65,9 +65,17 @@ itself, and `tests/core/system.xtm` runs in a session, since it tests IPC.
 In addition, building the `aot_core` target (part of the default build) is a
 pretty good sign that things are working.
 
-NOTE: this project uses GitHub Actions (in particular the
-`.github/workflows/build-and-test.yml` workflow) to build and test on Linux
-(x64), macOS (arm64), and Windows (x64).
+## Compatibility
+
+Every change must build and work on all the platforms
+`.github/workflows/build-and-test.yml` tests: Linux (x64 and arm64), macOS
+(arm64) and Windows (x64). A feature or fix that works on only some of them
+needs Ben's go-ahead.
+
+Backwards compatibility matters much less. Break it for a real simplification or
+an unambiguous bugfix, and require recent toolchains, dependencies and OS
+versions where that helps. Keep a renamed or changed CLI option as an alias that
+prints a deprecation notice, where that's practical.
 
 ## Common tasks
 
