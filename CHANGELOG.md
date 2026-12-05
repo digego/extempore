@@ -3,6 +3,32 @@
 First, a confession: the Extempore maintainers (i.e. Andrew & Ben) have been
 really bad at keeping a changelog. But hopefully we'll be better in the future.
 
+## Unreleased
+
+Extempore can send what it is doing to a display, as OSC over UDP: the level and
+spectrum of the audio output, each piece of code as it is evaluated through
+nREPL, and events (a callback, a note of a pattern, anything with a name and a
+time). Start a session with `--telemetry`, or evaluate `(sys:telemetry-start)`
+in one which is running, and it goes to port 7770 on the same machine;
+`--telemetry-port` and `--telemetry-host` send it elsewhere.
+`extras/telemetry/display.py` draws it in a terminal pane: the spectrum, a level
+meter, a lane of marks for each name which has events, and the evals with
+whether each one worked. The telemetry guide in the docs has the messages, for
+anyone writing another display.
+
+`(telemetry:event name time duration . args)` sends an event. A `callback` which
+names its function with a symbol sends one, and so do the studio's patterns and
+the pattern language (`:>`) for each note, under the pattern's name.
+`callback-unreported` is `callback` without the event, which the libraries use
+for their clocks, polls and note-offs. `(sys:telemetry-send address arg ...)`
+sends any other OSC message to the same place.
+
+xtlang can read the audio output: `audio_tap_read` copies the newest frames of
+the device's output, as the mean of its channels, into a buffer.
+
+`rmap_helper` (in `libs/core/pattern-language.xtm`) takes the pattern's name as
+a new first argument.
+
 ## v0.13.0
 
 Extempore installs with one command, into a conventional layout. On macOS or
