@@ -66,6 +66,9 @@ static int64_t steadyNanoseconds() {
 
 static uint64_t AUDIO_DEVICE_START_OFFSET = 0;
 static double LAST_REALTIME_STAMP = 0.0;
+// With no device, a pass this overdue means the machine slept or stalled: the
+// time is not made up.
+constexpr std::chrono::seconds MAX_LAG(1);
 
 void TaskScheduler::run(TaskI* Task) {
     try {
@@ -113,6 +116,8 @@ void TaskScheduler::timeSlice() {
         UNIV::AUDIO_CLOCK_BASE.store(AudioDevice::CLOCKBASE.load());
     }
     LAST_REALTIME_STAMP = getRealTime();
+    auto start = std::chrono::steady_clock::now();
+    uint64_t passes = 0;
     do {
         m_lastPass.store(steadyNanoseconds());
         m_queueMutex.lock();
@@ -133,17 +138,30 @@ void TaskScheduler::timeSlice() {
             AUDIO_DEVICE_START_OFFSET = UNIV::TIME;
         }
         UNIV::TIME += frames;
+        if (UNIV::AUDIO_NONE) [[unlikely]] {
+            // Sleep until the next pass is due, a slice after the last one
+            // was, and not at all if it is overdue: a late wakeup (a coarse
+            // timer, a busy machine) is made up by the passes which follow,
+            // so TIME keeps to the wall clock.
+            ++passes;
+            auto due = start + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                   slice * double(passes));            const auto now = std::chrono::steady_clock::now();
+            if (now - due > MAX_LAG) {
+                start += now - due;
+                due = now;
+            }
+            std::this_thread::sleep_until(due);
+            continue;
+        }
         // Sleep for one slice, pulling in half of any drift against the wall
-        // clock (and, with a device, against the audio clock).
+        // clock and against the audio clock.
         const dseconds now(getRealTime());
         const dseconds drift = now - (dseconds(LAST_REALTIME_STAMP) + slice);
         LAST_REALTIME_STAMP = now.count();
-        dseconds delay = slice - drift / 2;
-        if (!UNIV::AUDIO_NONE) [[likely]] {
-            delay += dseconds(
-                (double(UNIV::TIME) - double(UNIV::DEVICE_TIME + AUDIO_DEVICE_START_OFFSET)) /
-                UNIV::SAMPLE_RATE / 2);
-        }
+        const dseconds delay =
+            slice - drift / 2 +
+            dseconds((double(UNIV::TIME) - double(UNIV::DEVICE_TIME + AUDIO_DEVICE_START_OFFSET)) /
+                     UNIV::SAMPLE_RATE / 2);
         if (delay > dseconds::zero()) {
             std::this_thread::sleep_for(
                 std::chrono::duration_cast<std::chrono::nanoseconds>(delay));

@@ -29,6 +29,10 @@ the device's output, as the mean of its channels, into a buffer.
 `rmap_helper` (in `libs/core/pattern-language.xtm`) takes the pattern's name as
 a new first argument.
 
+With `--no-audio`, the clock keeps to the wall clock. It used to run slow
+wherever the scheduler's sleeps ran long: at well under half speed on Windows,
+whose timer ticks every 15.6 ms.
+
 ## v0.13.0
 
 Extempore installs with one command, into a conventional layout. On macOS or
