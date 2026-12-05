@@ -270,6 +270,9 @@ class Usage(Scratch):
         )
         self.assert_usage_error("--sample-rate", "fast", mentions="whole number")
         self.assert_usage_error("--latency", "99999999999", mentions="too large")
+        self.assert_usage_error(
+            "--telemetry-port", "0", mentions="not a port to send to"
+        )
         self.assert_usage_error("--timediv", "4", mentions="is gone")
         self.assert_usage_error("--runtime", "/x", mentions="--share-dir")
 

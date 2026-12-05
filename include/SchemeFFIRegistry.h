@@ -69,6 +69,7 @@ std::span<const FFIEntry> regexDefs();
 std::span<const FFIEntry> sysDefs();
 std::span<const FFIEntry> sysDspDefs();
 std::span<const FFIEntry> sysZoneDefs();
+std::span<const FFIEntry> telemetryDefs();
 std::span<const FFIEntry> utilityDefs();
 
 // Write Text to s7's current output port: stdout by default, a string port

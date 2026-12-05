@@ -43,6 +43,32 @@
       (#_format #f "~A:~A" file line)
       (#_format #f "line ~A" line)))
 
+;; A display hears about each eval too, when telemetry is running
+;; (include/Telemetry.h):
+;;
+;;   /extempore/eval/start  is    a number for the eval, and its code (for a
+;;                                load-file, the file's name)
+;;   /extempore/eval/done   iss   that number; "ok", "error", "interrupted" or
+;;                                "time-limit"; and an error's message
+(define *nrepl:evals* 0)
+;; An eval which is interrupted, or runs out of time, never returns here: the
+;; server calls nrepl:stopped for it.
+(define *nrepl:eval-running* #f)
+
+(define (nrepl:eval-started shown)
+  (set! *nrepl:evals* (+ *nrepl:evals* 1))
+  (set! *nrepl:eval-running* #t)
+  (sys:telemetry-send "/extempore/eval/start" *nrepl:evals* shown))
+
+(define (nrepl:eval-done status detail)
+  (if *nrepl:eval-running*
+      (begin
+        (set! *nrepl:eval-running* #f)
+        (sys:telemetry-send "/extempore/eval/done" *nrepl:evals* status detail))))
+
+(define (nrepl:stopped reason)
+  (nrepl:eval-done reason ""))
+
 ;; An error ends the request: its report is logged, which reaches the console
 ;; and, as err, the client; then eval-error to the client.
 ;;
@@ -53,6 +79,7 @@
   (let ((kind (nrepl:->string tag))
         (message (sys:error-message tag info)))
     (log:emit 'error #f (sys:error-report-string tag info (nrepl:location file line)))
+    (nrepl:eval-done "error" message)
     (nrepl:send "ex" kind
                 "root-ex" kind
                 "status" '("eval-error")
@@ -242,11 +269,14 @@
   (let ((op (nrepl:get msg "op")))
     (cond
       ((equal? op "eval")
-       (nrepl:eval-code (nrepl:get msg "code") (nrepl:get msg "file") (nrepl:line msg) #f))
+       (nrepl:eval-started (nrepl:get msg "code"))
+       (nrepl:eval-code (nrepl:get msg "code") (nrepl:get msg "file") (nrepl:line msg) #f)
+       (nrepl:eval-done "ok" ""))
       ((equal? op "load-file")
-       (nrepl:eval-code (nrepl:get msg "file")
-                        (or (nrepl:get msg "file-path") (nrepl:get msg "file-name"))
-                        1 #t))
+       (let ((name (or (nrepl:get msg "file-path") (nrepl:get msg "file-name"))))
+         (nrepl:eval-started (#_format #f "load ~A" (or name "a file")))
+         (nrepl:eval-code (nrepl:get msg "file") name 1 #t)
+         (nrepl:eval-done "ok" "")))
       ((equal? op "completions")
        (nrepl:completions (nrepl:->string (nrepl:get msg "prefix" ""))))
       ((equal? op "lookup")

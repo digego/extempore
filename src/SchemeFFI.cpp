@@ -62,8 +62,8 @@ void initSchemeFFI(scheme* sc) {
     // twice --- but it is the order the groups were listed in before they
     // became separate translation units.
     const std::span<const FFIEntry> groups[] = {
-        utilityDefs(), ipcDefs(),  numberDefs(), sysDefs(),  sysDspDefs(),
-        sysZoneDefs(), miscDefs(), regexDefs(),  llvmDefs(), clockDefs(), nreplDefs(),
+        utilityDefs(), ipcDefs(),   numberDefs(), sysDefs(),   sysDspDefs(), sysZoneDefs(),
+        miscDefs(),    regexDefs(), llvmDefs(),   clockDefs(), nreplDefs(),  telemetryDefs(),
     };
     for (const auto& group : groups) {
         for (const auto& elem : group) {

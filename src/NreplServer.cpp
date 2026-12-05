@@ -864,7 +864,21 @@ void runRequest(scheme* Scheme, Request* Req, std::uint64_t MaxDuration) {
 
     Scheme->running_serial = 0;
     s_server->clearRunning(req->process);
-    switch (Scheme->stop_reason) {
+    // s7 abandons a stopped evaluation where it stands, so nrepl:handle never
+    // gets to say how the eval ended: nrepl:stopped does.
+    const scheme::StopReason stopped = Scheme->stop_reason;
+    if (stopped != scheme::StopReason::None) {
+        s7_pointer hook = s7_name_to_value(s7, "nrepl:stopped");
+        if (s7_is_procedure(hook)) {
+            const char* reason =
+                stopped == scheme::StopReason::Interrupted ? "interrupted" : "time-limit";
+            s7_pointer args = s7_list(s7, 1, s7_make_string(s7, reason));
+            const s7_int loc = s7_gc_protect(s7, args);
+            scheme_call(Scheme, hook, args, UNIV::TIME, MaxDuration);
+            s7_gc_unprotect_at(s7, loc);
+        }
+    }
+    switch (stopped) {
     case scheme::StopReason::Interrupted:
         req->reply(Dict{{"status", Value(statuses({"interrupted"}))}});
         break;

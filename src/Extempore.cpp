@@ -45,6 +45,7 @@
 #include "EXTLLVM.h"
 #include "CommandLine.h"
 #include "SchemeFFI.h"
+#include "Telemetry.h"
 
 #include "ExtemporeVersion.h"
 
@@ -150,6 +151,9 @@ struct Settings {
     std::uint16_t nrepl_port = extemp::nrepl::DEFAULT_PORT;
     bool nrepl_port_given = false;
     std::string nrepl_bind = "127.0.0.1";
+    bool telemetry = false;
+    std::string telemetry_host = extemp::telemetry::DEFAULT_HOST;
+    std::uint16_t telemetry_port = extemp::telemetry::DEFAULT_PORT;
     bool repl_mode = false;
     std::string sharedir;  // --share-dir, empty when not given
     // exec (without --wait) and compile: exit once the code has finished,
@@ -498,6 +502,20 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
         if (Inv.has("no-nrepl")) {
             settings.nrepl = false;
         }
+        settings.telemetry =
+            Inv.has("telemetry") || Inv.has("telemetry-port") || Inv.has("telemetry-host");
+        if (!set_whole(Inv, "telemetry-port", settings.telemetry_port)) {
+            status = 2;
+            return ParseResult::Exit;
+        }
+        if (settings.telemetry_port == 0) {
+            std::cerr << "extempore: --telemetry-port 0 is not a port to send to" << std::endl;
+            status = 2;
+            return ParseResult::Exit;
+        }
+        if (const auto host = Inv.get("telemetry-host")) {
+            settings.telemetry_host = std::string(*host);
+        }
         if (Inv.has("no-legacy-server")) {
             UNIV::LEGACY_SERVER = false;
         }
@@ -701,6 +719,16 @@ EXPORT int extempore_init(int argc, char** argv) {
         }
         extemp::log::flush();
         std::_Exit(1);
+    }
+
+    // Asked for by name, so worth stopping for, as the nREPL port is.
+    if (settings.telemetry) {
+        std::string reason;
+        if (!extemp::telemetry::start(settings.telemetry_host, settings.telemetry_port, reason)) {
+            extemp::log::error("--telemetry: {}", reason);
+            extemp::log::flush();
+            std::_Exit(1);
+        }
     }
 
     if (settings.repl_mode) {

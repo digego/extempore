@@ -354,6 +354,7 @@ set(EXTEMPORE_SOURCES
     src/SchemeREPL.cpp
     src/NreplServer.cpp
     src/TaskScheduler.cpp
+    src/Telemetry.cpp
     src/EXTRegex.cpp
     src/UNIV.cpp
     src/Log.cpp)
