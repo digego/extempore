@@ -4,8 +4,8 @@ title: Telemetry
 
 Extempore can report what it is doing as
 [OSC](https://opensoundcontrol.stanford.edu) messages over UDP, for a display to
-draw: the level and spectrum of the audio output, and each piece of code as it
-is evaluated.
+draw: the level and spectrum of the audio output, each piece of code as it is
+evaluated, and each callback as it is scheduled.
 
 Run the display in one terminal pane:
 
@@ -19,10 +19,10 @@ and start extempore with `--telemetry` in another:
 extempore --telemetry
 ```
 
-The display draws the spectrum, a level meter, and the evals with a mark for
-whether each one worked. It uses block characters in 24-bit colour, so it runs
-in a pane of the terminal you perform in. It needs
-[uv](https://docs.astral.sh/uv/).
+The display draws the spectrum, a level meter, a lane for each function which is
+being called back, and the evals with a mark for whether each one worked. It
+uses block characters in 24-bit colour, so it runs in a pane of the terminal you
+perform in. It needs [uv](https://docs.astral.sh/uv/).
 
 ## Where it goes
 
@@ -58,6 +58,7 @@ for each block of audio.
 | `/extempore/audio/spectrum` | 64 × `f`  | the level in dB of 64 bands, evenly spaced in pitch, 30 Hz--16 kHz |
 | `/extempore/eval/start`     | `is`      | a number for the eval, and its code                                |
 | `/extempore/eval/done`      | `iss`     | that number, how it ended, and an error's message                  |
+| `/extempore/callback`       | `sffs`    | a callback's name, when it runs, when it is for, and its arguments |
 
 The two audio messages go out sixty times a second, from a thread of their own,
 for whatever DSP is running. They measure the mean of the output channels, so
@@ -68,6 +69,45 @@ An eval ends as `ok`, `error`, `interrupted` or `time-limit`. The code of a
 `load-file` is reported as `load` and the file's name. Only evals which arrive
 through the [nREPL server](/guides/nrepl/) are reported, which is how the
 editors send them.
+
+## Callbacks
+
+Every `callback` made from Scheme is reported as it is scheduled, with its two
+times in seconds from now and its arguments as text. The display gives each
+function a lane, with a mark for each callback moving across it: a loop appears
+when it starts, shows its rhythm, and goes a few seconds after it stops calling
+itself back.
+
+A callback has a name when it was given one, as `'bass-loop` is here:
+
+```scheme
+(define bass-loop
+  (lambda (beat dur)
+    (play-note (*metro* beat) bass 36 80 dur)
+    (callback (*metro* (+ beat (* .5 dur))) 'bass-loop (+ beat dur) dur)))
+```
+
+This loop is called back half a duration before the beat its note plays on,
+which is the usual way to leave it time to work. The display should draw it on
+the beat, so the message carries a second time, the one the callback is for.
+`telemetry:callback-due` (in `runtime/scheme.xtm`) finds it in the first
+argument, when that is a beat of `*metro*` within eight beats of the callback,
+or a time in samples within a minute of it. Otherwise the callback is for the
+time it runs. For a piece which passes its time some other way, redefine it:
+
+```scheme
+;; this piece's callbacks pass their time as the last argument, in samples
+(define (telemetry:callback-due time args)
+  (if (pair? args) (car (reverse args)) time))
+```
+
+With telemetry off, `callback` costs what it did. With it on, each one takes 5
+to 9 microseconds longer to schedule (measured over 100,000 of them on one
+machine), which doesn't move the time it runs. Callbacks scheduled from xtlang
+aren't reported.
+
+The display leaves out the note-offs which the instruments schedule for
+themselves (`xtm_...`) and the studio's clock (`studio:tick`).
 
 ## Sending your own messages
 
