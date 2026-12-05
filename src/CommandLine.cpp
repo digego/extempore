@@ -110,7 +110,7 @@ const std::vector<Subcommand>& subcommands() {
               "port for the legacy eval server [7099]; the utility process takes N-1"},
              {"no-legacy-server", Kind::Flag, "", "don't start the legacy eval server"},
              {"telemetry", Kind::Flag, "",
-              "send a display the audio's level and spectrum, and each eval, as OSC"},
+              "send a display the audio's level and spectrum, and each eval and callback, as OSC"},
              {"telemetry-port", Kind::Whole, "N",
               "the UDP port to send telemetry to [7770]; implies --telemetry"},
              {"telemetry-host", Kind::Text, "HOST",

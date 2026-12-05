@@ -237,8 +237,50 @@
 ;(define (call-render-cpp . args)
 ;    (call-cpp-at-time (car args) *au:audiounit-queue* (cadr args) (cddr args) (current-environment)))
 
+;; A display hears about each callback as it is scheduled, when telemetry is
+;; running (include/Telemetry.h):
+;;
+;;   /extempore/callback  sffs  the function's name (empty unless the callback
+;;                              named it with a symbol), the seconds until it
+;;                              runs, the seconds until the time it is for,
+;;                              and its arguments as text
+;;
+;; A temporal recursion calls itself back ahead of the time it is for, to
+;; leave itself time to work:
+;;
+;;   (callback (*metro* (+ beat (* .5 dur))) 'loop (+ beat dur) dur)
+;;
+;; runs half a duration before the beat its notes play on. A display should
+;; draw it on that beat, so telemetry:callback-due looks for the time a
+;; callback is for in its first argument: a time in samples in the minute
+;; after the callback runs, or a beat of *metro* in the eight beats after it.
+;; (Any wider, and a pitch or a count passed first would too often be taken
+;; for a beat.) Without one the callback is for the time it runs. Redefine
+;; telemetry:callback-due for a piece which passes its time some other way.
+(define (telemetry:callback-due time args)
+  (let ((first (and (pair? args) (car args))))
+    (cond ((not (real? first)) time)
+          ((<= time first (+ time (* 60 *au:samplerate*))) first)
+          ((defined? '*metro*)
+           (let ((beat-time (*metro* first)))
+             (if (<= time beat-time (+ time (*metro* 'dur 8))) beat-time time)))
+          (else time))))
+
+;; An error in here mustn't cost the callback it is reporting.
+(define (telemetry:callback time func args)
+  (*s7-catch* #t
+              (lambda ()
+                (let ((seconds (lambda (t) (/ (- t (now)) (* 1.0 *au:samplerate*)))))
+                  (sys:telemetry-send "/extempore/callback"
+                                      (if (symbol? func) func "")
+                                      (seconds time)
+                                      (seconds (telemetry:callback-due time args))
+                                      (#_object->string args #t 100))))
+              (lambda args #f)))
+
 ;; send tasks for normal execution as callback tasks
 (define (callback time func . args)
+  (if (sys:telemetry-running?) (telemetry:callback time func args))
   (let ((payload (if (symbol? func)
                      (cons callback-adapter (cons func args))
                      (cons func args))))
