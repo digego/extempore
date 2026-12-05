@@ -186,7 +186,7 @@ def apply(state: State, address: str, args: list, now: float) -> None:
                     entry.detail = args[2] if len(args) > 2 else ""
                     break
         case "/extempore/callback":
-            name, _runs_in, due_in, arguments = args
+            name, due_in, arguments = args
             if HIDDEN.match(name):
                 return
             name = name or ANONYMOUS

@@ -58,7 +58,7 @@ for each block of audio.
 | `/extempore/audio/spectrum` | 64 × `f`  | the level in dB of 64 bands, evenly spaced in pitch, 30 Hz--16 kHz |
 | `/extempore/eval/start`     | `is`      | a number for the eval, and its code                                |
 | `/extempore/eval/done`      | `iss`     | that number, how it ended, and an error's message                  |
-| `/extempore/callback`       | `sffs`    | a callback's name, when it runs, when it is for, and its arguments |
+| `/extempore/callback`       | `sfs`     | a callback's name, the seconds until it is due, and its arguments  |
 
 The two audio messages go out sixty times a second, from a thread of their own,
 for whatever DSP is running. They measure the mean of the output channels, so
@@ -72,8 +72,8 @@ editors send them.
 
 ## Callbacks
 
-Every `callback` made from Scheme is reported as it is scheduled, with its two
-times in seconds from now and its arguments as text. The display gives each
+Every `callback` made from Scheme is reported as it is scheduled, with the
+seconds until it is due and its arguments as text. The display gives each
 function a lane, with a mark for each callback moving across it: a loop appears
 when it starts, shows its rhythm, and goes a few seconds after it stops calling
 itself back.
@@ -87,22 +87,19 @@ A callback has a name when it was given one, as `'bass-loop` is here:
     (callback (*metro* (+ beat (* .5 dur))) 'bass-loop (+ beat dur) dur)))
 ```
 
-This loop is called back half a duration before the beat its note plays on,
-which is the usual way to leave it time to work. The display should draw it on
-the beat, so the message carries a second time, the one the callback is for.
-`telemetry:callback-due` (in `runtime/scheme.xtm`) finds it in the first
-argument, when that is a beat of `*metro*` within eight beats of the callback,
-or a time in samples within a minute of it. Otherwise the callback is for the
-time it runs. For a piece which passes its time some other way, redefine it:
+A callback is due when it runs. This loop runs half a duration before the beat
+its note plays on, so its marks are that much ahead of its sound. For a piece
+written this way, redefine `telemetry:callback-due` (in `runtime/scheme.xtm`) to
+return the time, in samples, to draw each callback at:
 
 ```scheme
-;; this piece's callbacks pass their time as the last argument, in samples
+;; this piece's callbacks pass their beat as the first argument
 (define (telemetry:callback-due time args)
-  (if (pair? args) (car (reverse args)) time))
+  (if (and (pair? args) (real? (car args))) (*metro* (car args)) time))
 ```
 
-With telemetry off, `callback` costs what it did. With it on, each one takes 5
-to 9 microseconds longer to schedule (measured over 100,000 of them on one
+With telemetry off, `callback` costs what it did. With it on, each one takes 4
+to 7 microseconds longer to schedule (measured over 100,000 of them on one
 machine), which doesn't move the time it runs. Callbacks scheduled from xtlang
 aren't reported.
 

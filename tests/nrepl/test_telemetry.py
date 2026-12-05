@@ -249,52 +249,36 @@ class Callbacks(unittest.TestCase):
         return self.listener.wait_for("/extempore/callback", lambda a: a[0] == name)
 
     def test_a_callback_is_reported_with_its_name_time_and_arguments(self) -> None:
-        _name, runs_in, due_in, arguments = self.scheduled(
+        _name, due_in, arguments = self.scheduled(
             "(callback (+ (now) (* 2 *samplerate*)) 'telemetry-noop 'a \"b\" 3/4)",
             "telemetry-noop",
         )
-        self.assertAlmostEqual(runs_in, 2.0, delta=0.2)
-        # nothing in its arguments says it is for any other time
-        self.assertEqual(due_in, runs_in)
+        self.assertAlmostEqual(due_in, 2.0, delta=0.2)
         self.assertEqual(arguments, '(a "b" 3/4)')
 
-    def test_a_temporal_recursion_is_for_the_beat_it_passes_itself(self) -> None:
-        # the standard pattern: called back half a duration before its beat
-        _name, runs_in, due_in, _arguments = self.scheduled(
-            """(let ((beat (+ (*metro* 'get-beat) 8)) (dur 2))
-                 (callback (*metro* (- beat (* .5 dur))) 'telemetry-noop beat dur 'beat))""",
+    def test_a_piece_can_say_when_its_callbacks_are_due(self) -> None:
+        # a temporal recursion called back half a duration before its beat,
+        # which it passes itself first
+        _name, due_in, _arguments = self.scheduled(
+            """(let ((kept telemetry:callback-due)
+                     (beat (+ (*metro* 'get-beat) 8)))
+                 (set! telemetry:callback-due (lambda (time args) (*metro* (car args))))
+                 (callback (+ (now) *samplerate*) 'telemetry-noop beat 'beat)
+                 (set! telemetry:callback-due kept))""",
             "telemetry-noop",
         )
         with self.xtm.client() as c:
             (tempo,) = values(c.request(op="eval", code="(*metro* 'get-tempo)"))
-        self.assertAlmostEqual(due_in - runs_in, 60.0 / float(tempo), delta=0.01)
-
-    def test_or_for_the_time_in_samples_it_passes_itself(self) -> None:
-        _name, runs_in, due_in, _arguments = self.scheduled(
-            """(let ((time (+ (now) (* 4 *samplerate*))))
-                 (callback (- time *samplerate*) 'telemetry-noop time 'samples))""",
-            "telemetry-noop",
-        )
-        self.assertAlmostEqual(due_in - runs_in, 1.0, delta=0.01)
-
-    def test_a_first_argument_which_is_no_time_changes_nothing(self) -> None:
-        # a pitch, say, or a beat too far off to be what the callback is for
-        far = "(+ (*metro* 'get-beat) 9 (/ (*metro* 'get-tempo) 60))"
-        for argument in ("0.5", "-1", "'c4", "(list 1 2)", far):
-            _name, runs_in, due_in, _arguments = self.scheduled(
-                f"(callback (+ (now) *samplerate*) 'telemetry-noop {argument})",
-                "telemetry-noop",
-            )
-            self.assertEqual(due_in, runs_in, argument)
+        self.assertAlmostEqual(due_in, 8 * 60.0 / float(tempo), delta=0.5)
 
     def test_a_function_which_was_not_named_has_no_name(self) -> None:
-        _name, _runs_in, _due_in, arguments = self.scheduled(
+        _name, _due_in, arguments = self.scheduled(
             "(callback (+ (now) *samplerate*) telemetry-noop 'unnamed)", ""
         )
         self.assertEqual(arguments, "(unnamed)")
 
     def test_long_arguments_are_cut_short(self) -> None:
-        _name, _runs_in, _due_in, arguments = self.scheduled(
+        _name, _due_in, arguments = self.scheduled(
             "(callback (+ (now) *samplerate*) 'telemetry-noop (make-string 500 #\\a))",
             "telemetry-noop",
         )
