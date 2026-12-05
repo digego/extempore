@@ -401,12 +401,6 @@ def timeline(lane: Lane, width: int, clock: int, rate: int) -> str:
             )
         else:
             cells.append(shade(lane.colour, brightness) + ("█" if count > 4 else "▌"))
-    # an event too far off to be on the strip yet: say how long it will be
-    coming = [(start - clock) / rate for start, _ in lane.events if start > clock]
-    if coming and min(coming) > FUTURE_SECONDS:
-        wait = f"{min(coming):.0f}s"
-        if len(wait) < width - int(now_column) - 1:
-            cells[width - len(wait) :] = [DIM + wait]
     return "".join(cells)
 
 
@@ -417,12 +411,7 @@ def lane_rows(
     event's arguments; and its timeline."""
     if height <= 0 or not lanes:
         return []
-    # with more lanes than rows, the ones with the latest news
-    latest = {
-        lane.name
-        for lane in sorted(lanes, key=lambda lane: lane.events[-1][0])[-height:]
-    }
-    shown = [lane for lane in lanes if lane.name in latest]
+    shown = lanes[:height]
     name_width = min(max(len(lane.name) for lane in shown), max(width // 4, 4))
     args_width = (
         min(max(len(lane.args) for lane in shown), width // 5) if width >= 60 else 0
