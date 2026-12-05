@@ -7,7 +7,8 @@
 
 Extempore sends its telemetry as OSC over UDP (include/Telemetry.h has the
 messages). This listens for it and draws the spectrum and level of the audio
-output, and the code as it is evaluated. Run it in a terminal pane:
+output, a lane for each function which is being called back, and the code as it
+is evaluated. Run it in a terminal pane:
 
     extras/telemetry/display.py
 
@@ -29,6 +30,7 @@ import socket
 import struct
 import sys
 import time
+from collections import deque
 from dataclasses import dataclass, field
 
 FPS = 60
@@ -49,6 +51,20 @@ LEVEL_FLOOR_DB = -60.0
 # how fast the bars fall, in dB per second (they rise at once)
 FALL_DB_PER_SECOND = 90.0
 
+# A lane shows this many seconds either side of now: more of the past, where
+# the rhythm of what has just sounded is, than of the future, which a temporal
+# recursion only knows a callback or two ahead.
+PAST_SECONDS = 3.0
+FUTURE_SECONDS = 1.5
+# how wide a callback's mark is, in columns, and how long its lane's name
+# stays lit after it
+MARK_COLUMNS = 0.75
+FLASH_SECONDS = 0.25
+# callbacks which get no lane: the note-offs an instrument schedules for itself,
+# and the studio's clock
+HIDDEN = re.compile(r"^(xtm_|studio:tick$)")
+ANONYMOUS = "(lambda)"
+
 RESET = "\x1b[0m"
 ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 DIM = "\x1b[38;2;110;110;120m"
@@ -60,6 +76,17 @@ BUSY = "\x1b[38;2;240;200;110m"
 # the spectrum's colours, bottom row to top
 LOW_COLOUR = (40, 130, 200)
 HIGH_COLOUR = (250, 120, 170)
+
+# a colour for each lane, in the order they appear
+LANE_COLOURS = [
+    (250, 180, 90),
+    (120, 200, 230),
+    (240, 130, 170),
+    (150, 220, 140),
+    (190, 160, 250),
+    (240, 220, 120),
+]
+LEFT_BLOCKS = " ▏▎▍▌▋▊▉█"
 
 
 # --- OSC ---------------------------------------------------------------------
@@ -115,6 +142,17 @@ class Eval:
 
 
 @dataclass
+class Lane:
+    """One function which is being called back."""
+
+    name: str
+    colour: tuple[int, int, int]
+    args: str = ""
+    # when each callback is for, by this program's clock, oldest first
+    due: deque[float] = field(default_factory=lambda: deque(maxlen=512))
+
+
+@dataclass
 class State:
     bands: list[float] = field(default_factory=list)  # dB, as received
     shown: list[float] = field(default_factory=list)  # dB, per column, as drawn
@@ -122,6 +160,8 @@ class State:
     peak: float = -100.0
     shown_peak: float = -100.0
     evals: list[Eval] = field(default_factory=list)
+    lanes: dict[str, Lane] = field(default_factory=dict)  # in the order they appeared
+    lanes_made: int = 0
     heard: float = 0.0  # when the last message arrived
 
 
@@ -145,6 +185,28 @@ def apply(state: State, address: str, args: list, now: float) -> None:
                     entry.status = args[1]
                     entry.detail = args[2] if len(args) > 2 else ""
                     break
+        case "/extempore/callback":
+            name, _runs_in, due_in, arguments = args
+            if HIDDEN.match(name):
+                return
+            name = name or ANONYMOUS
+            if name not in state.lanes:
+                colour = LANE_COLOURS[state.lanes_made % len(LANE_COLOURS)]
+                state.lanes[name] = Lane(name, colour)
+                state.lanes_made += 1
+            lane = state.lanes[name]
+            lane.args = arguments.removeprefix("(").removesuffix(")")
+            lane.due.append(now + due_in)
+
+
+def forget(state: State, now: float) -> None:
+    """Drop the callbacks which have left the lanes, and the lanes with none
+    left: a function which has stopped calling itself back."""
+    for name, lane in list(state.lanes.items()):
+        while lane.due and lane.due[0] < now - PAST_SECONDS:
+            lane.due.popleft()
+        if not lane.due:
+            del state.lanes[name]
 
 
 # --- drawing -----------------------------------------------------------------
@@ -268,6 +330,82 @@ def eval_rows(evals: list[Eval], width: int, height: int) -> list[str]:
     return [""] * (height - len(rows)) + rows
 
 
+def shade(colour: tuple[int, int, int], brightness: float) -> str:
+    red, green, blue = (round(min(part * brightness, 255)) for part in colour)
+    return f"\x1b[38;2;{red};{green};{blue}m"
+
+
+def timeline(lane: Lane, width: int, now: float) -> str:
+    """A lane's callbacks as marks on a strip of time: the past to the left of
+    a line for now, the future to the right, each mark moving left as its time
+    comes and goes. Marks are placed to an eighth of a column."""
+    per_second = width / (PAST_SECONDS + FUTURE_SECONDS)
+    now_column = PAST_SECONDS * per_second
+    covered = [False] * (width * 8)
+    for due in lane.due:
+        start = round((now_column + (due - now) * per_second) * 8)
+        for eighth in range(
+            max(start, 0), min(start + round(MARK_COLUMNS * 8), width * 8)
+        ):
+            covered[eighth] = True
+    cells = []
+    for column in range(width):
+        eighths = covered[column * 8 : column * 8 + 8]
+        count = sum(eighths)
+        if count == 0:
+            cells.append(DIM + "│" if column == int(now_column) else " ")
+            continue
+        # what is to come is dim; what has sounded starts bright and fades
+        if column > now_column:
+            brightness = 0.55
+        else:
+            brightness = 0.35 + 0.65 * (column + 1) / (now_column + 1)
+        if all(eighths[:count]):  # filled from its left edge
+            glyph = LEFT_BLOCKS[count]
+        elif all(eighths[8 - count :]):  # from its right: the left block, reversed
+            glyph = "\x1b[7m" + LEFT_BLOCKS[8 - count] + "\x1b[27m"
+        else:
+            glyph = "█" if count > 4 else "▌"
+        cells.append(shade(lane.colour, brightness) + glyph)
+    # a callback too far off to be on the strip yet: say how long it will be
+    coming = [due - now for due in lane.due if due > now]
+    if coming and min(coming) > FUTURE_SECONDS:
+        wait = f"{min(coming):.0f}s"
+        if len(wait) < width - int(now_column) - 1:
+            cells[width - len(wait) :] = [DIM + wait]
+    return "".join(cells)
+
+
+def lane_rows(lanes: list[Lane], width: int, height: int, now: float) -> list[str]:
+    """A row for each lane: its name, lit as each callback's time comes; its
+    arguments; and its timeline."""
+    if height <= 0 or not lanes:
+        return []
+    # with more lanes than rows, the ones with the latest news
+    latest = {
+        lane.name for lane in sorted(lanes, key=lambda lane: lane.due[-1])[-height:]
+    }
+    shown = [lane for lane in lanes if lane.name in latest]
+    name_width = min(max(len(lane.name) for lane in shown), max(width // 4, 4))
+    args_width = (
+        min(max(len(lane.args) for lane in shown), width // 5) if width >= 60 else 0
+    )
+    strip_width = width - name_width - 1 - (args_width + 1 if args_width else 0)
+    rows = []
+    for lane in shown:
+        sounded = [due for due in lane.due if due <= now]
+        lit = max(1.0 - (now - sounded[-1]) / FLASH_SECONDS, 0.0) if sounded else 0.0
+        row = shade(lane.colour, 0.6 + 0.9 * lit) + clip(lane.name, name_width).ljust(
+            name_width
+        )
+        if args_width:
+            row += " " + DIM + clip(lane.args, args_width).ljust(args_width)
+        if strip_width >= 8:
+            row += " " + timeline(lane, strip_width, now)
+        rows.append(row)
+    return rows
+
+
 def frame(state: State, width: int, height: int, now: float, port: int) -> str:
     """Everything on screen, as one string to write."""
     if now - state.heard > 2.0:
@@ -283,9 +421,13 @@ def frame(state: State, width: int, height: int, now: float, port: int) -> str:
         lines = [""] * top + [DIM + clip(line, width).center(width) for line in waiting]
         lines += [""] * (height - len(lines))
     else:
-        spectrum_height = max(min(height // 2, 16), 2)
+        # the spectrum and the meter, then the lanes, and the evals in what is
+        # left, with three rows kept for them
+        spectrum_height = max(min(height // 3, 12), 2)
         lines = spectrum_rows(state.shown, spectrum_height)
         lines.append(level_row(state.rms, state.shown_peak, width))
+        lanes = list(state.lanes.values())
+        lines += lane_rows(lanes, width, height - len(lines) - 3, now)
         lines += eval_rows(state.evals, width, height - len(lines))
     # Home, then each line and a clear to its end: nothing is erased before it
     # is redrawn, so there is nothing to flicker. A line which fills the width
@@ -344,6 +486,7 @@ def main() -> None:
                     pass  # not a message this understands: draw the rest
 
         now = time.monotonic()
+        forget(state, now)
         width, height = shutil.get_terminal_size()
         state.shown = fall(
             state.shown, columns_from_bands(state.bands, width), now - last
