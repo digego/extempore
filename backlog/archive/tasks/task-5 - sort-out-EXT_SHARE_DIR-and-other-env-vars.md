@@ -3,8 +3,8 @@ id: task-5
 title: sort out EXT_SHARE_DIR and other env vars
 status: To Do
 assignee: []
-created_date: "2025-12-16 10:38"
-updated_date: "2025-12-17 05:52"
+created_date: '2025-12-16T10:38:00Z'
+updated_date: '2026-12-05T12:15:57Z'
 labels: []
 dependencies: []
 ---
@@ -12,11 +12,9 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-
 Consolidate environment variables to use consistent `EXTEMPORE_*` naming, add
 runtime path override via `EXTEMPORE_PATH`, and implement default CLI args via
 `EXTEMPORE_ARGS`.
-
 <!-- SECTION:DESCRIPTION:END -->
 
 It'd be simpler to just move to:
@@ -51,7 +49,6 @@ still needed or can be removed.
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-
 ## Background
 
 ### Current state of SHARE_DIR
@@ -291,5 +288,10 @@ std::cout << "  EXTEMPORE_MIDI_OUT_DEVICE: default MIDI output device name" << s
 | Variable       | Reason                                                                |
 | -------------- | --------------------------------------------------------------------- |
 | `EXT_LLVM_DIR` | Dead code --- `get-llvm-path` never called; LLVM linked at build time |
-
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Archived by audit 2026-12-05: the share dir is now found from the executable (include/ext/ShareDir.h, 4fd09456) with --share-dir as the override, so the EXTEMPORE_PATH/EXTEMPORE_ARGS plan and its SimpleOpt-based code no longer fit. Left over: the dead get-llvm-path in runtime/xtc-aot.xtm and the EXT_MIDI_*_DEVICE_NAME names in examples/sharedsystem/midisetup.xtm.
+<!-- SECTION:NOTES:END -->

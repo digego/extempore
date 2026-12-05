@@ -1,10 +1,10 @@
 ---
 id: TASK-055
-title: "Fix #315: pointer-depth loss binding generic type-variable tuple fields"
-status: To Do
+title: 'Fix #315: pointer-depth loss binding generic type-variable tuple fields'
+status: Done
 assignee: []
-created_date: "2026-06-08 06:10"
-updated_date: "2026-06-08 09:58"
+created_date: '2026-06-08T06:10:00Z'
+updated_date: '2026-12-05T12:15:49Z'
 labels:
   - xtlang
   - compiler
@@ -15,7 +15,6 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-
 Phase 1 of the task-054 redesign (see backlog/docs/doc-001). Localised fix for
 #315 and its bug class (depth>=1 type-variable tuple fields absorb a spurious
 pointer level). Root cause: impc:ti:reverse-set-bangs-from-reified
@@ -25,27 +24,23 @@ pointer depth first; the depth was lost at runtime/llvmir.xtm:591 where a
 bang-type field collapses to a bare symbol. Fix recovers the declared depth from
 the maximized generic type's field strings and strips it before binding. Closes
 the rehomed task-053 AC#4.
-
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
-
 <!-- AC:BEGIN -->
-
-- [ ] #1 #315 repro pset! into generic tuple type-checks and runs
-- [ ] #2 Bug class A (depth-2), B (typevar return type), C (multiple mixed-depth
+- [x] #1 #315 repro pset! into generic tuple type-checks and runs
+- [x] #2 Bug class A (depth-2), B (typevar return type), C (multiple mixed-depth
       vars) compile correctly
-- [ ] #3 Regression test added to the test harness covering the bug class
-- [ ] #4 Full libs-core and libs-external suites stay green; stdlib (adt/std)
+- [x] #3 Regression test added to the test harness covering the bug class
+- [x] #4 Full libs-core and libs-external suites stay green; stdlib (adt/std)
       still loads
-- [ ] #5 No spurious pointer level: final specialised signature is
+- [x] #5 No spurious pointer level: final specialised signature is
     [void,Test315{i64}*,i64,i64]\*
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-
 FOUNDATION BUILT (commits f0ad6388, 543d0a53). Added the canonical pretty<->term
 parser/renderer (impc:type:from-pretty / to-pretty, surface round-trip tested
 incl. bang vars) -- the prereq for routing reification through apply-subst.
@@ -80,4 +75,5 @@ handles it for subsystem 1 but 2 and 3 need the same discipline. Recommend
 treating the type-path as its own follow-up rather than continuing to grind
 sites.
 
+Closed by audit 2026-12-05: the function path was fixed in 9a16c07f and the type path in 49704dc8 (TASK-058, Done); the #315 class locks (gsig315, Csn315, CsnDeep, CsnTwo) are in tests/core/generics.xtm from line 274.
 <!-- SECTION:NOTES:END -->

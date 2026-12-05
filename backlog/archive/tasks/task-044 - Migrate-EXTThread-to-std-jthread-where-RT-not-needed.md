@@ -1,10 +1,10 @@
 ---
 id: TASK-044
-title: "Migrate EXTThread to std::jthread where RT not needed"
+title: Migrate EXTThread to std::jthread where RT not needed
 status: To Do
 assignee: []
-created_date: "2026-04-19 02:05"
-updated_date: "2026-04-19 03:40"
+created_date: '2026-04-19T02:05:00Z'
+updated_date: '2026-12-05T12:15:58Z'
 labels:
   - cpp
   - refactor
@@ -15,7 +15,6 @@ priority: medium
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-
 EXTThread was kept in #419 because it provides platform-specific realtime
 scheduling (SCHED_RR on Linux, THREAD_TIME_CONSTRAINT_POLICY on macOS) and a
 subsume-current-thread mode that std::thread doesn't natively offer.
@@ -52,3 +51,9 @@ Remaining candidates (safe by inspection, not yet touched):
     construct-with-callable idiom; touches OSC::startSender / startReceiver call
     sites.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Archived by audit 2026-12-05: EXTThread was rebuilt as a std::thread wrapper with a cooperative stop flag and a joining destructor (1f8bbd60, 8792a336), and std::jthread needs -fexperimental-library on Apple libc++ (8792a336), so migrating TaskScheduler and OSC to std::jthread no longer gains anything.
+<!-- SECTION:NOTES:END -->

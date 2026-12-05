@@ -1,10 +1,10 @@
 ---
 id: TASK-039
-title: "RAII conversion: audio/scheme thread ownership"
+title: 'RAII conversion: audio/scheme thread ownership'
 status: To Do
 assignee: []
-created_date: "2026-04-19 02:04"
-updated_date: "2026-04-19 03:40"
+created_date: '2026-04-19T02:04:00Z'
+updated_date: '2026-12-05T12:15:58Z'
 labels:
   - cpp
   - refactor
@@ -15,7 +15,6 @@ priority: medium
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-
 Convert remaining owning raw pointers to unique_ptr/value types. Follow-up from
 the 2026-04-19 C++ modernisation PR (#419):
 
@@ -38,5 +37,10 @@ Still to do:
       alternative per case differs.
 
 See docs/superpowers/plans/2026-04-19-cpp-modernisation.md §5 for context.
-
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Archived by audit 2026-12-05: the SchemeREPL registry is non-owning and mutex-guarded with real teardown (61f56a69), and the April modernisation plan this pointed at was deleted as done (c2714320). SchemeTask::m_ptr is still void*, and gained the NREPL task type (d28eee3e) without a variant; reopen if that refactor is still wanted.
+<!-- SECTION:NOTES:END -->
