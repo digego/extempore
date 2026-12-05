@@ -154,6 +154,7 @@ export default defineConfig({
             { label: "Overview", slug: "guides" },
             { label: "Editor support", slug: "guides/editor-support" },
             { label: "The nREPL server", slug: "guides/nrepl" },
+            { label: "Telemetry", slug: "guides/telemetry" },
             { label: "The studio", slug: "guides/studio" },
             { label: "Pattern language", slug: "guides/pattern-language" },
             { label: "Analogue synth", slug: "guides/analogue-synth" },
