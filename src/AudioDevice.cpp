@@ -253,6 +253,7 @@ void AudioDevice::processFrames(const float* InputBuffer, float* OutputBuffer,
     sched->setFrames(FramesPerBuffer);
     sched->tick();
     renderFrames(InputBuffer, OutputBuffer, FramesPerBuffer);
+    m_tap.write(OutputBuffer, FramesPerBuffer, UNIV::CHANNELS);
 }
 
 void AudioDevice::renderFrames(const float* InputBuffer, float* OutputBuffer,

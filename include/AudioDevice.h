@@ -50,6 +50,7 @@
 #include <vector>
 #include "UNIV.h"
 #include "EXTThread.h"
+#include "ext/AudioTap.h"
 
 typedef float SAMPLE;
 
@@ -185,6 +186,12 @@ class AudioDevice {
         m_overflows.fetch_add(1, std::memory_order_relaxed);
     }
 
+    // A mono copy of what the device is playing (ext/AudioTap.h). Offline
+    // renders don't feed it.
+    AudioTap& tap() {
+        return m_tap;
+    }
+
     // FileAudioDriver hooks (extempore render). These are no-ops
     // unless start() opened the file named by UNIV::AUDIO_OUTFILE_PATH.
     // startFileDriver() begins rendering, and is called once the primary
@@ -225,6 +232,7 @@ class AudioDevice {
     std::atomic<unsigned char> m_toggle;
     std::atomic<uint64_t> m_underflows;
     std::atomic<uint64_t> m_overflows;
+    AudioTap m_tap;
 
     static AudioDevice SINGLETON;
 };

@@ -1,4 +1,5 @@
 add_executable(extempore_cpp_unit
+    audiotap_test.cpp
     univ_test.cpp
     sharedir_test.cpp
     netutil_test.cpp

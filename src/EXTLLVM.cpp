@@ -96,6 +96,7 @@
 #include <cstdarg>
 #include <ctime>
 
+#include <AudioDevice.h>
 #include <EXTLLVM.h>
 #include <ExtemporeVersion.h>
 #include <ext/NetUtil.h>
@@ -1071,6 +1072,20 @@ EXPORT double audio_clock_base() {
 
 EXPORT double audio_clock_now() {
     return extemp::UNIV::AUDIO_CLOCK_NOW;
+}
+
+// CATEGORY: audio tap
+
+// Copy the newest Count frames of the audio output (the mean of its channels)
+// into Out, oldest first, and return how many frames the tap has seen: see
+// ext/AudioTap.h. The first call switches the tap on, so it reads silence.
+EXPORT int64_t audio_tap_read(float* Out, int64_t Count) {
+    extemp::AudioTap& tap = extemp::AudioDevice::I()->tap();
+    tap.enable();
+    if (!Out || Count <= 0) {
+        return int64_t(tap.written());
+    }
+    return int64_t(tap.read(Out, size_t(Count)));
 }
 
 // CATEGORY: native mutex

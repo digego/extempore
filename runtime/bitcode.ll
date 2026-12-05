@@ -154,6 +154,7 @@ declare double @clock_clock() nounwind
 declare double @clock_offset() nounwind
 declare double @audio_clock_base() nounwind
 declare double @audio_clock_now() nounwind
+declare i64 @audio_tap_read(ptr, i64) nounwind
 
 ; Byte-swap functions (OSC, network byte order)
 declare i64 @swap64f(double) nounwind
