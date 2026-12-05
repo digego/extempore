@@ -1,14 +1,22 @@
 """Telemetry (include/Telemetry.h): the OSC messages a running extempore sends
-a display, and the evals runtime/nrepl.xtm reports through it."""
+a display, the evals runtime/nrepl.xtm reports through it and the events
+runtime/scheme.xtm and the pattern languages do, and the display
+(extras/telemetry/display.py) drawing them."""
 
 from __future__ import annotations
 
+import importlib.util
+import itertools
+import re
 import socket
 import struct
 import time
 import unittest
+from pathlib import Path
 
 from harness import Extempore, values
+
+DISPLAY = Path(__file__).parents[2] / "extras" / "telemetry" / "display.py"
 
 
 def osc(data: bytes) -> tuple[str, list]:
@@ -55,17 +63,21 @@ class Listener:
     def close(self) -> None:
         self.sock.close()
 
-    def receive(self, seconds: float) -> list[tuple[str, list]]:
-        """Every message which arrives in the next SECONDS."""
-        messages = []
+    def datagrams(self, seconds: float) -> list[bytes]:
+        """Every datagram which arrives in the next SECONDS."""
+        datagrams = []
         deadline = time.monotonic() + seconds
         while (left := deadline - time.monotonic()) > 0:
             self.sock.settimeout(left)
             try:
-                messages.append(osc(self.sock.recv(65536)))
+                datagrams.append(self.sock.recv(65536))
             except TimeoutError:
                 break
-        return messages
+        return datagrams
+
+    def receive(self, seconds: float) -> list[tuple[str, list]]:
+        """Every message which arrives in the next SECONDS."""
+        return [osc(data) for data in self.datagrams(seconds)]
 
     def wait_for(
         self, address: str, match=lambda args: True, timeout: float = 30
@@ -134,6 +146,37 @@ class Telemetry(unittest.TestCase):
         self.assertLessEqual(abs(len(levels) - len(spectra)), 1)
         self.assertEqual(levels[-1], [-100.0, -100.0])
         self.assertEqual(spectra[-1], [-100.0] * 64)
+
+    def test_the_time_ends_each_sixtieth_of_a_second(self) -> None:
+        self.listener.receive(0.2)
+        messages = self.listener.receive(1.0)
+        addresses = [address for address, _ in messages]
+        times = [args for address, args in messages if address == "/extempore/time"]
+        self.assertGreater(len(times), 20)
+        # after that moment's level and spectrum, for a display to draw on
+        at = addresses.index("/extempore/audio/level")
+        self.assertEqual(
+            addresses[at : at + 6],
+            ["/extempore/audio/level", "/extempore/audio/spectrum", "/extempore/time"]
+            * 2,
+        )
+        (rate,) = values(self.eval("*samplerate*"))
+        self.assertEqual({args[1] for args in times}, {int(rate)})
+
+    def test_the_time_is_extempores_clock_and_moves_evenly(self) -> None:
+        self.listener.receive(0.5)
+        times = [
+            args[0]
+            for address, args in self.listener.receive(1.0)
+            if address == "/extempore/time"
+        ]
+        (now,) = values(self.eval("(now)"))
+        (rate,) = values(self.eval("*samplerate*"))
+        # (now) was read a moment after the last of them
+        self.assertLess(abs(int(now) - times[-1]), int(rate))
+        steps = [b - a for a, b in itertools.pairwise(times)]
+        self.assertGreaterEqual(min(steps), 0)
+        self.assertAlmostEqual((times[-1] - times[0]) / int(rate), 1.0, delta=0.15)
 
     # --- sys:telemetry-send ---------------------------------------------
 
@@ -222,8 +265,9 @@ class Telemetry(unittest.TestCase):
         self.assertEqual(done[1:], ["interrupted", ""])
 
 
-class Callbacks(unittest.TestCase):
-    """runtime/scheme.xtm reports each callback as it is scheduled."""
+class Events(unittest.TestCase):
+    """runtime/scheme.xtm sends an event for telemetry:event, and for each
+    callback which names its function."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -235,74 +279,253 @@ class Callbacks(unittest.TestCase):
                 code="(begin (define (telemetry-noop . args) #t)"
                 f" (sys:telemetry-start {cls.listener.port}))",
             )
+            (rate,) = values(c.request(op="eval", code="*samplerate*"))
+        cls.rate = int(rate)
 
     @classmethod
     def tearDownClass(cls) -> None:
         cls.xtm.stop()
         cls.listener.close()
 
-    def scheduled(self, code: str, name: str) -> list:
-        """Evaluate CODE, and return the arguments of the message for the
-        callback to NAME which it schedules."""
+    def eval(self, code: str) -> list[str]:
         with self.xtm.client() as c:
-            self.assertEqual(error_messages(c.request(op="eval", code=code)), [])
-        return self.listener.wait_for("/extempore/callback", lambda a: a[0] == name)
+            replies = c.request(op="eval", code=code)
+        self.assertEqual(error_messages(replies), [])
+        return values(replies)
 
-    def test_a_callback_is_reported_with_its_name_time_and_arguments(self) -> None:
-        _name, due_in, arguments = self.scheduled(
-            "(callback (+ (now) (* 2 *samplerate*)) 'telemetry-noop 'a \"b\" 3/4)",
+    def event(self, code: str, name: str) -> list:
+        """Evaluate CODE, which gives the time it used, and return that with
+        the arguments of the event called NAME which it sends."""
+        (time_used,) = self.eval(code)
+        event = self.listener.wait_for("/extempore/event", lambda a: a[0] == name)
+        return [int(time_used), *event]
+
+    def test_an_event_has_a_name_time_duration_and_arguments(self) -> None:
+        now, _name, start, length, arguments = self.event(
+            """(let ((t (now)))
+                 (telemetry:event 'section (+ t 1000.4) 2000.6 'coda "b" 3/4)
+                 t)""",
+            "section",
+        )
+        # in whole frames
+        self.assertEqual((start - now, length), (1000, 2001))
+        self.assertEqual(arguments, '(coda "b" 3/4)')
+
+    def test_a_named_callback_is_an_event_when_it_runs(self) -> None:
+        now, _name, start, length, arguments = self.event(
+            "(let ((t (now))) (callback (+ t 5000) 'telemetry-noop 'a 1) t)",
             "telemetry-noop",
         )
-        self.assertAlmostEqual(due_in, 2.0, delta=0.2)
-        self.assertEqual(arguments, '(a "b" 3/4)')
+        self.assertEqual((start - now, length), (5000, 0))
+        self.assertEqual(arguments, "(a 1)")
 
     def test_a_piece_can_say_when_its_callbacks_are_due(self) -> None:
         # a temporal recursion called back half a duration before its beat,
         # which it passes itself first
-        _name, due_in, _arguments = self.scheduled(
+        beat_time, _name, start, _length, _arguments = self.event(
             """(let ((kept telemetry:callback-due)
                      (beat (+ (*metro* 'get-beat) 8)))
                  (set! telemetry:callback-due (lambda (time args) (*metro* (car args))))
                  (callback (+ (now) *samplerate*) 'telemetry-noop beat 'beat)
-                 (set! telemetry:callback-due kept))""",
+                 (set! telemetry:callback-due kept)
+                 (inexact->exact (round (*metro* beat))))""",
             "telemetry-noop",
         )
-        with self.xtm.client() as c:
-            (tempo,) = values(c.request(op="eval", code="(*metro* 'get-tempo)"))
-        self.assertAlmostEqual(due_in, 8 * 60.0 / float(tempo), delta=0.5)
+        self.assertEqual(start, beat_time)
 
-    def test_a_function_which_was_not_named_has_no_name(self) -> None:
-        _name, _due_in, arguments = self.scheduled(
-            "(callback (+ (now) *samplerate*) telemetry-noop 'unnamed)", ""
+    def test_only_a_callback_which_names_its_function_is_an_event(self) -> None:
+        # one by its function, one unreported, and then one by name
+        self.eval(
+            """(begin
+                 (callback (+ (now) 1000) telemetry-noop 'unnamed)
+                 (callback-unreported (+ (now) 1000) 'telemetry-noop 'unreported)
+                 (callback (+ (now) 1000) 'telemetry-noop 'last))"""
         )
-        self.assertEqual(arguments, "(unnamed)")
+        _name, _start, _length, arguments = self.listener.wait_for(
+            "/extempore/event", lambda a: a[0] == "telemetry-noop"
+        )
+        self.assertEqual(arguments, "(last)")
+
+    def test_an_unreported_callback_still_runs(self) -> None:
+        self.eval(
+            """(begin
+                 (define telemetry-ran #f)
+                 (define (telemetry-mark value) (set! telemetry-ran value))
+                 (callback-unreported (now) 'telemetry-mark 'by-name)
+                 #t)"""
+        )
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if self.eval("telemetry-ran") == ["by-name"]:
+                return
+            time.sleep(0.05)
+        self.fail("the callback never ran")
 
     def test_long_arguments_are_cut_short(self) -> None:
-        _name, _due_in, arguments = self.scheduled(
-            "(callback (+ (now) *samplerate*) 'telemetry-noop (make-string 500 #\\a))",
-            "telemetry-noop",
+        _now, _name, _start, _length, arguments = self.event(
+            "(begin (telemetry:event 'long (now) 0 (make-string 500 #\\a)) 0)", "long"
         )
         self.assertLessEqual(len(arguments), 100)
 
     def test_a_broken_callback_due_still_schedules_the_callback(self) -> None:
+        self.eval(
+            """(begin
+                 (define telemetry-survived #f)
+                 (define (telemetry-survive) (set! telemetry-survived #t))
+                 (define kept telemetry:callback-due)
+                 (set! telemetry:callback-due (lambda (time args) (car 'broken)))
+                 (callback (now) 'telemetry-survive)
+                 (set! telemetry:callback-due kept)
+                 #t)"""
+        )
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if self.eval("telemetry-survived") == ["#t"]:
+                return
+            time.sleep(0.05)
+        self.fail("the callback never ran")
+
+    def test_the_pattern_language_sends_each_note_under_its_patterns_name(
+        self,
+    ) -> None:
+        self.eval('(begin (sys:load "libs/core/pattern-language.xtm") #t)')
+        self.listener.receive(0.1)
+        # three notes to two beats, the last held for the fourth step
+        self.eval("(begin (:> telemetry-pat 2 0 (begin #t) '(60 63 67 |)) #t)")
+        (beat,) = self.eval("(inexact->exact (round (*metro* 'dur 1)))")
+        events = [
+            args
+            for address, args in self.listener.receive(3.0)
+            if address == "/extempore/event"
+        ]
+        self.eval("(begin (:| telemetry-pat 2 0 (begin #t) '(60 63 67 |)) #t)")
+        # nothing but the pattern's notes: not the callbacks which run it
+        self.assertEqual({name for name, *_ in events}, {"telemetry-pat"})
+        self.assertGreaterEqual(len(events), 3)
+        step = int(beat) // 2
+        lengths = {arguments: length for _name, _start, length, arguments in events}
+        self.assertEqual(set(lengths), {"(60)", "(63)", "(67)"})
+        self.assertAlmostEqual(lengths["(60)"], step, delta=2)
+        self.assertAlmostEqual(lengths["(67)"], 2 * step, delta=2)
+        starts = {arguments: start for _name, start, _length, arguments in events}
+        self.assertAlmostEqual(
+            (starts["(63)"] - starts["(60)"]) % (4 * step), step, delta=2
+        )
+
+
+class StudioEvents(unittest.TestCase):
+    """The studio's patterns send their events too (libs/studio/pattern.xtm)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.xtm = Extempore()
+        cls.listener = Listener()
+        with cls.xtm.client() as c:
+            replies = c.request(
+                op="eval",
+                code=f"""(begin (sys:load "libs/studio/studio.xtm")
+                                (studio:start)
+                                (track 'drums 'kit808)
+                                (cps 1)
+                                (sys:telemetry-start {cls.listener.port}))""",
+            )
+        assert error_messages(replies) == [], replies
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.xtm.stop()
+        cls.listener.close()
+
+    def test_a_pattern_sends_each_event_under_its_name(self) -> None:
+        with self.xtm.client() as c:
+            replies = c.request(
+                op="eval", code="(play-pattern 'beat (sound '(bd sd@3)))"
+            )
+            self.assertEqual(error_messages(replies), [])
+            (rate,) = values(c.request(op="eval", code="*samplerate*"))
+        messages = self.listener.receive(3.0)
+        events = [args for address, args in messages if address == "/extempore/event"]
+        times = [args[0] for address, args in messages if address == "/extempore/time"]
+        with self.xtm.client() as c:
+            c.request(op="eval", code="(stop-pattern 'beat)")
+        # nothing but the pattern's: not the clock which plays it
+        self.assertEqual({name for name, *_ in events}, {"beat"})
+        lengths = {arguments: length for _name, _start, length, arguments in events}
+        # a cycle a second: a quarter of one, and three quarters
+        self.assertEqual(set(lengths), {"((sound . bd))", "((sound . sd))"})
+        self.assertAlmostEqual(lengths["((sound . bd))"], int(rate) / 4, delta=2)
+        self.assertAlmostEqual(lengths["((sound . sd))"], 3 * int(rate) / 4, delta=2)
+        # by extempore's clock, and queued a little ahead of it
+        for _name, start, _length, _arguments in events:
+            self.assertGreater(start, times[0] - int(rate))
+            self.assertLess(start, times[-1] + int(rate))
+
+
+class Display(unittest.TestCase):
+    """extras/telemetry/display.py, given what extempore sends."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        spec = importlib.util.spec_from_file_location("telemetry_display", DISPLAY)
+        cls.display = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.display)
+        cls.xtm = Extempore()
+        cls.listener = Listener()
+        with cls.xtm.client() as c:
+            c.request(op="eval", code=f"(sys:telemetry-start {cls.listener.port})")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.xtm.stop()
+        cls.listener.close()
+
+    def screen(self, width: int, height: int, seconds: float) -> list[str]:
+        """The display's last frame after SECONDS of telemetry, as lines of
+        text."""
+        state = self.display.State()
+        for data in self.listener.datagrams(seconds):
+            address, args = self.display.osc_message(data)
+            self.display.apply(state, address, args)
+            if address == "/extempore/time":
+                self.display.move_on(state, width)
+        text = self.display.frame(state, width, height, self.listener.port)
+        lines = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text).split("\r\n")
+        self.assertLessEqual(len(lines), height)
+        self.assertLessEqual(max(len(line) for line in lines), width)
+        return lines
+
+    def test_it_draws_a_lane_for_each_name_and_the_evals(self) -> None:
         with self.xtm.client() as c:
             replies = c.request(
                 op="eval",
                 code="""(begin
-                          (define telemetry-ran #f)
-                          (define (telemetry-mark) (set! telemetry-ran #t))
-                          (define kept telemetry:callback-due)
-                          (set! telemetry:callback-due (lambda (time args) (car 'broken)))
-                          (callback (now) 'telemetry-mark)
-                          (set! telemetry:callback-due kept))""",
+                          (define (telemetry-loop time)
+                            (callback (+ time 12000) 'telemetry-loop (+ time 12000)))
+                          (telemetry-loop (now))
+                          (telemetry:event 'section (now) (* 2 *samplerate*) 'coda)
+                          'drawn)""",
             )
-            self.assertEqual(error_messages(replies), [])
-            deadline = time.monotonic() + 30
-            while time.monotonic() < deadline:
-                if values(c.request(op="eval", code="telemetry-ran")) == ["#t"]:
-                    return
-                time.sleep(0.05)
-        self.fail("the callback never ran")
+        self.assertEqual(error_messages(replies), [])
+        lines = self.screen(100, 24, 1.0)
+        lanes = [
+            line for line in lines if line.startswith(("telemetry-loop", "section"))
+        ]
+        self.assertEqual(len(lanes), 2, lines)
+        loop, section = sorted(lanes, reverse=True)
+        # a mark for each callback, and a line for as long as the section lasts
+        self.assertGreaterEqual(len(re.findall(r"[▏▎▍▌▋▊▉█]+", loop)), 2)
+        self.assertIn("coda", section)
+        self.assertIn("▂▂▂▂", section)
+        self.assertTrue(any(line.startswith("✓") for line in lines), lines)
+
+    def test_a_lane_goes_when_its_events_are_past(self) -> None:
+        display = self.display
+        state = display.State(clock=10 * 48000, rate=48000)
+        display.apply(state, "/extempore/event", ["over", 48000, 0, "()"])
+        display.apply(state, "/extempore/event", ["lasting", 48000, 9 * 48000, "()"])
+        display.apply(state, "/extempore/event", ["recent", 9 * 48000, 0, "()"])
+        display.move_on(state, 80)
+        self.assertEqual(list(state.lanes), ["lasting", "recent"])
 
 
 class StartAndStop(unittest.TestCase):

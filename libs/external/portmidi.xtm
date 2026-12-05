@@ -820,8 +820,8 @@ output device(s)
        (if (midi:port? device)
            (play-port time device pitch velocity duration channel)
            (begin
-             (callback time 'pm_send device *midi-note-on* channel pitch velocity)
-             (callback (+ time duration) 'pm_send device *midi-note-off* channel pitch velocity)))))))
+             (callback-unreported time 'pm_send device *midi-note-on* channel pitch velocity)
+             (callback-unreported (+ time duration) 'pm_send device *midi-note-off* channel pitch velocity)))))))
 
 (xtc:aot:do-or-emit
  (define send-midi-cc
@@ -829,7 +829,7 @@ output device(s)
      (lambda (time device cc val channel)
        (if (midi:port? device)
            (send-port time device cc val channel)
-           (callback time 'pm_send device *midi-cc* channel (real->integer cc) (real->integer val)))))))
+           (callback-unreported time 'pm_send device *midi-cc* channel (real->integer cc) (real->integer val)))))))
 
 (xtc:aot:insert-footer "xtmportmidi")
 (define *xtmlib-portmidi-loaded* #t)

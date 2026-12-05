@@ -1101,7 +1101,7 @@ failure."
                 (loop (midi_scheme_receive (car entry)))))))
       *midi:listeners*)
      (if (pair? *midi:listeners*)
-         (callback (+ (now) (* *midi:poll-seconds* *samplerate*)) 'midi:poll)
+         (callback-unreported (+ (now) (* *midi:poll-seconds* *samplerate*)) 'midi:poll)
          (set! *midi:listening* #f)))))
 
 ;; (midi-listen port (lambda (msg) ...)): call the function with each message

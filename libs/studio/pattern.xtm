@@ -1173,16 +1173,22 @@
 ;; play the events of a pattern which start between two cycles, given a
 ;; function which turns a cycle into a time in frames
 (define studio:play-span
-  (lambda (pat from end cycle->time)
-    (for-each
-     (lambda (h)
-       (if (studio:hap-onset? h)
-           (let ((start (cycle->time (studio:hap-whole-begin h)))
-                 (finish (cycle->time (studio:hap-whole-end h))))
-             (studio:play-value (studio:hap-value h)
-                                start
-                                (/ (- finish start) *studio:samplerate*)))))
-     (query pat from end))))
+  (lambda (pat from end cycle->time . name)
+    ;; a pattern with a name is an event for telemetry each time it plays
+    ;; something, at the time by extempore's clock, which the studio's is
+    ;; behind by however long it has been held
+    (let ((ahead (and (pair? name) (sys:telemetry-running?) (- (now) (studio_now)))))
+      (for-each
+       (lambda (h)
+         (if (studio:hap-onset? h)
+             (let ((start (cycle->time (studio:hap-whole-begin h)))
+                   (finish (cycle->time (studio:hap-whole-end h)))
+                   (value (studio:hap-value h)))
+               (if ahead
+                   (apply telemetry:event (car name) (+ start ahead) (- finish start)
+                          (if (list? value) value (list value))))
+               (studio:play-value value start (/ (- finish start) *studio:samplerate*)))))
+       (query pat from end)))))
 
 ;;;;;;;;;;;;;;;
 ;; the clock ;;
@@ -1282,13 +1288,13 @@
                 (for-each
                  (lambda (entry)
                    (*s7-catch* #t
-                               (lambda () (studio:play-span (cdr entry) from end studio:time-at))
+                               (lambda () (studio:play-span (cdr entry) from end studio:time-at (car entry)))
                                (lambda args
                                  (studio:warn-once (list 'broken (car entry))
                                                    "the pattern" (car entry) "failed:" args))))
                  *studio:patterns*)
                 (set! *studio:scheduled-to* end)))
-          (callback (+ (now) (* *studio:tick* *studio:samplerate*)) 'studio:tick)))))
+          (callback-unreported (+ (now) (* *studio:tick* *studio:samplerate*)) 'studio:tick)))))
 
 ;; Queue the patterns for the next so many seconds straight away, further
 ;; ahead than the clock usually looks. Call it before something which will
@@ -1307,7 +1313,7 @@
                 (for-each
                  (lambda (entry)
                    (*s7-catch* #t
-                               (lambda () (studio:play-span (cdr entry) from end studio:time-at))
+                               (lambda () (studio:play-span (cdr entry) from end studio:time-at (car entry)))
                                (lambda args #f)))
                  *studio:patterns*)
                 (set! *studio:scheduled-to* end)))))

@@ -699,7 +699,7 @@
                        (xtc:diagnostics:print-compiler-error "could not compile new type" (cons name type))))
                (if *xtc:codegen:get-type-callback-off*
                    (xtc:bind:compile-type-dataconstructors (string->symbol name1) type #f #t #t #t)
-                   (callback (now) 'xtc:bind:compile-type-dataconstructors (string->symbol name1) type #f #t #t #t))
+                   (callback-unreported (now) 'xtc:bind:compile-type-dataconstructors (string->symbol name1) type #f #t #t #t))
                string-type))
             ;; (error ""))))
             ;; #315: keep the pointer depth on a *bare* type variable (!a* stays

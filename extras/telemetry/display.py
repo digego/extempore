@@ -7,13 +7,17 @@
 
 Extempore sends its telemetry as OSC over UDP (include/Telemetry.h has the
 messages). This listens for it and draws the spectrum and level of the audio
-output, a lane for each function which is being called back, and the code as it
-is evaluated. Run it in a terminal pane:
+output, a lane for each name which has events (a function which is being called
+back, a pattern), and the code as it is evaluated. Run it in a terminal pane:
 
     extras/telemetry/display.py
 
 and start extempore with --telemetry, or evaluate (sys:telemetry-start) in one
 which is already running.
+
+It has no timer and no clock of its own. Extempore sends its time sixty times
+a second, after that moment's other messages; each one is a frame to draw, and
+where everything is drawn follows from the time it carries.
 
 It draws with block characters in 24-bit colour, and asks the terminal to show
 each frame whole (synchronised output), which terminals without it ignore.
@@ -29,11 +33,10 @@ import signal
 import socket
 import struct
 import sys
-import time
-from collections import deque
 from dataclasses import dataclass, field
 
-FPS = 60
+# with no telemetry for this long, say how to start it
+WAIT_SECONDS = 1.0
 BLOCKS = " ▁▂▃▄▅▆▇█"
 
 # where the telemetry goes by default, and its bands (include/Telemetry.h)
@@ -56,14 +59,11 @@ FALL_DB_PER_SECOND = 90.0
 # recursion only knows a callback or two ahead.
 PAST_SECONDS = 3.0
 FUTURE_SECONDS = 1.5
-# how wide a callback's mark is, in columns, and how long its lane's name
-# stays lit after it
+# how wide the mark where an event starts is, in columns, and how long its
+# lane's name stays lit after it
 MARK_COLUMNS = 0.75
 FLASH_SECONDS = 0.25
-# callbacks which get no lane: the note-offs an instrument schedules for itself,
-# and the studio's clock
-HIDDEN = re.compile(r"^(xtm_|studio:tick$)")
-ANONYMOUS = "(lambda)"
+MAX_EVENTS = 512  # in one lane
 
 RESET = "\x1b[0m"
 ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -143,13 +143,14 @@ class Eval:
 
 @dataclass
 class Lane:
-    """One function which is being called back."""
+    """The events with one name."""
 
     name: str
     colour: tuple[int, int, int]
-    args: str = ""
-    # when each callback is for, by this program's clock, oldest first
-    due: deque[float] = field(default_factory=lambda: deque(maxlen=512))
+    args: str = ""  # the newest event's
+    # when each event starts and how long it lasts, in frames of extempore's
+    # clock, in the order they arrived
+    events: list[tuple[int, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -162,15 +163,18 @@ class State:
     evals: list[Eval] = field(default_factory=list)
     lanes: dict[str, Lane] = field(default_factory=dict)  # in the order they appeared
     lanes_made: int = 0
-    heard: float = 0.0  # when the last message arrived
+    # extempore's clock in frames, how far it moved in the last sixtieth of a
+    # second, and its sample rate
+    clock: int = 0
+    moved: int = 0
+    rate: int = 48000
 
 
 MAX_EVALS = 50
 
 
-def apply(state: State, address: str, args: list, now: float) -> None:
+def apply(state: State, address: str, args: list) -> None:
     """Take one message into the state."""
-    state.heard = now
     match address:
         case "/extempore/audio/spectrum":
             state.bands = args
@@ -185,27 +189,38 @@ def apply(state: State, address: str, args: list, now: float) -> None:
                     entry.status = args[1]
                     entry.detail = args[2] if len(args) > 2 else ""
                     break
-        case "/extempore/callback":
-            name, due_in, arguments = args
-            if HIDDEN.match(name):
-                return
-            name = name or ANONYMOUS
+        case "/extempore/event":
+            name, start, length, arguments = args
             if name not in state.lanes:
                 colour = LANE_COLOURS[state.lanes_made % len(LANE_COLOURS)]
                 state.lanes[name] = Lane(name, colour)
                 state.lanes_made += 1
             lane = state.lanes[name]
             lane.args = arguments.removeprefix("(").removesuffix(")")
-            lane.due.append(now + due_in)
+            lane.events.append((start, length))
+            del lane.events[:-MAX_EVENTS]
+        case "/extempore/time":
+            clock, state.rate = args
+            if clock < state.clock:
+                state.lanes = {}  # another extempore, with another clock
+            # a display started late, or one whose extempore stopped for a
+            # while, has no last frame to move on from
+            state.moved = min(max(clock - state.clock, 0), state.rate // 10)
+            state.clock = clock
 
 
-def forget(state: State, now: float) -> None:
-    """Drop the callbacks which have left the lanes, and the lanes with none
-    left: a function which has stopped calling itself back."""
+def move_on(state: State, width: int) -> None:
+    """What a frame changes by itself: the bars fall, and the events which
+    have left the lanes go, with the lanes which have none left."""
+    seconds = state.moved / state.rate
+    state.shown = fall(state.shown, columns_from_bands(state.bands, width), seconds)
+    state.shown_peak = max(state.peak, state.shown_peak - 20.0 * seconds)
+    gone = state.clock - PAST_SECONDS * state.rate
     for name, lane in list(state.lanes.items()):
-        while lane.due and lane.due[0] < now - PAST_SECONDS:
-            lane.due.popleft()
-        if not lane.due:
+        lane.events = [
+            (start, length) for start, length in lane.events if start + length >= gone
+        ]
+        if not lane.events:
             del state.lanes[name]
 
 
@@ -335,40 +350,59 @@ def shade(colour: tuple[int, int, int], brightness: float) -> str:
     return f"\x1b[38;2;{red};{green};{blue}m"
 
 
-def timeline(lane: Lane, width: int, now: float) -> str:
-    """A lane's callbacks as marks on a strip of time: the past to the left of
-    a line for now, the future to the right, each mark moving left as its time
-    comes and goes. Marks are placed to an eighth of a column."""
-    per_second = width / (PAST_SECONDS + FUTURE_SECONDS)
-    now_column = PAST_SECONDS * per_second
-    covered = [False] * (width * 8)
-    for due in lane.due:
-        start = round((now_column + (due - now) * per_second) * 8)
+def timeline(lane: Lane, width: int, clock: int, rate: int) -> str:
+    """A lane's events on a strip of time: the past to the left of a line for
+    now, the future to the right, each event moving left as its time comes and
+    goes. A mark, placed to an eighth of a column, is where an event starts,
+    and a low line after it is how long it lasts."""
+    columns_per_frame = width / ((PAST_SECONDS + FUTURE_SECONDS) * rate)
+    now_column = PAST_SECONDS * rate * columns_per_frame
+    started = [False] * (width * 8)
+    lasting = [False] * width
+    for start, length in lane.events:
+        at = now_column + (start - clock) * columns_per_frame
+        first = round(at * 8)
         for eighth in range(
-            max(start, 0), min(start + round(MARK_COLUMNS * 8), width * 8)
+            max(first, 0), min(first + round(MARK_COLUMNS * 8), width * 8)
         ):
-            covered[eighth] = True
+            started[eighth] = True
+        # the columns whose middle the event covers
+        until = at + length * columns_per_frame
+        for column in range(
+            max(math.ceil(at - 0.5), 0), min(math.ceil(until - 0.5), width)
+        ):
+            lasting[column] = True
     cells = []
     for column in range(width):
-        eighths = covered[column * 8 : column * 8 + 8]
-        count = sum(eighths)
-        if count == 0:
-            cells.append(DIM + "│" if column == int(now_column) else " ")
-            continue
         # what is to come is dim; what has sounded starts bright and fades
         if column > now_column:
             brightness = 0.55
         else:
             brightness = 0.35 + 0.65 * (column + 1) / (now_column + 1)
-        if all(eighths[:count]):  # filled from its left edge
-            glyph = LEFT_BLOCKS[count]
+        eighths = started[column * 8 : column * 8 + 8]
+        count = sum(eighths)
+        if count == 0:
+            if column == int(now_column):
+                cells.append(
+                    (shade(lane.colour, 1.0) if lasting[column] else DIM) + "│"
+                )
+            elif lasting[column]:
+                cells.append(shade(lane.colour, 0.6 * brightness) + "▂")
+            else:
+                cells.append(" ")
+        elif all(eighths[:count]):  # filled from its left edge
+            cells.append(shade(lane.colour, brightness) + LEFT_BLOCKS[count])
         elif all(eighths[8 - count :]):  # from its right: the left block, reversed
-            glyph = "\x1b[7m" + LEFT_BLOCKS[8 - count] + "\x1b[27m"
+            cells.append(
+                shade(lane.colour, brightness)
+                + "\x1b[7m"
+                + LEFT_BLOCKS[8 - count]
+                + "\x1b[27m"
+            )
         else:
-            glyph = "█" if count > 4 else "▌"
-        cells.append(shade(lane.colour, brightness) + glyph)
-    # a callback too far off to be on the strip yet: say how long it will be
-    coming = [due - now for due in lane.due if due > now]
+            cells.append(shade(lane.colour, brightness) + ("█" if count > 4 else "▌"))
+    # an event too far off to be on the strip yet: say how long it will be
+    coming = [(start - clock) / rate for start, _ in lane.events if start > clock]
     if coming and min(coming) > FUTURE_SECONDS:
         wait = f"{min(coming):.0f}s"
         if len(wait) < width - int(now_column) - 1:
@@ -376,14 +410,17 @@ def timeline(lane: Lane, width: int, now: float) -> str:
     return "".join(cells)
 
 
-def lane_rows(lanes: list[Lane], width: int, height: int, now: float) -> list[str]:
-    """A row for each lane: its name, lit as each callback's time comes; its
-    arguments; and its timeline."""
+def lane_rows(
+    lanes: list[Lane], width: int, height: int, clock: int, rate: int
+) -> list[str]:
+    """A row for each lane: its name, lit as each event starts; the newest
+    event's arguments; and its timeline."""
     if height <= 0 or not lanes:
         return []
     # with more lanes than rows, the ones with the latest news
     latest = {
-        lane.name for lane in sorted(lanes, key=lambda lane: lane.due[-1])[-height:]
+        lane.name
+        for lane in sorted(lanes, key=lambda lane: lane.events[-1][0])[-height:]
     }
     shown = [lane for lane in lanes if lane.name in latest]
     name_width = min(max(len(lane.name) for lane in shown), max(width // 4, 4))
@@ -393,22 +430,24 @@ def lane_rows(lanes: list[Lane], width: int, height: int, now: float) -> list[st
     strip_width = width - name_width - 1 - (args_width + 1 if args_width else 0)
     rows = []
     for lane in shown:
-        sounded = [due for due in lane.due if due <= now]
-        lit = max(1.0 - (now - sounded[-1]) / FLASH_SECONDS, 0.0) if sounded else 0.0
+        started = [start for start, _ in lane.events if start <= clock]
+        since = (clock - max(started)) / rate if started else FLASH_SECONDS
+        lit = max(1.0 - since / FLASH_SECONDS, 0.0)
         row = shade(lane.colour, 0.6 + 0.9 * lit) + clip(lane.name, name_width).ljust(
             name_width
         )
         if args_width:
             row += " " + DIM + clip(lane.args, args_width).ljust(args_width)
         if strip_width >= 8:
-            row += " " + timeline(lane, strip_width, now)
+            row += " " + timeline(lane, strip_width, clock, rate)
         rows.append(row)
     return rows
 
 
-def frame(state: State, width: int, height: int, now: float, port: int) -> str:
-    """Everything on screen, as one string to write."""
-    if now - state.heard > 2.0:
+def frame(state: State | None, width: int, height: int, port: int) -> str:
+    """Everything on screen, as one string to write. With no state, how to
+    start the telemetry."""
+    if state is None:
         port_option = "" if port == DEFAULT_PORT else f"-port {port}"
         port_argument = "" if port == DEFAULT_PORT else f" {port}"
         waiting = [
@@ -427,7 +466,9 @@ def frame(state: State, width: int, height: int, now: float, port: int) -> str:
         lines = spectrum_rows(state.shown, spectrum_height)
         lines.append(level_row(state.rms, state.shown_peak, width))
         lanes = list(state.lanes.values())
-        lines += lane_rows(lanes, width, height - len(lines) - 3, now)
+        lines += lane_rows(
+            lanes, width, height - len(lines) - 3, state.clock, state.rate
+        )
         lines += eval_rows(state.evals, width, height - len(lines))
     # Home, then each line and a clear to its end: nothing is erased before it
     # is redrawn, so there is nothing to flicker. A line which fills the width
@@ -455,7 +496,7 @@ def main() -> None:
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind((options.host, options.port))
-    sock.setblocking(False)
+    sock.settimeout(WAIT_SECONDS)
 
     out = sys.stdout
     state = State()
@@ -469,32 +510,33 @@ def main() -> None:
     signal.signal(signal.SIGTERM, restore)
     out.write("\x1b[?1049h\x1b[?25l\x1b[2J")
 
-    last = time.monotonic()
-    while True:
-        deadline = last + 1.0 / FPS
-        while (wait := deadline - time.monotonic()) > 0:
-            if not select.select([sock], [], [], wait)[0]:
-                break
-            while True:
-                try:
-                    data = sock.recv(65536)
-                except BlockingIOError:
-                    break
-                try:
-                    apply(state, *osc_message(data), time.monotonic())
-                except (ValueError, IndexError, struct.error):
-                    pass  # not a message this understands: draw the rest
+    def take(data: bytes) -> bool:
+        """Take a datagram into the state. True for the time, which ends a
+        frame."""
+        try:
+            address, args = osc_message(data)
+            apply(state, address, args)
+        except (ValueError, IndexError, struct.error):
+            return False  # not a message this understands: draw the rest
+        return address == "/extempore/time"
 
-        now = time.monotonic()
-        forget(state, now)
-        width, height = shutil.get_terminal_size()
-        state.shown = fall(
-            state.shown, columns_from_bands(state.bands, width), now - last
-        )
-        state.shown_peak = max(state.peak, state.shown_peak - 20.0 * (now - last))
-        last = now
-        out.write(frame(state, width, height, now, options.port))
-        out.flush()
+    while True:
+        try:
+            ended = take(sock.recv(65536))
+        except TimeoutError:
+            width, height = shutil.get_terminal_size()
+            out.write(frame(None, width, height, options.port))
+            out.flush()
+            continue
+        # A terminal which draws slower than the frames arrive skips some,
+        # rather than falling behind: take what is waiting before drawing.
+        while select.select([sock], [], [], 0)[0]:
+            ended = take(sock.recv(65536)) or ended
+        if ended:
+            width, height = shutil.get_terminal_size()
+            move_on(state, width)
+            out.write(frame(state, width, height, options.port))
+            out.flush()
 
 
 if __name__ == "__main__":

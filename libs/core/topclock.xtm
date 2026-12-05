@@ -276,7 +276,7 @@
                    (1970->1900 (samples->clock (*metro* beat)))
                    bpm (rational->n beat) (rational->d beat) cycle)
       (if *topclock-master*
-          (callback (*metro* (+ beat (* .5 dur))) 'topclock-streamer (+ beat dur) dur)))))
+          (callback-unreported (*metro* (+ beat (* .5 dur))) 'topclock-streamer (+ beat dur) dur)))))
 
 ;; call a general election!
 ;; this is a broadcast call
@@ -328,7 +328,7 @@
              (> (- (clock:clock) *topclock-lastmsg*) 3.0))
         (topclock-election))
     (if *topclock-running*
-        (callback (+ (now) 10000) 'topclock-sync (+ cnt 1)))))
+        (callback-unreported (+ (now) 10000) 'topclock-sync (+ cnt 1)))))
 
 ;;;; starting and stopping ;;;;;;;
 

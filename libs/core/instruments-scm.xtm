@@ -206,11 +206,11 @@
 
 (define stop-note
   (lambda (time note)
-    (callback time 'xtm_stop_note note)))
+    (callback-unreported time 'xtm_stop_note note)))
 
 (define close-note-gate
   (lambda (time note)
-    (callback time 'xtm_gate_off note)))
+    (callback-unreported time 'xtm_gate_off note)))
 
 ;; the play macro
 (define-macro (play . __play-rest)

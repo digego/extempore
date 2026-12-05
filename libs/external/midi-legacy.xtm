@@ -315,7 +315,7 @@
               ((= type #xB0)
                (midi-cc timestamp a b chan))
               (else #f))))
-    (callback (*metro* (+ beat (* .5 dur))) 'scheme-midi-listener (+ beat dur) dur)))
+    (callback-unreported (*metro* (+ beat (* .5 dur))) 'scheme-midi-listener (+ beat dur) dur)))
 
 (bind-func start_midi_scheduler
   (lambda ()

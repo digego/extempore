@@ -23,8 +23,9 @@
                 lst
                 (append (cdr lst) '(0))))))
 
+;; name is the pattern's, for the events telemetry hears about (or #f)
 (define rmap_helper
-  (lambda (beats offset func beat dur loopcnt looppos . args)
+  (lambda (name beats offset func beat dur loopcnt looppos . args)
     (let* ((lst (rmap_helper_lst_sym_transform (if (list? (car args))
                                                    (car args)
                                                    (if (pair? (car args))
@@ -59,7 +60,7 @@
                                 tmpargs)))
                (cond
                  ((or (list? (car tmpargs)) (pair? (car tmpargs)))
-                  (apply rmap_helper one_beat offset func (+ beat (- (car t) pos)) one_beat loopcnt (+ looppos (- (car t) pos)) targs))
+                  (apply rmap_helper name one_beat offset func (+ beat (- (car t) pos)) one_beat loopcnt (+ looppos (- (car t) pos)) targs))
                  ((member (car tmpargs) '(_ |)) #f) ;; skip these symbols
                  (else
                   ;; this is a messy expression, but it just counts the number of
@@ -68,6 +69,10 @@
                   (let ((note-dur (* one_beat
                                      (+ 1 (length (take-while (lambda (x) (equal? x '|))
                                                               (cl:nthcdr (min (cdr t) (length (car args))) (car args))))))))
+                    (if name
+                        (apply telemetry:event name
+                               (*metro* (+ beat (- (car t) pos))) (*metro* 'dur note-dur)
+                               targs))
                     (apply callback
                            (- (*metro* (+ beat (- (car t) pos))) *RMAP_HELPER_CALLBACK_OFFSET*)
                            func (+ beat (- (car t) pos)) note-dur
@@ -77,7 +82,7 @@
 ;; rhythm map
 ;; rmap expects f to take beat + dur + length(lsts) args.
 (define-macro (rmap beats offset f loopcnt looppos . lsts)
-  `(rmap_helper ,beats ,offset ,f beat dur ,loopcnt ,looppos ,@lsts))
+  `(rmap_helper #f ,beats ,offset ,f beat dur ,loopcnt ,looppos ,@lsts))
 
 ;;
 ;; example usage
@@ -118,16 +123,16 @@
                       (define LP totaldur)
                       (define LL beats)
                       (set! ,tagtime (now))
-                      (rmap beats offset ,f loopcnt totaldur ,@lsts)
+                      (rmap_helper ',name beats offset ,f beat dur loopcnt totaldur ,@lsts)
                       (if ,(if (equal? run 'stop) #t #f)
                           (begin
                             (log:emit 'info 'pattern "Pattern stopping" ',name)
                             (eval '(define ,name #f) (interaction-environment))
                             #f)
-                          (callback (*metro* (+ beat (* .5 dur))) ',name (+ beat dur)
-                                    (if (= (+ totaldur dur) beats) 0 (+ totaldur dur))
-                                    (if (= (+ totaldur dur) beats) (+ loopcnt 1) loopcnt)
-                                    ,(if (> beats 1) 1/2 (/ beats 2))))))
+                          (callback-unreported (*metro* (+ beat (* .5 dur))) ',name (+ beat dur)
+                                               (if (= (+ totaldur dur) beats) 0 (+ totaldur dur))
+                                               (if (= (+ totaldur dur) beats) (+ loopcnt 1) loopcnt)
+                                               ,(if (> beats 1) 1/2 (/ beats 2))))))
                  (interaction-environment))
            (if (equal? run 'start)
                (eval `(begin

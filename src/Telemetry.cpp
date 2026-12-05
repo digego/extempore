@@ -79,6 +79,31 @@ osc::Writer spectrumMessage(std::span<const float> Bands) {
     return message;
 }
 
+// A reading of extempore's clock, to the frame. The audio callback (or, with
+// no audio device, the scheduler) moves UNIV::TIME on and then notes the wall
+// clock; a reading taken between the two is up to a block out, which is
+// jitter like the rest (see SmoothClock). The limit of two blocks lets the
+// time run on through one which came late.
+std::uint64_t readTime() {
+    std::uint64_t time = UNIV::TIME.load();
+    double anchor = UNIV::AUDIO_CLOCK_NOW.load();
+    for (int tries = 0; tries < 4 && time != UNIV::TIME.load(); ++tries) {
+        time = UNIV::TIME.load();
+        anchor = UNIV::AUDIO_CLOCK_NOW.load();
+    }
+    return timeWithinBlock(time, anchor, getRealTime(), double(UNIV::SAMPLE_RATE),
+                           2 * UNIV::NUM_FRAMES);
+}
+
+osc::Writer timeMessage(std::uint64_t Time) {
+    osc::Writer message;
+    message.string("/extempore/time");
+    message.string(",hi");
+    message.int64(std::int64_t(Time));
+    message.int32(std::int32_t(UNIV::SAMPLE_RATE));
+    return message;
+}
+
 void watchAudio(Sender& S) {
     AudioTap& tap = AudioDevice::I()->tap();
     tap.enable();
@@ -90,6 +115,8 @@ void watchAudio(Sender& S) {
     std::array<float, BANDS> bands{};
 
     std::uint64_t seen = tap.written();
+    SmoothClock clock;
+    auto last = std::chrono::steady_clock::now();
     auto fresh = std::chrono::steady_clock::now();
     auto next = fresh;
     for (;;) {
@@ -117,6 +144,9 @@ void watchAudio(Sender& S) {
         analyser.magnitudes(frames, magnitudes);
         spectrum::bands(magnitudes, sampleRate, LOW_HZ, HIGH_HZ, bands);
         send(spectrumMessage(bands));
+        const double seconds = std::chrono::duration<double>(now - last).count();
+        last = now;
+        send(timeMessage(clock.next(readTime(), seconds, sampleRate)));
     }
 }
 

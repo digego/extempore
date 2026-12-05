@@ -598,7 +598,7 @@
         (studio:error (studio_dropped_event_count)
                       "events were dropped: the score has more events than the queue holds"))
     (for-each (lambda (seconds)
-                (callback (+ (now) (* seconds *studio:samplerate*)) 'studio:score-report seconds))
+                (callback-unreported (+ (now) (* seconds *studio:samplerate*)) 'studio:score-report seconds))
               *studio:score-level-times*)
     (set! *studio:score-level-times* '())
     #t))

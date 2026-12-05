@@ -237,32 +237,48 @@
 ;(define (call-render-cpp . args)
 ;    (call-cpp-at-time (car args) *au:audiounit-queue* (cadr args) (cddr args) (current-environment)))
 
-;; A display hears about each callback as it is scheduled, when telemetry is
-;; running (include/Telemetry.h):
+;; A display hears about events, when telemetry is running
+;; (include/Telemetry.h):
 ;;
-;;   /extempore/callback  sfs  the function's name (empty unless the callback
-;;                             named it with a symbol), the seconds until it
-;;                             is due, and its arguments as text
+;;   /extempore/event  siis  a name, the time it happens and how long it
+;;                           lasts (both in frames, by the clock which
+;;                           /extempore/time carries), and its arguments as
+;;                           text
 ;;
-;; A callback is due when it runs. A piece whose callbacks run ahead of what
-;; they are for can redefine telemetry:callback-due to return the time (in
-;; samples) a display should draw each one at.
+;; Anything with a time can be an event: a note, a section of a piece, a
+;; callback. A duration of 0 is for one which just happens.
+(define (telemetry:event name time duration . args)
+  (if (sys:telemetry-running?)
+      (sys:telemetry-send "/extempore/event"
+                          name
+                          (inexact->exact (round time))
+                          (inexact->exact (round duration))
+                          (#_object->string args #t 100))))
+
+;; A callback which names its function with a symbol is an event under that
+;; name, due when it runs. A piece whose callbacks run ahead of what they are
+;; for can redefine telemetry:callback-due to return the time a display should
+;; draw each one at.
 (define (telemetry:callback-due time args) time)
 
 ;; An error in here mustn't cost the callback it is reporting.
-(define (telemetry:callback time func args)
+(define (telemetry:callback time name args)
   (*s7-catch* #t
-              (lambda ()
-                (sys:telemetry-send "/extempore/callback"
-                                    (if (symbol? func) func "")
-                                    (/ (- (telemetry:callback-due time args) (now))
-                                       (* 1.0 *au:samplerate*))
-                                    (#_object->string args #t 100)))
+              (lambda () (apply telemetry:event name (telemetry:callback-due time args) 0 args))
               (lambda args #f)))
+
+;; send tasks for normal execution as callback tasks, without an event: for
+;; machinery (a clock, a poll, a note-off) which is nothing to show, and for
+;; code which sends its own events
+(define (callback-unreported time func . args)
+  (let ((payload (if (symbol? func)
+                     (cons callback-adapter (cons func args))
+                     (cons func args))))
+    (call-cpp-at-time time 2 *callback* payload (current-environment))))
 
 ;; send tasks for normal execution as callback tasks
 (define (callback time func . args)
-  (if (sys:telemetry-running?) (telemetry:callback time func args))
+  (if (and (symbol? func) (sys:telemetry-running?)) (telemetry:callback time func args))
   (let ((payload (if (symbol? func)
                      (cons callback-adapter (cons func args))
                      (cons func args))))
