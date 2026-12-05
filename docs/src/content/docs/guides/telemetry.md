@@ -5,7 +5,8 @@ title: Telemetry
 Extempore can report what it is doing as
 [OSC](https://opensoundcontrol.stanford.edu) messages over UDP, for a display to
 draw: the level and spectrum of the audio output, each piece of code as it is
-evaluated, and each callback as it is scheduled.
+evaluated, and events, which are anything with a name and a time (a callback, a
+note of a pattern, a section of a piece).
 
 Run the display in one terminal pane:
 
@@ -19,10 +20,10 @@ and start extempore with `--telemetry` in another:
 extempore --telemetry
 ```
 
-The display draws the spectrum, a level meter, a lane for each function which is
-being called back, and the evals with a mark for whether each one worked. It
-uses block characters in 24-bit colour, so it runs in a pane of the terminal you
-perform in. It needs [uv](https://docs.astral.sh/uv/).
+The display draws the spectrum, a level meter, a lane for each name which has
+events, and the evals with a mark for whether each one worked. It uses block
+characters in 24-bit colour, so it runs in a pane of the terminal you perform
+in. It needs [uv](https://docs.astral.sh/uv/).
 
 ## Where it goes
 
@@ -56,29 +57,52 @@ for each block of audio.
 | --------------------------- | --------- | ------------------------------------------------------------------ |
 | `/extempore/audio/level`    | `ff`      | the output's RMS and peak level, in dB below full scale            |
 | `/extempore/audio/spectrum` | 64 × `f`  | the level in dB of 64 bands, evenly spaced in pitch, 30 Hz--16 kHz |
+| `/extempore/time`           | `hi`      | extempore's clock, in frames, and the sample rate                  |
 | `/extempore/eval/start`     | `is`      | a number for the eval, and its code                                |
 | `/extempore/eval/done`      | `iss`     | that number, how it ended, and an error's message                  |
-| `/extempore/callback`       | `sfs`     | a callback's name, the seconds until it is due, and its arguments  |
+| `/extempore/event`          | `siis`    | a name, a time and a duration in frames, and arguments as text     |
 
-The two audio messages go out sixty times a second, from a thread of their own,
-for whatever DSP is running. They measure the mean of the output channels, so
-sound which is out of phase between the channels reads lower than it sounds.
-Silence is -100 dB.
+The two audio messages and then the time go out sixty times a second, from a
+thread of their own, whatever else extempore is doing. The audio messages
+measure the mean of the output channels, so sound which is out of phase between
+the channels reads lower than it sounds. Silence is -100 dB.
+
+The time is the clock which `(now)` reads and which callbacks are scheduled by.
+`(now)` moves on a block of audio at a time; the time sent is evened out to move
+at the sample rate between blocks, and never goes backwards.
 
 An eval ends as `ok`, `error`, `interrupted` or `time-limit`. The code of a
 `load-file` is reported as `load` and the file's name. Only evals which arrive
 through the [nREPL server](/guides/nrepl/) are reported, which is how the
 editors send them.
 
-## Callbacks
+An event's time and duration are whole frames of the same clock, sent as `i`, or
+as `h` once they need 64 bits.
 
-Every `callback` made from Scheme is reported as it is scheduled, with the
-seconds until it is due and its arguments as text. The display gives each
-function a lane, with a mark for each callback moving across it: a loop appears
-when it starts, shows its rhythm, and goes a few seconds after it stops calling
-itself back.
+## Events
 
-A callback has a name when it was given one, as `'bass-loop` is here:
+`telemetry:event` sends one: a name, the time it happens, how long it lasts (0
+for something which just happens), and any arguments, which go as text.
+
+```scheme
+(telemetry:event 'section (*metro* 64) (*metro* 'dur 32) 'coda)
+```
+
+The display gives each name a lane across a strip of time, with the past to the
+left of a line for now and the next second and a half to its right. An event is
+a mark where it starts and a low line for as long as it lasts, moving left as
+its time comes and goes. A lane appears with its first event and goes a few
+seconds after its last.
+
+Three things send events without being asked:
+
+- a `callback` which names its function with a symbol, under that name, at the
+  time it will run
+- the studio's patterns, for each note of a pattern, under the name it plays as
+  (`d1`, or whatever `play-pattern` was given)
+- the pattern language (`:>`), for each note, under the pattern's name
+
+So a temporal recursion has a lane as soon as it is running:
 
 ```scheme
 (define bass-loop
@@ -87,10 +111,10 @@ A callback has a name when it was given one, as `'bass-loop` is here:
     (callback (*metro* (+ beat (* .5 dur))) 'bass-loop (+ beat dur) dur)))
 ```
 
-A callback is due when it runs. This loop runs half a duration before the beat
-its note plays on, so its marks are that much ahead of its sound. For a piece
-written this way, redefine `telemetry:callback-due` (in `runtime/scheme.xtm`) to
-return the time, in samples, to draw each callback at:
+This one is called back half a duration before the beat its note plays on, and
+that is where its marks are. There are two ways to put them on the beat. One is
+to say when callbacks are due, for the whole piece, by redefining
+`telemetry:callback-due` (in `runtime/scheme.xtm`):
 
 ```scheme
 ;; this piece's callbacks pass their beat as the first argument
@@ -98,13 +122,32 @@ return the time, in samples, to draw each callback at:
   (if (and (pair? args) (real? (car args))) (*metro* (car args)) time))
 ```
 
-With telemetry off, `callback` costs what it did. With it on, each one takes 4
-to 7 microseconds longer to schedule (measured over 100,000 of them on one
-machine), which doesn't move the time it runs. Callbacks scheduled from xtlang
-aren't reported.
+The other is for the loop to send its own events, which can then have a
+duration, and to schedule itself with `callback-unreported`, which is `callback`
+without the event:
 
-The display leaves out the note-offs which the instruments schedule for
-themselves (`xtm_...`) and the studio's clock (`studio:tick`).
+```scheme
+(define bass-loop
+  (lambda (beat dur)
+    (play-note (*metro* beat) bass 36 80 dur)
+    (telemetry:event 'bass (*metro* beat) (*metro* 'dur dur) 36)
+    (callback-unreported (*metro* (+ beat (* .5 dur))) 'bass-loop (+ beat dur) dur)))
+```
+
+The libraries use `callback-unreported` for their own machinery (clocks, polls,
+note-offs), which is why none of it has a lane.
+
+With telemetry off, `callback` costs what it did. With it on, a named one takes
+5 to 8 microseconds longer to schedule (measured over 100,000 of them on one
+machine), which doesn't move the time it runs. Callbacks scheduled from xtlang
+aren't events.
+
+## Writing another display
+
+A display needs no timer and no clock. The time is the last message of each
+sixtieth of a second, so draw when it arrives, and place everything by the time
+it carries: an event is `(time - now) / rate` seconds away. `display.py` has no
+dependencies, and keeps only the events and evals it is still drawing.
 
 ## Sending your own messages
 
