@@ -85,14 +85,8 @@ osc::Writer spectrumMessage(std::span<const float> Bands) {
 // jitter like the rest (see SmoothClock). The limit of two blocks lets the
 // time run on through one which came late.
 std::uint64_t readTime() {
-    std::uint64_t time = UNIV::TIME.load();
-    double anchor = UNIV::AUDIO_CLOCK_NOW.load();
-    for (int tries = 0; tries < 4 && time != UNIV::TIME.load(); ++tries) {
-        time = UNIV::TIME.load();
-        anchor = UNIV::AUDIO_CLOCK_NOW.load();
-    }
-    return timeWithinBlock(time, anchor, getRealTime(), double(UNIV::SAMPLE_RATE),
-                           2 * UNIV::NUM_FRAMES);
+    return timeWithinBlock(UNIV::TIME.load(), UNIV::AUDIO_CLOCK_NOW.load(), getRealTime(),
+                           double(UNIV::SAMPLE_RATE), 2 * UNIV::NUM_FRAMES);
 }
 
 osc::Writer timeMessage(std::uint64_t Time) {
