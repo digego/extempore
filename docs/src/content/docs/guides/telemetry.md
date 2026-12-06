@@ -24,10 +24,12 @@ The display draws the spectrum, a level meter, a lane for each name which has
 events, and the evals, each with a mark for whether it worked: the newest as it
 was written, in the colours of
 [tree-sitter-extempore](https://github.com/extemporelang/tree-sitter-extempore)'s
-highlights, under a line for each of the three before it. It uses block
-characters in 24-bit colour, so it runs in a pane of the terminal you perform
-in. It needs [uv](https://docs.astral.sh/uv/), which builds the grammar the
-first time the display runs, and for that a C compiler.
+highlights, under a line for each of the three before it. Each eval sits behind
+a thin bar in a colour for whoever sent it, so two people's (or a person's and
+an agent's) can be told apart. It uses block characters in 24-bit colour, so it
+runs in a pane of the terminal you perform in. It needs
+[uv](https://docs.astral.sh/uv/), which builds the grammar the first time the
+display runs, and for that a C compiler.
 
 ## Where it goes
 
@@ -60,7 +62,7 @@ for each block of audio.
 | address                 | arguments        | meaning                                                         |
 | ----------------------- | ---------------- | --------------------------------------------------------------- |
 | `/extempore/frame`      | `hiff`, 64 × `f` | the time, the sample rate, and the output's level and spectrum  |
-| `/extempore/eval/start` | `sis`            | the process an eval runs on, a number for it, and its code      |
+| `/extempore/eval/start` | `siss`           | an eval's process, a number for it, its code, and who sent it   |
 | `/extempore/eval/done`  | `siss`           | that process and number, how it ended, and an error's message   |
 | `/extempore/event`      | `shh`, then more | a name, a time and a duration in frames, and then its arguments |
 
@@ -85,9 +87,11 @@ takes the process and the number to tell one eval from another. An eval ends as
 `ok`, `error`, `interrupted` or `time-limit`. One which logs an error ends as
 `error` even if it goes on to return a value, with the first line it logged as
 the message: `extempore send` and the editors report it as an error too. The
-code of a `load-file` is reported as `load` and the file's name. Only evals
-which arrive through the [nREPL server](/guides/nrepl/) are reported, which is
-how the editors send them.
+code of a `load-file` is reported as `load` and the file's name. Who sent it is
+the name its client gave (`send` for `extempore send`, an editor's own name
+through the language server; the [nREPL guide](/guides/nrepl/) has how to set
+it), or an empty string for a client which gives none. Only evals which arrive
+through the nREPL server are reported, which is how the editors send them.
 
 An event's time and duration are whole frames of the same clock, and always `h`.
 Its arguments follow, each of the type

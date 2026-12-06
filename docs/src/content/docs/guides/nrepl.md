@@ -48,6 +48,15 @@ it.
 which is running and Ctrl-D leaves. `extempore --repl` starts a session with one
 in its own terminal.
 
+Each client sends its evals under a name, which [telemetry](/guides/telemetry/)
+passes on so that a display can show who evaluated what: `send`, `repl`, and for
+the language server the name its editor gives. `--as NAME` sets another, and so
+does `EXTEMPORE_CLIENT` in the environment:
+
+```sh
+extempore send --as claude '(+ 1 2)'
+```
+
 `status` prints the running extempore's version, its processes and the server's
 ops: the first thing to try when an editor isn't getting through.
 
@@ -82,6 +91,9 @@ process evaluates one thing at a time, so evals sent to it queue in arrival
 order whichever client sent them. A coding agent working beside a performance is
 better pointed at the utility process.
 
+An `eval` or `load-file` can name who sent it in `extempore/client`. Nothing in
+the server depends on the name; it goes out with the eval's telemetry.
+
 `completions` takes a `prefix` and answers with `completions`: each candidate
 which is defined and starts with it, with its `type` (`function`, `macro`,
 `special-form`, `class` or `var`), from Scheme's globals and the names the
@@ -94,6 +106,5 @@ queue behind whatever the process is evaluating.
 `interrupt` stops a session's running eval the next time control is in Scheme
 code; compiled xtlang, and LLVM compiling it, run to completion first. An eval
 which is still waiting its turn is cancelled, and answers `interrupted` without
-running. Evals
-also stop at the process's time limit (`sys:set-default-timeout`, 60 seconds by
-default).
+running. Evals also stop at the process's time limit (`sys:set-default-timeout`,
+60 seconds by default).
