@@ -20,7 +20,7 @@ each of the few before it. Run it in a terminal pane:
 and start extempore with --telemetry, or evaluate (sys:telemetry-start) in one
 which is already running.
 
-It has no timer and no clock of its own. Extempore sends a datagram sixty
+It has no timer and no clock of its own. Extempore sends a datagram thirty
 times a second, an OSC bundle of whatever has happened since the last and then
 a frame: its time, and the level and spectrum of its output. Each frame is one
 to draw, and where everything is drawn follows from the time it carries.
@@ -215,8 +215,8 @@ class State:
     evals: list[Eval] = field(default_factory=list)
     lanes: dict[str, Lane] = field(default_factory=dict)  # in the order they appeared
     lanes_made: int = 0
-    # extempore's clock in frames, how far it moved in the last sixtieth of a
-    # second, and its sample rate
+    # extempore's clock in frames, how far it moved since the frame before,
+    # and its sample rate
     clock: int = 0
     moved: int = 0
     rate: int = 48000

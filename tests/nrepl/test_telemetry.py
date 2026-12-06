@@ -181,10 +181,10 @@ class Telemetry(unittest.TestCase):
             for address, args in self.listener.receive(1.0)
             if address == "/extempore/frame"
         ]
-        # sixty a second, but a macOS CI runner wakes the thread so late that
-        # it sends ten
-        self.assertGreater(len(frames), 5)
-        self.assertLess(len(frames), 90)
+        # thirty a second, but a macOS CI runner wakes the thread so late
+        # that it sends well under ten
+        self.assertGreater(len(frames), 3)
+        self.assertLess(len(frames), 45)
         (rate,) = values(self.eval("*samplerate*"))
         self.assertEqual({args[1] for args in frames}, {int(rate)})
         # the level's RMS and peak, and 64 bands, of silence
@@ -193,7 +193,7 @@ class Telemetry(unittest.TestCase):
     def test_a_datagram_is_a_bundle_which_ends_with_a_frame(self) -> None:
         self.listener.receive(0.2)
         self.eval('(sys:telemetry-send "/test/with-a-frame" 1)')
-        datagrams = self.listener.datagrams(0.5)
+        datagrams = self.listener.datagrams(1.0)
         self.assertGreater(len(datagrams), 2)
         seen = set()
         for data in datagrams:

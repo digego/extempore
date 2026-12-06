@@ -30,7 +30,8 @@ namespace extemp::telemetry {
 
 namespace {
 
-constexpr auto PERIOD = std::chrono::microseconds(1000000 / 60);
+// between frames: thirty a second is as smooth as a terminal's cells can show
+constexpr auto PERIOD = std::chrono::microseconds(1000000 / 30);
 // with no new audio for this long, the display is sent silence, not the last
 // thing the device played
 constexpr auto STALE = std::chrono::milliseconds(250);
@@ -113,7 +114,7 @@ void sendPending(Sender& S, const osc::Writer* Frame) {
     }
     for (const osc::Writer& packet : bundles(messages)) {
         // Nothing is listening most of the time a display is being set up, and
-        // a datagram which can't be delivered is not worth a log line sixty
+        // a datagram which can't be delivered is not worth a log line thirty
         // times a second.
         S.socket.sendTo(packet.data(), packet.size(), S.destination);
     }

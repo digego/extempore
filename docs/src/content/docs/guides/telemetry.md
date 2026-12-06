@@ -64,11 +64,11 @@ for each block of audio.
 | `/extempore/eval/done`  | `siss`           | that process and number, how it ended, and an error's message   |
 | `/extempore/event`      | `shh`, then more | a name, a time and a duration in frames, and then its arguments |
 
-A frame goes out sixty times a second, from a thread of its own, whatever else
+A frame goes out thirty times a second, from a thread of its own, whatever else
 extempore is doing. Every other message waits for the next frame and goes ahead
 of it in the same datagram, which is an OSC bundle. So there is one datagram for
-each sixtieth of a second, and its last message is a frame. Messages which come
-to more than 8192 bytes go as several datagrams, with the frame in the last.
+each frame, and the frame is its last message. Messages which come to more than
+8192 bytes go as several datagrams, with the frame in the last.
 
 A frame's arguments are extempore's clock in frames, the sample rate, the
 output's RMS and peak level in dB below full scale, and the level in dB of 64
