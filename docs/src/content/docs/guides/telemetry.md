@@ -57,36 +57,48 @@ for each block of audio.
 
 ## The messages
 
-| address                     | arguments | meaning                                                            |
-| --------------------------- | --------- | ------------------------------------------------------------------ |
-| `/extempore/audio/level`    | `ff`      | the output's RMS and peak level, in dB below full scale            |
-| `/extempore/audio/spectrum` | 64 × `f`  | the level in dB of 64 bands, evenly spaced in pitch, 30 Hz--16 kHz |
-| `/extempore/time`           | `hi`      | extempore's clock, in frames, and the sample rate                  |
-| `/extempore/eval/start`     | `is`      | a number for the eval, and its code                                |
-| `/extempore/eval/done`      | `iss`     | that number, how it ended, and an error's message                  |
-| `/extempore/event`          | `siis`    | a name, a time and a duration in frames, and arguments as text     |
+| address                 | arguments        | meaning                                                         |
+| ----------------------- | ---------------- | --------------------------------------------------------------- |
+| `/extempore/frame`      | `hiff`, 64 × `f` | the time, the sample rate, and the output's level and spectrum  |
+| `/extempore/eval/start` | `sis`            | the process an eval runs on, a number for it, and its code      |
+| `/extempore/eval/done`  | `siss`           | that process and number, how it ended, and an error's message   |
+| `/extempore/event`      | `shh`, then more | a name, a time and a duration in frames, and then its arguments |
 
-The two audio messages and then the time go out sixty times a second, from a
-thread of their own, whatever else extempore is doing. The audio messages
-measure the mean of the output channels, so sound which is out of phase between
-the channels reads lower than it sounds. Silence is -100 dB.
+A frame goes out sixty times a second, from a thread of its own, whatever else
+extempore is doing. Every other message waits for the next frame and goes ahead
+of it in the same datagram, which is an OSC bundle. So there is one datagram for
+each sixtieth of a second, and its last message is a frame. Messages which come
+to more than 8192 bytes go as several datagrams, with the frame in the last.
+
+A frame's arguments are extempore's clock in frames, the sample rate, the
+output's RMS and peak level in dB below full scale, and the level in dB of 64
+bands, evenly spaced in pitch from 30 Hz to 16 kHz. The levels measure the mean
+of the output channels, so sound which is out of phase between the channels
+reads lower than it sounds. Silence is -100 dB.
 
 The time is the clock which `(now)` reads and which callbacks are scheduled by.
 `(now)` moves on a block of audio at a time; the time sent is evened out to move
 at the sample rate between blocks, and never goes backwards.
 
-An eval ends as `ok`, `error`, `interrupted` or `time-limit`. The code of a
-`load-file` is reported as `load` and the file's name. Only evals which arrive
-through the [nREPL server](/guides/nrepl/) are reported, which is how the
-editors send them.
+Each Scheme process runs its evals one at a time and numbers them from 1, so it
+takes the process and the number to tell one eval from another. An eval ends as
+`ok`, `error`, `interrupted` or `time-limit`. One which logs an error ends as
+`error` even if it goes on to return a value, with the first line it logged as
+the message: `extempore send` and the editors report it as an error too. The
+code of a `load-file` is reported as `load` and the file's name. Only evals
+which arrive through the [nREPL server](/guides/nrepl/) are reported, which is
+how the editors send them.
 
-An event's time and duration are whole frames of the same clock, sent as `i`, or
-as `h` once they need 64 bits.
+An event's time and duration are whole frames of the same clock, and always `h`.
+Its arguments follow, each of the type
+[`sys:telemetry-send`](#sending-your-own-messages) would give it, so a pitch
+arrives as a number. An argument with no such type (a list, a vector) goes as a
+string: the first 100 characters of how it is written.
 
 ## Events
 
 `telemetry:event` sends one: a name, the time it happens, how long it lasts (0
-for something which just happens), and any arguments, which go as text.
+for something which just happens), and any arguments.
 
 ```scheme
 (telemetry:event 'section (*metro* 64) (*metro* 'dur 32) 'coda)
@@ -101,10 +113,12 @@ seconds after its last.
 Three things send events without being asked:
 
 - a `callback` which names its function with a symbol, under that name, at the
-  time it will run
+  time it will run, with the arguments the function will be called with
 - the studio's patterns, for each note of a pattern, under the name it plays as
-  (`d1`, or whatever `play-pattern` was given)
-- the pattern language (`:>`), for each note, under the pattern's name
+  (`d1`, or whatever `play-pattern` was given), with the note's controls: each
+  one's name and then its value (`sound`, `bd`, `note`, 36)
+- the pattern language (`:>`), for each note, under the pattern's name, with the
+  note's value from each of the pattern's lists
 
 So a temporal recursion has a lane as soon as it is running:
 
@@ -148,15 +162,16 @@ aren't events.
 
 ## Writing another display
 
-A display needs no timer and no clock. The time is the last message of each
-sixtieth of a second, so draw when it arrives, and place everything by the time
-it carries: an event is `(time - now) / rate` seconds away. `display.py` keeps
-only the events and evals it is still drawing, and its dependencies are only for
-colouring the code.
+A display needs no timer and no clock. Read a datagram, take in each message of
+its bundle, and draw if one of them was a frame. Place everything by the time
+the frame carries: an event is `(time - now) / rate` seconds away. `display.py`
+keeps only the events and evals it is still drawing, and its dependencies are
+only for colouring the code.
 
 ## Sending your own messages
 
-`sys:telemetry-send` sends a message to wherever the telemetry is going:
+`sys:telemetry-send` sends a message to wherever the telemetry is going, with
+the next frame:
 
 ```scheme
 (sys:telemetry-send "/piece/density" 0.4)
