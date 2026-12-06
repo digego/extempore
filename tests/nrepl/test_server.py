@@ -40,6 +40,9 @@ class Protocol(unittest.TestCase):
                 "completions",
                 "describe",
                 "eval",
+                "extempore/buffer",
+                "extempore/buffer-reply",
+                "extempore/editor",
                 "interrupt",
                 "load-file",
                 "lookup",
@@ -113,6 +116,83 @@ class Protocol(unittest.TestCase):
         self.assertEqual(values(rs)[-1], "42")
         # and the console shows them, on stderr
         self.xtm.wait_for("warning: careful 1")
+
+    # --- buffers: one client asks, an editor answers -------------------
+
+    def test_a_buffer_request_goes_to_the_editors_and_back(self) -> None:
+        with self.xtm.client() as asker, self.xtm.client() as editor:
+            (refused,) = asker.request(
+                op="extempore/buffer", action="read", file="/a/song.xtm"
+            )
+            self.assertEqual(refused["status"], ["error", "no-editor", "done"])
+            self.assertEqual(
+                refused["err"], "no editor is connected to this extempore\n"
+            )
+
+            offer = editor.send(op="extempore/editor", name="an-editor")
+            (described,) = editor.request(op="describe")
+            self.assertEqual(described["aux"]["extempore/editors"], ["an-editor"])
+
+            # an editor without the file says so, and with no other to try
+            # the request is answered
+            asked = asker.send(op="extempore/buffer", action="read", file="/a/song.xtm")
+            passed = editor.read()
+            self.assertEqual(
+                {k: passed[k] for k in ("id", "action", "file")},
+                {"id": offer, "action": "read", "file": "/a/song.xtm"},
+            )
+            editor.send(
+                op="extempore/buffer-reply",
+                **{"extempore/buffer": passed["extempore/buffer"], "not-open": 1},
+            )
+            (answer,) = asker.responses(asked)
+            self.assertEqual(answer["status"], ["error", "not-open", "done"])
+            self.assertEqual(answer["err"], "no editor has /a/song.xtm open\n")
+
+            # one with it answers, and its answer is the asker's
+            asked = asker.send(
+                op="extempore/buffer",
+                action="edit",
+                file="/a/song.xtm",
+                old="a",
+                new="b",
+            )
+            passed = editor.read()
+            self.assertEqual((passed["old"], passed["new"]), ("a", "b"))
+            editor.send(
+                op="extempore/buffer-reply",
+                text="(b)",
+                begin=1,
+                end=2,
+                **{"extempore/buffer": passed["extempore/buffer"]},
+            )
+            (answer,) = asker.responses(asked)
+            self.assertEqual(
+                answer,
+                {"id": asked, "text": "(b)", "begin": 1, "end": 2, "status": ["done"]},
+            )
+
+            # what the editor couldn't do is an error
+            asked = asker.send(op="extempore/buffer", action="edit", file="/a/song.xtm")
+            passed = editor.read()
+            editor.send(
+                op="extempore/buffer-reply",
+                err="no\n",
+                **{"extempore/buffer": passed["extempore/buffer"]},
+            )
+            (answer,) = asker.responses(asked)
+            self.assertEqual(
+                (answer["err"], answer["status"]), ("no\n", ["error", "done"])
+            )
+
+            # and an editor which goes away has nothing open
+            asked = asker.send(op="extempore/buffer", action="read", file="/a/song.xtm")
+            editor.read()
+            editor.close()
+            (answer,) = asker.responses(asked)
+            self.assertEqual(answer["status"], ["error", "not-open", "done"])
+            (described,) = asker.request(op="describe")
+            self.assertEqual(described["aux"]["extempore/editors"], [])
 
     def test_an_eval_which_logs_an_error_is_an_eval_error(self) -> None:
         rs = self.eval(

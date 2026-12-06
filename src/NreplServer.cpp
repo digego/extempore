@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -191,6 +192,24 @@ struct Queued {
     std::string session;
     std::string id;
     bool cancelled = false;  // interrupted before it began
+};
+
+// A client which will read and edit its buffers for others: an editor's
+// language server, which asked with extempore/editor. What is asked of it goes
+// out under that request's id.
+struct Editor {
+    std::shared_ptr<Connection> conn;
+    Value id;
+    std::string name;
+};
+
+// An extempore/buffer request, passed to the editors and waiting on them.
+struct BufferRequest {
+    std::weak_ptr<Connection> from;
+    Dict request;  // its id, to answer under
+    std::string session;
+    std::string file;
+    std::vector<const Connection*> waiting;
 };
 
 std::string idString(const Dict& Msg) {
@@ -438,6 +457,10 @@ class Server {
     std::unordered_map<std::string, Session> m_sessions;
     std::unordered_map<std::string, Running> m_running;  // by process name
     std::unordered_map<std::uint64_t, Queued> m_queued;  // by request serial
+    // the server's own thread's
+    std::vector<Editor> m_editors;
+    std::map<std::int64_t, BufferRequest> m_buffers;  // by the number each was passed on with
+    std::int64_t m_bufferRequests = 0;
 
     void receive(const std::shared_ptr<Connection>& Conn, std::vector<char>& Buf) {
         const long n = net::recv(Conn->fd(), Buf.data(), Buf.size());
@@ -485,6 +508,10 @@ class Server {
                 return !owner || owner == Conn;
             });
         }
+        std::erase_if(m_editors, [&](const Editor& E) { return E.conn == Conn; });
+        for (auto it = m_buffers.begin(); it != m_buffers.end();) {
+            it = editorDone(it, Conn.get());
+        }
         Conn->release();
     }
 
@@ -527,6 +554,15 @@ class Server {
                   session);
         } else if (op == "interrupt") {
             interrupt(Conn, Msg, session);
+        } else if (op == "extempore/editor") {
+            // answered by each request passed to it, and never done
+            const Value* id = bencode::find(Msg, "id");
+            m_editors.push_back(
+                Editor{Conn, id ? *id : Value(""), std::string(bencode::findString(Msg, "name"))});
+        } else if (op == "extempore/buffer") {
+            askEditors(Conn, std::move(Msg), session);
+        } else if (op == "extempore/buffer-reply") {
+            editorReplied(Conn, std::move(Msg));
         } else if (op == "eval" || op == "load-file" || op == "completions" || op == "lookup") {
             dispatch(Conn, std::move(Msg), op, session);
         } else {
@@ -536,7 +572,80 @@ class Server {
         }
     }
 
-    static Dict describe() {
+    // --- buffers: requests for the editors which are connected. All of this
+    // is the server's own thread's.
+
+    // Passes an extempore/buffer request to every editor. The first to say it
+    // has the file answers it; an editor without the file says not-open.
+    void askEditors(const std::shared_ptr<Connection>& Conn, Dict Msg, const std::string& Session) {
+        const std::string file(bencode::findString(Msg, "file"));
+        if (m_editors.empty()) {
+            reply(Conn, Msg,
+                  Dict{{"err", Value("no editor is connected to this extempore\n")},
+                       {"status", Value(statuses({"error", "no-editor", "done"}))}},
+                  Session);
+            return;
+        }
+        const std::int64_t number = ++m_bufferRequests;
+        BufferRequest request{Conn, {}, Session, file, {}};
+        if (const Value* id = bencode::find(Msg, "id")) {
+            request.request["id"] = *id;
+        }
+        Msg.erase(std::string("op"));
+        Msg.erase(std::string("session"));
+        Msg["extempore/buffer"] = Value(number);
+        for (const Editor& editor : m_editors) {
+            request.waiting.push_back(editor.conn.get());
+            Msg["id"] = editor.id;
+            editor.conn->write(bencode::encode(Value(Msg)));
+        }
+        m_buffers.emplace(number, std::move(request));
+    }
+
+    // An editor's answer: what it read or did (or err, why not), which goes
+    // back to whoever asked; or not-open.
+    void editorReplied(const std::shared_ptr<Connection>& Conn, Dict Msg) {
+        const Value* number = bencode::find(Msg, "extempore/buffer");
+        const auto found = m_buffers.find(number && number->isInteger() ? number->integer : 0);
+        if (found == m_buffers.end()) {
+            return;  // another editor has answered it
+        }
+        if (bencode::find(Msg, "not-open")) {
+            editorDone(found, Conn.get());
+            return;
+        }
+        for (const char* key : {"op", "id", "session", "extempore/buffer"}) {
+            Msg.erase(std::string(key));
+        }
+        Msg["status"] =
+            Value(Msg.contains("err") ? statuses({"error", "done"}) : statuses({"done"}));
+        if (const auto from = found->second.from.lock()) {
+            reply(from, found->second.request, std::move(Msg), found->second.session);
+        }
+        m_buffers.erase(found);
+    }
+
+    // The editor on Conn has no more to say to request It (it hasn't the
+    // file, or has gone). Once none has, the request is answered: not-open.
+    // Returns the request after It.
+    std::map<std::int64_t, BufferRequest>::iterator
+    editorDone(std::map<std::int64_t, BufferRequest>::iterator It, const Connection* Conn) {
+        BufferRequest& request = It->second;
+        std::erase(request.waiting, Conn);
+        const auto from = request.from.lock();
+        if (from && !request.waiting.empty()) {
+            return std::next(It);
+        }
+        if (from) {
+            reply(from, request.request,
+                  Dict{{"err", Value("no editor has " + request.file + " open\n")},
+                       {"status", Value(statuses({"error", "not-open", "done"}))}},
+                  request.session);
+        }
+        return m_buffers.erase(It);
+    }
+
+    Dict describe() const {
         const auto op = [](const char* Doc) { return Value(Dict{{"doc", Value(Doc)}}); };
         Dict ops{
             {"clone", op("Creates a session on a process: extempore/process names it (default "
@@ -546,6 +655,16 @@ class Server {
                                "with its type: Scheme's globals and the names the xtlang "
                                "compiler knows.")},
             {"describe", op("Describes this server.")},
+            {"extempore/buffer", op("Asks the editor which has file open for its buffer "
+                                    "(action read: text) or to change it (action edit: old "
+                                    "and new, or append; text, and begin and end of the new "
+                                    "text in it).")},
+            {"extempore/buffer-reply", op("An editor's answer to the request numbered "
+                                          "extempore/buffer: not-open, or what to answer.")},
+            {"extempore/editor", op("Offers to answer extempore/buffer requests, as name. "
+                                    "Each comes as a response to this request, numbered "
+                                    "extempore/buffer, to answer with "
+                                    "extempore/buffer-reply.")},
             {"eval", op("Evaluates code on the session's process. Evals on one process run "
                         "one at a time, in arrival order, whichever session sent them. "
                         "extempore/client names who sent it, which telemetry passes on.")},
@@ -569,9 +688,14 @@ class Server {
                                  {"version-string", Value("1.0.0")}})},
             {"extempore", Value(Dict{{"version-string", Value(EXTEMPORE_VERSION)}})},
         };
+        List editors;
+        for (const Editor& editor : m_editors) {
+            editors.emplace_back(editor.name);
+        }
         return Dict{{"ops", Value(std::move(ops))},
                     {"versions", Value(std::move(versions))},
-                    {"aux", Value(Dict{{"extempore/processes", Value(std::move(processes))}})},
+                    {"aux", Value(Dict{{"extempore/processes", Value(std::move(processes))},
+                                       {"extempore/editors", Value(std::move(editors))}})},
                     {"status", Value(statuses({"done"}))}};
     }
 
