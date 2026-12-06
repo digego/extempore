@@ -53,6 +53,15 @@ class Send(Clients):
         self.assertEqual(p.stdout, "")
         self.assertIn("car argument, 1, is an integer but should be a pair", p.stderr)
 
+    def test_a_warning_is_on_stderr_and_status_0(self) -> None:
+        p = self.run_client("send", """(begin (log:emit 'warning #f "take care") 42)""")
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "42\n", "warning: take care\n"))
+
+    def test_an_eval_which_logs_an_error_is_status_1(self) -> None:
+        # though it ran to its end, and has a value
+        p = self.run_client("send", """(begin (log:error "no such track") 42)""")
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (1, "42\n", "error: no such track\n"))
+
     def test_nothing_to_send_is_status_2(self) -> None:
         p = self.run_client("send", stdin="  \n")
         self.assertEqual(p.returncode, 2)

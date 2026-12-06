@@ -1020,7 +1020,8 @@ class Server {
             notify("window/logMessage",
                    json::Object{{"type", int(Log)}, {"message", json::fixUTF8(Eval.out)}});
         }
-        const bool failed = Eval.failed || !Eval.err.empty();
+        // err alone is a warning, and the evaluation worked
+        const bool failed = Eval.failed;
         const auto found = m_documents.find(Eval.uri);
         Document* doc = found == m_documents.end() ? nullptr : &found->second;
         if (doc && Eval.whole) {
@@ -1047,7 +1048,6 @@ class Server {
                     }
                 }
             }
-            Eval.failed = failed;
             answer(Eval);
         }
         if (Eval.interrupted) {
@@ -1072,7 +1072,12 @@ class Server {
             for (const auto& value : Eval.values) {
                 summary += (summary.empty() ? "=> " : "  => ") + value;
             }
-            if (!Eval.request) {
+            if (const std::string warned = trimmed(Eval.err); !warned.empty()) {
+                summary = firstLine(warned) + (summary.empty() ? "" : "  " + summary);
+                if (!Eval.request) {
+                    showMessage(Warning, summary);
+                }
+            } else if (!Eval.request) {
                 showMessage(Info, summary.empty() ? "evaluated" : summary);
             }
             if (doc && !Eval.key.empty()) {
@@ -1110,6 +1115,8 @@ class Server {
                 error["line"] = Eval.errorLine;
             }
             result["error"] = std::move(error);
+        } else if (const std::string warned = trimmed(Eval.err); !warned.empty()) {
+            result["warnings"] = json::fixUTF8(warned);
         }
         if (Eval.range) {
             result["range"] = json::Object(*Eval.range);

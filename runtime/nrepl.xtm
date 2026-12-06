@@ -77,12 +77,17 @@
   (nrepl:eval-done reason ""))
 
 ;; The eval ran to its end. One which logged an error on the way is an error
-;; all the same, as it is to the client (which has the log's line as err).
+;; all the same: the client, which has the log's lines as err, gets eval-error
+;; as it does for an error which was raised (and has had it, if this one was).
 (define (nrepl:eval-finished)
   (let ((logged (nrepl:logged-error)))
-    (if logged
-        (nrepl:eval-done "error" logged)
-        (nrepl:eval-done "ok" ""))))
+    (if (and logged *nrepl:eval-running*)
+        (nrepl:send "ex" "logged-error"
+                    "root-ex" "logged-error"
+                    "status" '("eval-error")
+                    "extempore/error"
+                    (nrepl:dict "kind" "logged-error" "message" logged)))
+    (nrepl:eval-done (if logged "error" "ok") (or logged ""))))
 
 ;; An error ends the request: its report is logged, which reaches the console
 ;; and, as err, the client; then eval-error to the client.

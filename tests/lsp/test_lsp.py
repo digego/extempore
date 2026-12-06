@@ -317,7 +317,8 @@ class WithoutExtempore(unittest.TestCase):
         # and what follows the last line
         self.editor.change("(f\n   x)\n\n\n")
         self.assertEqual(
-            apply_edits("(f\n   x)\n\n\n", edits("textDocument/formatting")), "(f\n x)\n"
+            apply_edits("(f\n   x)\n\n\n", edits("textDocument/formatting")),
+            "(f\n x)\n",
         )
         self.editor.change("(f)")
         self.assertEqual(apply_edits("(f)", edits("textDocument/formatting")), "(f)\n")
@@ -419,6 +420,17 @@ class WithExtempore(unittest.TestCase):
         self.editor.eval_at(4, 9)  # inside play
         self.assertEqual(self.editor.message(), (INFO, "=> play"))
         self.assertEqual(self.editor.diagnostics(), [])
+
+    def test_a_warning_is_shown_with_the_value(self) -> None:
+        self.open("""(begin (log:emit 'warning #f "take care") 42)\n""")
+        self.editor.eval_at(0, 0)
+        self.assertEqual(self.editor.message(), (WARNING, "warning: take care  => 42"))
+        self.assertEqual(self.editor.diagnostics(), [])
+
+    def test_an_eval_which_logs_an_error_failed(self) -> None:
+        self.open("""(begin (log:error "no such track") 42)\n""")
+        self.editor.eval_at(0, 0)
+        self.assertEqual(self.editor.message(), (ERROR, "no such track"))
 
     def test_evals_go_under_the_editors_name(self) -> None:
         # which telemetry passes on, for a display to tell who sent what
@@ -692,6 +704,15 @@ class EvalResults(unittest.TestCase):
         self.assertEqual((result["out"], result["values"]), ('"hi"\n', ["1"]))
         self.assertEqual(result["range"]["start"], {"line": 0, "character": 6})
         self.editor.no_notification("window/logMessage")
+
+    def test_a_warning_is_answered_beside_the_value(self) -> None:
+        self.editor.open("""(begin (log:emit 'warning #f "take care") 42)\n""")
+        self.editor.diagnostics()
+        result = self.editor.eval_at(0, 0)
+        self.assertEqual(
+            (result["values"], result["warnings"]), (["42"], "warning: take care")
+        )
+        self.assertNotIn("error", result)
 
     def test_an_error_is_answered_and_still_marked(self) -> None:
         self.editor.open("(define ok 1)\n(car 5)\n")

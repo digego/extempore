@@ -196,12 +196,13 @@ std::atomic<bool> s_waiting{false};    // a REPL is waiting on an evaluation
 std::atomic<bool> s_interrupt{false};  // and SIGINT asked for it to stop
 
 // Prints the responses to request Id as they arrive: output and values on
-// stdout, errors on stderr. Returns the exit status. With Interruptible, a
-// SIGINT meanwhile is passed on as an interrupt.
+// stdout, errors and warnings on stderr. Returns the exit status: 1 if the
+// server says the evaluation failed, which a warning alone doesn't make it.
+// With Interruptible, a SIGINT meanwhile is passed on as an interrupt.
 int printResponses(Connection& Conn, const std::string& Id, const std::string& Session,
                    bool Interruptible) {
     bool failed = false;
-    bool sawError = false;
+    bool sawErr = false;
     for (;;) {
         Dict msg;
         const auto got = Conn.read(msg, Interruptible ? 100 : -1);
@@ -231,7 +232,7 @@ int printResponses(Connection& Conn, const std::string& Id, const std::string& S
             std::fflush(stdout);
         }
         if (const auto err = bencode::findString(msg, "err"); !err.empty()) {
-            sawError = true;
+            sawErr = true;
             std::cerr << err;
             if (err.back() != '\n') {
                 std::cerr << '\n';
@@ -243,12 +244,12 @@ int printResponses(Connection& Conn, const std::string& Id, const std::string& S
         }
         if (hasStatus(msg, "interrupted")) {
             failed = true;
-            if (!sawError) {
+            if (!sawErr) {
                 std::cerr << "interrupted" << std::endl;
             }
         }
         if (hasStatus(msg, "done")) {
-            return (failed || sawError) ? 1 : 0;
+            return failed ? 1 : 0;
         }
     }
 }

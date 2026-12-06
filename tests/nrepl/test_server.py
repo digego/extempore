@@ -114,6 +114,23 @@ class Protocol(unittest.TestCase):
         # and the console shows them, on stderr
         self.xtm.wait_for("warning: careful 1")
 
+    def test_an_eval_which_logs_an_error_is_an_eval_error(self) -> None:
+        rs = self.eval(
+            """(begin (log:error "the first" 'problem) (log:error "another") 42)"""
+        )
+        self.assertEqual(values(rs), ["42"])
+        (failed,) = [r for r in rs if "eval-error" in r.get("status", [])]
+        self.assertEqual(failed["ex"], "logged-error")
+        self.assertEqual(
+            failed["extempore/error"],
+            {"kind": "logged-error", "message": "the first problem"},
+        )
+        # a warning is no error, and nor is one raised reported twice
+        rs = self.eval("""(log:emit 'warning #f "take care")""")
+        self.assertEqual([r for r in rs if "eval-error" in r.get("status", [])], [])
+        rs = self.eval("(car 5)")
+        self.assertEqual(len([r for r in rs if "eval-error" in r.get("status", [])]), 1)
+
     def test_xtlang_compile_error(self) -> None:
         rs = self.eval("(bind-func nrepl_bad_fn (lambda (x:i64) (+ x 1.0)))")
         (error,) = [r for r in rs if "ex" in r]
