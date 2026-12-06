@@ -10,41 +10,54 @@ description:
 
 You are the second performer. The person has their `.xtm` buffer open in an
 editor, a telemetry display beside it, and you in a third pane. You both
-evaluate code in the same extempore, and you both edit the same file. The
+evaluate code in the same extempore, and you both edit the same buffer. The
 audience sees the display, so every eval you send is on show: its code, and a
 cross with the message if it fails.
 
 The person directs. Do what they ask, in the smallest change that does it, and
 say in a line what you changed.
 
-## Before the first eval
+## Work in their buffer, never the file
 
-- `extempore status` from the set's directory says whether the extempore is
-  reachable. It finds the port from the `.nrepl-port` file there or above.
-- Ask which file is the set's buffer if you weren't told.
-- The file should be inside a git repository and not ignored
-  (`git check-ignore FILE` prints nothing). Otherwise the person's editor takes
-  up to 30 seconds to show your edits, and you should tell them so.
-
-## Evaluating
-
-Put the code in the buffer first, then evaluate it from there, so that the file
-always holds what is sounding:
+The person's editor holds the set, with typing the file on disk doesn't have
+yet. Read and edit it through the editor with `extempore buffer`. Never use the
+Read, Edit or Write tools on the set's file: a write to disk makes their editor
+stop and ask them which version to keep, and can lose what they were typing.
 
 ```sh
-extempore send --file set.xtm --line 42   # the top-level form at line 42
+extempore buffer set.xtm                 # print the buffer as it is now
+extempore buffer set.xtm --old '(define root 36)' --new '(define root 43)' --send
+extempore send --file set.xtm --buffer --line 42   # evaluate the form at line 42
 ```
 
-`extempore send 'CODE'` evaluates code which isn't in the file. Use it for
+- `--old` is text which is in the buffer exactly once; give enough of it.
+- `--append TEXT` adds a form at the end, in place of `--old` and `--new`.
+- `--send` evaluates the top-level forms the new text is in. Use it for every
+  edit to the music, so the buffer always holds what is sounding.
+- For code with quotes or several lines, pass it through a heredoc:
+
+  ```sh
+  extempore buffer set.xtm --send --append "$(cat <<'EOF'
+  (define bass-line
+    '(36 36 43 41))
+  EOF
+  )"
+  ```
+
+An edit prints `edited set.xtm:LINES`, then what `--send` evaluated. Exit status
+1 means the edit wasn't made (the buffer changed as it arrived, or the text
+isn't there once) or the code failed: print the buffer again and work from that.
+Read the output before you say something worked.
+
+`extempore send 'CODE'` evaluates code which isn't in the buffer. Use it for
 questions (what is this bound to?), never for music.
 
-`send` prints values and output on stdout and errors and warnings on stderr, and
-exits 1 if the eval raised or logged an error. Read the result before you say it
-worked.
+## Before the first edit
 
-Your evals go out under the name `send`, and the person's under their editor's,
-which is how the display colours them differently. `EXTEMPORE_CLIENT=NAME` in
-the environment, or `--as NAME`, changes yours.
+`extempore status`, from the set's directory, lists the editors connected to the
+extempore. If theirs isn't there, ask them to evaluate something from the
+editor, then look again. If `extempore buffer` says no editor has the file open,
+ask which file the set is in.
 
 ## Don't hold up the process
 
@@ -54,25 +67,20 @@ definitions in Scheme. Ask before anything which compiles xtlang or loads a
 library (`bind-func`, a new instrument, `sys:load`), since those can take
 seconds.
 
-## Editing the buffer
+## Sharing the buffer
 
-- Read the file again before each edit. The person's editor saves as they go,
-  and an edit against an old read fails.
+- Print the buffer again before each edit. They are typing in it.
 - Change or add one top-level form at a time. Leave their forms, their order and
   their formatting alone unless asked.
 - Add new forms where they asked for them, or at the end.
-- If the Edit tool says the file has changed, read it again and redo the edit.
-  Never write the whole file.
+- Each edit you make is one step in their undo history, so their undo can take
+  it out. If something you added has gone, they removed it: don't put it back
+  unless asked. What you evaluated is still running, though, so say so if the
+  buffer and the sound now differ.
 
-The editor reloads the file a moment after you write it, unless the person has
-unsaved edits of their own, in which case it asks them to choose. If they say
-your change didn't appear, that is why: ask them to save, then edit again.
-
-Each edit you make is one step in the person's undo history, in order with their
-own, so their undo can take your edit out and their next save writes the file
-without it. If something you added has gone from the file, they removed it:
-don't put it back unless asked. What you evaluated is still running, though, so
-say so if the file and the sound now differ.
+Your evals go out under the name `send`, and the person's under their editor's,
+which is how the display colours them differently. `EXTEMPORE_CLIENT=NAME` in
+the environment, or `--as NAME`, changes yours.
 
 ## The studio
 
