@@ -33,6 +33,11 @@ the device's output, as the mean of its channels, into a buffer.
 `rmap_helper` (in `libs/core/pattern-language.xtm`) takes the pattern's name as
 a new first argument.
 
+An eval which only logs a warning has worked: `extempore send` exits 0 for it
+(it used to exit 1), and an editor on the language server shows the warning
+beside the value. One which logs an error has failed, as before, and nREPL now
+says so itself, with `eval-error` (`ex` is `logged-error`).
+
 With `--no-audio`, the clock keeps to the wall clock. It used to run slow
 wherever the scheduler's sleeps ran long: at well under half speed on Windows,
 whose timer ticks every 15.6 ms.

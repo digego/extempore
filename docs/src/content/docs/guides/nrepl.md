@@ -39,7 +39,8 @@ extempore status
 ```
 
 `send` prints what the code printed and each form's value on stdout, and errors
-on stderr. Its exit status is 0, 1 if the evaluation failed, or 2 if there was
+and warnings on stderr. Its exit status is 0, 1 if the evaluation failed (it
+raised an error, or logged one; a warning is no failure), or 2 if there was
 nothing to send or no extempore to send it to. `--file F --line L --column C`
 evaluates the top-level form enclosing that position, or the nearest one before
 it.
@@ -79,6 +80,10 @@ request gets
 - on an error, an `err` message with the report, then one with `ex` (e.g.
   `wrong-type-arg` or `xtlang-type-error`), `status: ["eval-error"]` and an
   `extempore/error` dictionary (`kind`, `message`, `form`, `file`, `line`)
+- an `err` message for each warning or error the code logs. A warning leaves the
+  eval a success. One which logs an error has failed, though it ran to its end:
+  after its values comes `ex` `logged-error`, `status: ["eval-error"]` and an
+  `extempore/error` with that `kind` and the first error's `message`
 - one message with `status: ["done"]`
 
 Send `file` and `line` with an `eval` so errors name your source file and line.
