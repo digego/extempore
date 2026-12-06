@@ -31,8 +31,8 @@ already, so you should head over there and get started.
 ## Helix {#helix}
 
 [Helix](https://helix-editor.com) talks to Extempore through its
-[language server](#language-server), which is part of the `extempore` binary.
-In `~/.config/helix/languages.toml`:
+[language server](#language-server), which is part of the `extempore` binary. In
+`~/.config/helix/languages.toml`:
 
 ```toml
 [language-server.extempore]
@@ -66,32 +66,33 @@ i = ':lsp-workspace-command extempore.interrupt'
 for), <kbd>,</kbd> <kbd>b</kbd> the whole buffer and <kbd>,</kbd> <kbd>i</kbd>
 interrupts an evaluation. The buffer is evaluated as it stands, saved or not.
 Values and the first line of output appear in the status line, and an error is
-marked on its form until the form is edited or evaluates cleanly. Completion
-and hover (<kbd>Space</kbd> <kbd>k</kbd>) work as for any language. The bindings
+marked on its form until the form is edited or evaluates cleanly. Completion and
+hover (<kbd>Space</kbd> <kbd>k</kbd>) work as for any language. The bindings
 take over Helix's <kbd>,</kbd> (keep primary selection); pick another prefix if
 you use it. On Windows the path in `%{file_path_absolute}` isn't valid inside
 the JSON, so use the <kbd>Space</kbd> <kbd>a</kbd> menu there.
 
 ## Any editor with a language client {#language-server}
 
-`extempore lsp` is a [language server](https://microsoft.github.io/language-server-protocol/):
-point your editor's language client at that command for `.xtm` files. It is a
-client of a running extempore's [nREPL server](/guides/nrepl/), which it finds
-as `extempore send` does (`.nrepl-port`, or 7888); the `initializationOptions`
+`extempore lsp` is a
+[language server](https://microsoft.github.io/language-server-protocol/): point
+your editor's language client at that command for `.xtm` files. It is a client
+of a running extempore's [nREPL server](/guides/nrepl/), which it finds as
+`extempore send` does (`.nrepl-port`, or 7888); the `initializationOptions`
 `host`, `port` and `process` say otherwise.
 
 Without a running extempore it reports unbalanced parentheses (when a file is
 opened or saved), gives an outline of the definitions in a file and folding
-ranges, and [formats](#formatting) a document or a range of its lines. With
-one, it completes names (Scheme's and xtlang's), shows a function's arguments,
-type and docstring on hover, and adds three commands, which are also offered as
-code actions:
+ranges, and [formats](#formatting) a document or a range of its lines. With one,
+it completes names (Scheme's and xtlang's), shows a function's arguments, type
+and docstring on hover, and adds three commands, which are also offered as code
+actions:
 
-| command                | argument       | what it does                                                         |
-| ---------------------- | -------------- | -------------------------------------------------------------------- |
+| command                | argument       | what it does                                                           |
+| ---------------------- | -------------- | ---------------------------------------------------------------------- |
 | `extempore.eval`       | `{uri, range}` | evaluates the selection, or with none the top-level form at the cursor |
-| `extempore.evalBuffer` | `{uri}`        | evaluates the whole buffer                                           |
-| `extempore.interrupt`  |                | stops the evaluation which is running                                |
+| `extempore.evalBuffer` | `{uri}`        | evaluates the whole buffer                                             |
+| `extempore.interrupt`  |                | stops the evaluation which is running                                  |
 
 The range is an LSP range: lines and characters from 0. Values and the first
 line of output come back as `window/showMessage`, the whole output as
@@ -113,18 +114,18 @@ it, or give it `--file` and `--line`.
 
 ## Formatting {#formatting}
 
-`extempore fmt` formats `.xtm` files: `extempore fmt FILE` or `extempore fmt DIR`
-rewrites them in place, `--check` lists the ones which aren't formatted (and
-exits 1 if there are any), and with no files it formats stdin to stdout. It
-changes whitespace only, and indents as Racket and Clojure code is indented. A
-call's arguments align with the first one when it's on the head's line, and
-with the head when it isn't; a body form's body (`begin`, `cond`, `lambda`,
-`let`, `when`, a `bind-func`, and anything named `define…`, `def-…` or
-`with-…`) indents two columns; data (a quoted list, a vector, a list not headed
-by a symbol) aligns with its first element. Whitespace at the ends of lines and of
-the file goes. Line breaks stay where they are, and so do the lines of a string
-or a block comment. The Extempore source tree is formatted this way, and CI
-checks that it stays so.
+`extempore fmt` formats `.xtm` files: `extempore fmt FILE` or
+`extempore fmt DIR` rewrites them in place, `--check` lists the ones which
+aren't formatted (and exits 1 if there are any), and with no files it formats
+stdin to stdout. It changes whitespace only, and indents as Racket and Clojure
+code is indented. A call's arguments align with the first one when it's on the
+head's line, and with the head when it isn't; a body form's body (`begin`,
+`cond`, `lambda`, `let`, `when`, a `bind-func`, and anything named `define…`,
+`def-…` or `with-…`) indents two columns; data (a quoted list, a vector, a list
+not headed by a symbol) aligns with its first element. Whitespace at the ends of
+lines and of the file goes. Line breaks stay where they are, and so do the lines
+of a string or a block comment. The Extempore source tree is formatted this way,
+and CI checks that it stays so.
 
 The language server formats too, so an editor with a language client can format
 on save ([Helix](#helix) with `auto-format = true`); in [Emacs](#emacs) it's
@@ -141,14 +142,14 @@ Eglot with the [language server](#language-server), so it finds a running
 extempore as `extempore send` does, and shows each result at the end of its
 form. Completion, eldoc and errors marked as diagnostics come from the server.
 
-| command                                                      | keybinding         |
-| ------------------------------------------------------------ | ------------------ |
-| `extempore-send-dwim` (the region, or the top-level form)    | <kbd>C-M-x</kbd>   |
-| `extempore-send-buffer`                                      | <kbd>C-c C-k</kbd> |
-| `extempore-interrupt`                                        | <kbd>C-c C-b</kbd> |
+| command                                                        | keybinding         |
+| -------------------------------------------------------------- | ------------------ |
+| `extempore-send-dwim` (the region, or the top-level form)      | <kbd>C-M-x</kbd>   |
+| `extempore-send-buffer`                                        | <kbd>C-c C-k</kbd> |
+| `extempore-interrupt`                                          | <kbd>C-c C-b</kbd> |
 | `switch-to-extempore` (or start Extempore if it isn't running) | <kbd>C-c C-z</kbd> |
-| `extempore-repl` (`extempore repl` in a buffer)              | <kbd>C-c C-e</kbd> |
-| `extempore-format-buffer` (with `extempore fmt`)             |                    |
+| `extempore-repl` (`extempore repl` in a buffer)                | <kbd>C-c C-e</kbd> |
+| `extempore-format-buffer` (with `extempore fmt`)               |                    |
 
 For an extempore older than the nREPL server, set `extempore-transport` to
 `legacy` and connect to its eval server with <kbd>C-c C-j</kbd>. The mode's
