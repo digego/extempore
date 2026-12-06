@@ -1172,11 +1172,21 @@
 
 ;; play the events of a pattern which start between two cycles, given a
 ;; function which turns a cycle into a time in frames
+(define studio:event-arguments
+  (lambda (value)
+    (if (list? value)
+        (apply append
+               (map (lambda (control)
+                      (if (pair? control) (list (car control) (cdr control)) (list control)))
+                    value))
+        (list value))))
+
 (define studio:play-span
   (lambda (pat from end cycle->time . name)
     ;; a pattern with a name is an event for telemetry each time it plays
     ;; something, at the time by extempore's clock, which the studio's is
-    ;; behind by however long it has been held
+    ;; behind by however long it has been held. The event's arguments are the
+    ;; value's controls, each name and then its value.
     (let ((ahead (and (pair? name) (sys:telemetry-running?) (- (now) (studio_now)))))
       (for-each
        (lambda (h)
@@ -1186,7 +1196,7 @@
                    (value (studio:hap-value h)))
                (if ahead
                    (apply telemetry:event (car name) (+ start ahead) (- finish start)
-                          (if (list? value) value (list value))))
+                          (studio:event-arguments value)))
                (studio:play-value value start (/ (- finish start) *studio:samplerate*)))))
        (query pat from end)))))
 

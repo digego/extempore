@@ -17,6 +17,7 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <ranges>
 #include <string>
@@ -241,6 +242,8 @@ struct Request {
     std::string out;  // output not yet sent
     int escape = 0;   // 1 after ESC, 2 inside an ESC [ ... sequence
     bool done = false;
+    // the first error logged during the request's eval, as its first line
+    std::optional<std::string> loggedError;
 
     void reply(Dict Response) {
         if (done) {
@@ -744,6 +747,13 @@ Value fromScheme(s7_scheme* S7, s7_pointer P) {
 // the client as err, anything else as out.
 void forwardLog(void* Context, log::Level L, std::string_view Line) {
     auto* req = static_cast<Request*>(Context);
+    if (L == log::Level::Error && !req->loggedError) {
+        std::string_view first = Line.substr(0, Line.find('\n'));
+        if (first.starts_with("error: ")) {
+            first.remove_prefix(7);
+        }
+        req->loggedError = std::string(first);
+    }
     if (L == log::Level::Error || L == log::Level::Warning) {
         req->reply(Dict{{"err", Value(std::string(Line) + "\n")}});
         return;
@@ -790,6 +800,17 @@ pointer nreplSend(scheme* Scheme, pointer Args) {
     }
     t_request->reply(std::move(response));
     return Scheme->T;
+}
+
+// (nrepl:logged-error): the first error logged so far by the eval which is
+// running, without the level it was logged at, or #f if there is none. An
+// eval which logs an error has failed, to an editor and to `extempore send`,
+// though it returns a value.
+pointer nreplLoggedError(scheme* Scheme, pointer /*Args*/) {
+    if (!t_request || !t_request->loggedError) {
+        return Scheme->F;
+    }
+    return mk_string(Scheme, t_request->loggedError->c_str());
 }
 
 }  // namespace
@@ -906,6 +927,7 @@ namespace extemp::SchemeFFI {
 std::span<const FFIEntry> nreplDefs() {
     static const FFIEntry defs[] = {
         FFI_DEF("nrepl:send", nrepl::nreplSend, 0, 0, true),
+        FFI_DEF("nrepl:logged-error", nrepl::nreplLoggedError, 0, 0, false),
     };
     return defs;
 }

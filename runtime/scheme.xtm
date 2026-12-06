@@ -240,20 +240,23 @@
 ;; A display hears about events, when telemetry is running
 ;; (include/Telemetry.h):
 ;;
-;;   /extempore/event  siis  a name, the time it happens and how long it
-;;                           lasts (both in frames, by the clock which
-;;                           /extempore/time carries), and its arguments as
-;;                           text
+;;   /extempore/event  shh...  a name, the time it happens and how long it
+;;                             lasts (both in whole frames, by the clock
+;;                             which /extempore/frame carries), and its
+;;                             arguments
 ;;
 ;; Anything with a time can be an event: a note, a section of a piece, a
-;; callback. A duration of 0 is for one which just happens.
+;; callback. A duration of 0 is for one which just happens. An argument goes
+;; as sys:telemetry-send would send it (a number, a string, a symbol or a
+;; boolean), and anything else as the start of how it is written.
 (define (telemetry:event name time duration . args)
   (if (sys:telemetry-running?)
-      (sys:telemetry-send "/extempore/event"
-                          name
-                          (inexact->exact (round time))
-                          (inexact->exact (round duration))
-                          (#_object->string args #t 100))))
+      (apply sys:telemetry-event name time duration
+             (map (lambda (arg)
+                    (if (or (number? arg) (string? arg) (symbol? arg) (boolean? arg))
+                        arg
+                        (#_object->string arg #t 100)))
+                  args))))
 
 ;; A callback which names its function with a symbol is an event under that
 ;; name, due when it runs. A piece whose callbacks run ahead of what they are

@@ -4,21 +4,20 @@
 //
 // A session started with --telemetry sends it, and so does any extempore
 // after (sys:telemetry-start). A thread of its own watches the audio output
-// (ext/AudioTap.h) and sends its level and spectrum sixty times a second,
-// and then the time:
+// (ext/AudioTap.h) and sends a frame sixty times a second:
 //
-//   /extempore/audio/level     ff     RMS and peak, in dB below full scale
-//   /extempore/audio/spectrum  f...   the level in dB of each of BANDS bands,
-//                                     evenly spaced in pitch from LOW_HZ to
-//                                     HIGH_HZ
-//   /extempore/time            hi     extempore's clock, in frames, and the
-//                                     sample rate
+//   /extempore/frame  hiff f...  extempore's clock, in frames; the sample
+//                                rate; the output's RMS and peak level, in dB
+//                                below full scale; and the level in dB of
+//                                each of BANDS bands, evenly spaced in pitch
+//                                from LOW_HZ to HIGH_HZ
 //
-// The time is the last message of each sixtieth of a second, so a display
-// can draw when it arrives and needs no timer or clock of its own.
-//
-// Anything else goes out through send(), which Scheme reaches as
-// sys:telemetry-send: the runtime decides what else is worth showing.
+// Anything else goes through send(), which Scheme reaches as
+// sys:telemetry-send and sys:telemetry-event: the runtime decides what else
+// is worth showing. It waits for the next frame and goes out ahead of it in
+// the same datagram, an OSC bundle. So a display has one datagram to read for
+// each sixtieth of a second, draws when it has read a frame, and needs no
+// timer or clock of its own.
 
 #include "ext/OscWire.h"
 
@@ -41,6 +40,12 @@ inline constexpr double HIGH_HZ = 16000.0;
 // A string argument longer than this is cut short, to keep a message inside
 // one datagram.
 inline constexpr std::size_t MAX_STRING = 2048;
+// When a sixtieth of a second's messages come to more than this, they go as
+// several datagrams, the frame in the last. It is under the largest datagram
+// macOS sends by default (9216 bytes).
+inline constexpr std::size_t MAX_DATAGRAM = 8192;
+// Messages past this many bytes in one sixtieth of a second are dropped.
+inline constexpr std::size_t MAX_PENDING = std::size_t(1) << 20;
 
 // Extempore's clock (UNIV::TIME, which Scheme reads as (now)) moves on a block
 // of audio at a time, which is too coarse to animate against. This is the
@@ -93,8 +98,8 @@ bool start(const std::string& Host, int Port, std::string& Reason);
 void stop();
 bool running();
 
-// Send one OSC message if telemetry is running, and drop it if not. Not for
-// the audio thread.
-void send(const osc::Writer& Message);
+// Send one OSC message with the next frame if telemetry is running, and drop
+// it if not. Not for the audio thread.
+void send(osc::Writer Message);
 
 }  // namespace extemp::telemetry

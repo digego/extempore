@@ -37,10 +37,14 @@ constexpr auto STALE = std::chrono::milliseconds(250);
 
 struct Sender {
     std::mutex control;  // one start or stop at a time
-    std::mutex mutex;    // guards the rest
+    // the thread's alone while it runs: start sets them before it and stop
+    // closes the socket after it
     UdpSocket socket;
     sockaddr_in destination{};
+    std::mutex mutex;  // guards the rest
     bool stopping = false;
+    std::vector<osc::Writer> pending;  // what send() was given, for the next datagram
+    std::size_t pendingBytes = 0;
     std::condition_variable wake;
     std::thread audioThread;
 };
@@ -54,29 +58,65 @@ Sender& sender() {
 
 std::atomic<bool> s_running{false};
 
-osc::Writer levelMessage(std::span<const float> Frames) {
+// /extempore/frame: Time, and the level of Recent and the spectrum in Bands.
+osc::Writer frameMessage(std::uint64_t Time, std::span<const float> Recent,
+                         std::span<const float> Bands) {
     float peak = 0.0f;
     double power = 0.0;
-    for (const float frame : Frames) {
+    for (const float frame : Recent) {
         peak = std::max(peak, std::fabs(frame));
         power += double(frame) * double(frame);
     }
     osc::Writer message;
-    message.string("/extempore/audio/level");
-    message.string(",ff");
-    message.float32(spectrum::decibels(float(std::sqrt(power / double(Frames.size())))));
+    message.string("/extempore/frame");
+    message.string(",hiff" + std::string(Bands.size(), 'f'));
+    message.int64(std::int64_t(Time));
+    message.int32(std::int32_t(UNIV::SAMPLE_RATE));
+    message.float32(spectrum::decibels(float(std::sqrt(power / double(Recent.size())))));
     message.float32(spectrum::decibels(peak));
-    return message;
-}
-
-osc::Writer spectrumMessage(std::span<const float> Bands) {
-    osc::Writer message;
-    message.string("/extempore/audio/spectrum");
-    message.string("," + std::string(Bands.size(), 'f'));
     for (const float band : Bands) {
         message.float32(band);
     }
     return message;
+}
+
+// Messages as OSC bundles (to be acted on at once) of no more than
+// MAX_DATAGRAM bytes each, in order. A message too long to share one has one
+// to itself.
+std::vector<osc::Writer> bundles(std::span<const osc::Writer> Messages) {
+    constexpr std::size_t header = 16;
+    std::vector<osc::Writer> packets;
+    for (const osc::Writer& message : Messages) {
+        if (packets.empty() || (packets.back().size() > header &&
+                                packets.back().size() + 4 + message.size() > MAX_DATAGRAM)) {
+            packets.emplace_back();
+            packets.back().string("#bundle");
+            packets.back().int64(1);
+        }
+        packets.back().int32(std::int32_t(message.size()));
+        packets.back().append(message);
+    }
+    return packets;
+}
+
+// Send what send() has been given since the last time and then Frame, if
+// there is one.
+void sendPending(Sender& S, const osc::Writer* Frame) {
+    std::vector<osc::Writer> messages;
+    {
+        const std::lock_guard<std::mutex> lock(S.mutex);
+        messages.swap(S.pending);
+        S.pendingBytes = 0;
+    }
+    if (Frame) {
+        messages.push_back(*Frame);
+    }
+    for (const osc::Writer& packet : bundles(messages)) {
+        // Nothing is listening most of the time a display is being set up, and
+        // a datagram which can't be delivered is not worth a log line sixty
+        // times a second.
+        S.socket.sendTo(packet.data(), packet.size(), S.destination);
+    }
 }
 
 // A reading of extempore's clock, to the frame. The audio callback (or, with
@@ -87,15 +127,6 @@ osc::Writer spectrumMessage(std::span<const float> Bands) {
 std::uint64_t readTime() {
     return timeWithinBlock(UNIV::TIME.load(), UNIV::AUDIO_CLOCK_NOW.load(), getRealTime(),
                            double(UNIV::SAMPLE_RATE), 2 * UNIV::NUM_FRAMES);
-}
-
-osc::Writer timeMessage(std::uint64_t Time) {
-    osc::Writer message;
-    message.string("/extempore/time");
-    message.string(",hi");
-    message.int64(std::int64_t(Time));
-    message.int32(std::int32_t(UNIV::SAMPLE_RATE));
-    return message;
 }
 
 void watchAudio(Sender& S) {
@@ -118,7 +149,7 @@ void watchAudio(Sender& S) {
         {
             std::unique_lock<std::mutex> lock(S.mutex);
             if (S.wake.wait_until(lock, next, [&S] { return S.stopping; })) {
-                return;
+                break;
             }
         }
         const auto now = std::chrono::steady_clock::now();
@@ -134,14 +165,15 @@ void watchAudio(Sender& S) {
         // the level of the frames since the last message, or near enough
         const std::size_t recent = std::clamp<std::uint64_t>(end - seen, 256, frames.size());
         seen = end;
-        send(levelMessage(std::span<const float>(frames).last(recent)));
         analyser.magnitudes(frames, magnitudes);
         spectrum::bands(magnitudes, sampleRate, LOW_HZ, HIGH_HZ, bands);
-        send(spectrumMessage(bands));
         const double seconds = std::chrono::duration<double>(now - last).count();
         last = now;
-        send(timeMessage(clock.next(readTime(), seconds, sampleRate)));
+        const osc::Writer frame = frameMessage(clock.next(readTime(), seconds, sampleRate),
+                                               std::span<const float>(frames).last(recent), bands);
+        sendPending(S, &frame);
     }
+    sendPending(S, nullptr);  // what was sent before the stop still goes
 }
 
 void stopLocked(Sender& S) {
@@ -154,7 +186,6 @@ void stopLocked(Sender& S) {
     }
     S.wake.notify_all();
     S.audioThread.join();
-    const std::lock_guard<std::mutex> lock(S.mutex);
     S.socket.close();
 }
 
@@ -186,17 +217,20 @@ bool start(const std::string& Host, int Port, std::string& Reason) {
         return false;
     }
     stopLocked(S);
+    if (!S.socket.open()) {
+        Reason = "could not open a UDP socket: " + UdpSocket::errorText(UdpSocket::lastError());
+        return false;
+    }
+    S.destination = {};
+    S.destination.sin_family = AF_INET;
+    S.destination.sin_port = htons(static_cast<std::uint16_t>(Port));
+    S.destination.sin_addr.s_addr = address;
     {
         const std::lock_guard<std::mutex> lock(S.mutex);
-        if (!S.socket.open()) {
-            Reason = "could not open a UDP socket: " + UdpSocket::errorText(UdpSocket::lastError());
-            return false;
-        }
-        S.destination = {};
-        S.destination.sin_family = AF_INET;
-        S.destination.sin_port = htons(static_cast<std::uint16_t>(Port));
-        S.destination.sin_addr.s_addr = address;
         S.stopping = false;
+        // a send() which raced the last stop
+        S.pending.clear();
+        S.pendingBytes = 0;
     }
     s_running.store(true);
     S.audioThread = std::thread(watchAudio, std::ref(S));
@@ -214,17 +248,15 @@ bool running() {
     return s_running.load(std::memory_order_relaxed);
 }
 
-void send(const osc::Writer& Message) {
+void send(osc::Writer Message) {
     if (!running()) {
         return;
     }
     Sender& S = sender();
     const std::lock_guard<std::mutex> lock(S.mutex);
-    if (S.socket.isOpen()) {
-        // Nothing is listening most of the time a display is being set up, and
-        // a datagram which can't be delivered is not worth a log line sixty
-        // times a second.
-        S.socket.sendTo(Message.data(), Message.size(), S.destination);
+    if (S.pendingBytes + Message.size() <= MAX_PENDING) {
+        S.pendingBytes += Message.size();
+        S.pending.push_back(std::move(Message));
     }
 }
 
@@ -259,10 +291,61 @@ static pointer telemetryRunning(scheme* Scheme, pointer /*Args*/) {
     return telemetry::running() ? Scheme->T : Scheme->F;
 }
 
-// (sys:telemetry-send address arg ...): strings and symbols go as OSC
-// strings, integers as int32 (int64 if they need it), other numbers as
-// float32 and booleans as T or F. Returns #f, having sent nothing, when
-// telemetry isn't running: callers needn't check first.
+// Arg as an OSC argument, its type on the end of Typetags and its value on
+// the end of Values: a string or symbol as a string, an integer as int32
+// (int64 if it needs it), another number as float32 and a boolean as T or F.
+// False, having added nothing, for anything else.
+static bool appendArgument(scheme* Scheme, pointer Arg, std::string& Typetags,
+                           osc::Writer& Values) {
+    if (is_string(Arg)) {
+        Values.string(telemetry::clipped(string_value(Arg), telemetry::MAX_STRING));
+        Typetags += 's';
+    } else if (is_symbol(Arg)) {
+        Values.string(telemetry::clipped(symname(Arg), telemetry::MAX_STRING));
+        Typetags += 's';
+    } else if (is_integer(Arg)) {
+        const int64_t value = ivalue(Arg);
+        if (value >= std::numeric_limits<int32_t>::min() &&
+            value <= std::numeric_limits<int32_t>::max()) {
+            Values.int32(int32_t(value));
+            Typetags += 'i';
+        } else {
+            Values.int64(value);
+            Typetags += 'h';
+        }
+    } else if (is_number(Arg)) {
+        Values.float32(float(rvalue(Arg)));
+        Typetags += 'f';
+    } else if (Arg == Scheme->T || Arg == Scheme->F) {
+        Typetags += Arg == Scheme->T ? 'T' : 'F';
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// The message to Address with the arguments from Rest on, the first of which
+// is the caller's argument number Position, after the ones already in
+// Typetags and Values.
+static osc::Writer messageWithArguments(scheme* Scheme, std::string_view Address,
+                                        std::string Typetags, const osc::Writer& Values,
+                                        pointer Rest, int Position) {
+    osc::Writer values = Values;
+    for (; is_pair(Rest); Rest = pair_cdr(Rest), ++Position) {
+        if (!appendArgument(Scheme, pair_car(Rest), Typetags, values)) {
+            ffiWrongType(pair_car(Rest), Position, "a string, symbol, number or boolean");
+        }
+    }
+    osc::Writer message;
+    message.string(Address);
+    message.string(Typetags);
+    message.append(values);
+    return message;
+}
+
+// (sys:telemetry-send address arg ...): each argument as appendArgument
+// encodes it. Returns #f, having sent nothing, when telemetry isn't running:
+// callers needn't check first.
 static pointer telemetrySend(scheme* Scheme, pointer Args) {
     const std::string_view address = argString(Scheme, Args, 1);
     if (!osc_text::address_is_valid(address)) {
@@ -271,41 +354,40 @@ static pointer telemetrySend(scheme* Scheme, pointer Args) {
     if (!telemetry::running()) {
         return Scheme->F;
     }
-    std::string typetags(",");
-    osc::Writer values;
-    int position = 2;
-    for (pointer rest = pair_cdr(Args); is_pair(rest); rest = pair_cdr(rest), ++position) {
-        pointer arg = pair_car(rest);
-        if (is_string(arg)) {
-            values.string(telemetry::clipped(string_value(arg), telemetry::MAX_STRING));
-            typetags += 's';
-        } else if (is_symbol(arg)) {
-            values.string(telemetry::clipped(symname(arg), telemetry::MAX_STRING));
-            typetags += 's';
-        } else if (is_integer(arg)) {
-            const int64_t value = ivalue(arg);
-            if (value >= std::numeric_limits<int32_t>::min() &&
-                value <= std::numeric_limits<int32_t>::max()) {
-                values.int32(int32_t(value));
-                typetags += 'i';
-            } else {
-                values.int64(value);
-                typetags += 'h';
-            }
-        } else if (is_number(arg)) {
-            values.float32(float(rvalue(arg)));
-            typetags += 'f';
-        } else if (arg == Scheme->T || arg == Scheme->F) {
-            typetags += arg == Scheme->T ? 'T' : 'F';
-        } else {
-            ffiWrongType(arg, position, "a string, symbol, number or boolean");
-        }
+    telemetry::send(messageWithArguments(Scheme, address, ",", {}, pair_cdr(Args), 2));
+    return Scheme->T;
+}
+
+// A time or a duration in whole frames.
+static int64_t argFrames(scheme* Scheme, pointer Args, int ArgN) {
+    const double frames = argReal(Scheme, Args, ArgN);
+    if (!(std::fabs(frames) < 9.0e18)) {
+        ffiWrongType(argAt(Scheme, Args, ArgN), ArgN, "a number of frames");
     }
-    osc::Writer message;
-    message.string(address);
-    message.string(typetags);
-    message.append(values);
-    telemetry::send(message);
+    return std::llround(frames);
+}
+
+// (sys:telemetry-event name time duration arg ...): /extempore/event. The
+// time and the duration are int64 whatever their size, so a display reads the
+// same types from the first event to the last; the arguments are as
+// sys:telemetry-send's. Returns #f when telemetry isn't running.
+static pointer telemetryEvent(scheme* Scheme, pointer Args) {
+    pointer name = pair_car(Args);
+    if (!is_string(name) && !is_symbol(name)) {
+        ffiWrongType(name, 1, "a string or symbol");
+    }
+    const int64_t time = argFrames(Scheme, Args, 2);
+    const int64_t duration = argFrames(Scheme, Args, 3);
+    if (!telemetry::running()) {
+        return Scheme->F;
+    }
+    osc::Writer values;
+    values.string(telemetry::clipped(is_string(name) ? string_value(name) : symname(name),
+                                     telemetry::MAX_STRING));
+    values.int64(time);
+    values.int64(duration);
+    telemetry::send(
+        messageWithArguments(Scheme, "/extempore/event", ",shh", values, pair_cdddr(Args), 4));
     return Scheme->T;
 }
 
@@ -315,6 +397,7 @@ std::span<const FFIEntry> telemetryDefs() {
         FFI_DEF("sys:telemetry-stop", telemetryStop, 0, 0, false),
         FFI_DEF("sys:telemetry-running?", telemetryRunning, 0, 0, false),
         FFI_DEF("sys:telemetry-send", telemetrySend, 1, 0, true),
+        FFI_DEF("sys:telemetry-event", telemetryEvent, 3, 0, true),
     };
     return defs;
 }

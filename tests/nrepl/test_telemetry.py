@@ -42,6 +42,24 @@ def osc(data: bytes) -> tuple[str, list]:
     return address, args
 
 
+def typetags(data: bytes) -> str:
+    """An OSC message's argument types."""
+    return data[(data.index(b"\0") + 4) & ~3 :].split(b"\0")[0].decode()[1:]
+
+
+def messages(data: bytes) -> list[bytes]:
+    """The OSC messages of a datagram: the ones in its bundle, or itself."""
+    if not data.startswith(b"#bundle\0"):
+        return [data]
+    found = []
+    at = 16
+    while at < len(data):
+        (size,) = struct.unpack_from(">i", data, at)
+        found.append(data[at + 4 : at + 4 + size])
+        at += 4 + size
+    return found
+
+
 def error_messages(replies: list[dict]) -> list[str]:
     """The messages of the errors an eval's replies report."""
     return [r["extempore/error"]["message"] for r in replies if "extempore/error" in r]
@@ -64,6 +82,8 @@ class Listener:
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)
         self.sock.bind(("127.0.0.1", 0))
         self.port = self.sock.getsockname()[1]
+        # the rest of the datagram the last wait stopped in
+        self.waiting: list[bytes] = []
 
     def close(self) -> None:
         self.sock.close()
@@ -88,22 +108,34 @@ class Listener:
 
     def receive(self, seconds: float) -> list[tuple[str, list]]:
         """Every message which arrives in the next SECONDS."""
-        return [osc(data) for data in self.datagrams(seconds)]
+        waiting, self.waiting = self.waiting, []
+        for data in self.datagrams(seconds):
+            waiting += messages(data)
+        return [osc(message) for message in waiting]
+
+    def wait_for_message(
+        self, address: str, match=lambda args: True, timeout: float = 30
+    ) -> bytes:
+        """The next message to ADDRESS whose arguments MATCH accepts."""
+        deadline = time.monotonic() + timeout
+        while (left := deadline - time.monotonic()) > 0:
+            if not self.waiting:
+                self.sock.settimeout(left)
+                try:
+                    self.waiting = messages(self.sock.recv(65536))
+                except TimeoutError:
+                    break
+            message = self.waiting.pop(0)
+            got, args = osc(message)
+            if got == address and match(args):
+                return message
+        raise TimeoutError(f"no {address} message")
 
     def wait_for(
         self, address: str, match=lambda args: True, timeout: float = 30
     ) -> list:
         """The arguments of the next message to ADDRESS which MATCH accepts."""
-        deadline = time.monotonic() + timeout
-        while (left := deadline - time.monotonic()) > 0:
-            self.sock.settimeout(left)
-            try:
-                got, args = osc(self.sock.recv(65536))
-            except TimeoutError:
-                break
-            if got == address and match(args):
-                return args
-        raise TimeoutError(f"no {address} message")
+        return osc(self.wait_for_message(address, match, timeout))[1]
 
 
 class Telemetry(unittest.TestCase):
@@ -133,54 +165,69 @@ class Telemetry(unittest.TestCase):
         messages."""
         self.eval(code)
         start = self.listener.wait_for(
-            "/extempore/eval/start", lambda a: a[1] == (shown or code)
+            "/extempore/eval/start", lambda a: a[2] == (shown or code)
         )
         done = self.listener.wait_for(
-            "/extempore/eval/done", lambda a: a[0] == start[0]
+            "/extempore/eval/done", lambda a: a[:2] == start[:2]
         )
         return start, done
 
-    # --- the audio output -----------------------------------------------
+    # --- frames ---------------------------------------------------------
 
-    def test_level_and_spectrum_arrive_many_times_a_second(self) -> None:
+    def test_a_frame_arrives_many_times_a_second(self) -> None:
         self.listener.receive(0.2)  # whatever was waiting
-        messages = self.listener.receive(1.0)
-        levels = [
-            args for address, args in messages if address == "/extempore/audio/level"
-        ]
-        spectra = [
-            args for address, args in messages if address == "/extempore/audio/spectrum"
+        frames = [
+            args
+            for address, args in self.listener.receive(1.0)
+            if address == "/extempore/frame"
         ]
         # sixty a second, but a macOS CI runner wakes the thread so late that
         # it sends ten
-        self.assertGreater(len(levels), 5)
-        self.assertLess(len(levels), 90)
-        self.assertLessEqual(abs(len(levels) - len(spectra)), 1)
-        self.assertEqual(levels[-1], [-100.0, -100.0])
-        self.assertEqual(spectra[-1], [-100.0] * 64)
-
-    def test_the_time_ends_each_sixtieth_of_a_second(self) -> None:
-        self.listener.receive(0.2)
-        messages = self.listener.receive(1.0)
-        addresses = [address for address, _ in messages]
-        times = [args for address, args in messages if address == "/extempore/time"]
-        self.assertGreater(len(times), 5)
-        # after that moment's level and spectrum, for a display to draw on
-        at = addresses.index("/extempore/audio/level")
-        self.assertEqual(
-            addresses[at : at + 6],
-            ["/extempore/audio/level", "/extempore/audio/spectrum", "/extempore/time"]
-            * 2,
-        )
+        self.assertGreater(len(frames), 5)
+        self.assertLess(len(frames), 90)
         (rate,) = values(self.eval("*samplerate*"))
-        self.assertEqual({args[1] for args in times}, {int(rate)})
+        self.assertEqual({args[1] for args in frames}, {int(rate)})
+        # the level's RMS and peak, and 64 bands, of silence
+        self.assertEqual(frames[-1][2:], [-100.0] * 66)
+
+    def test_a_datagram_is_a_bundle_which_ends_with_a_frame(self) -> None:
+        self.listener.receive(0.2)
+        self.eval('(sys:telemetry-send "/test/with-a-frame" 1)')
+        datagrams = self.listener.datagrams(0.5)
+        self.assertGreater(len(datagrams), 2)
+        seen = set()
+        for data in datagrams:
+            self.assertTrue(data.startswith(b"#bundle\0"))
+            addresses = [osc(message)[0] for message in messages(data)]
+            # what was sent since the last frame, and then this one
+            self.assertEqual(addresses[-1], "/extempore/frame")
+            self.assertEqual(addresses.count("/extempore/frame"), 1)
+            seen.update(addresses)
+        self.assertIn("/test/with-a-frame", seen)
+
+    def test_more_than_a_datagram_holds_goes_in_several(self) -> None:
+        self.listener.receive(0.2)
+        # a hundred of a thousand bytes each
+        self.eval(
+            """(dotimes (i 100)
+                 (sys:telemetry-send "/test/many" i (make-string 1000 #\\a)))"""
+        )
+        datagrams = self.listener.datagrams(0.5)
+        numbers = [
+            osc(message)[1][0]
+            for data in datagrams
+            for message in messages(data)
+            if osc(message)[0] == "/test/many"
+        ]
+        self.assertEqual(numbers, list(range(100)))
+        self.assertLessEqual(max(len(data) for data in datagrams), 8192)
 
     def test_the_time_is_extempores_clock_and_moves_evenly(self) -> None:
         self.listener.receive(0.5)
         arrived, times = [], []
         for at, data in self.listener.arrivals(2.0):
-            address, args = osc(data)
-            if address == "/extempore/time":
+            address, args = osc(messages(data)[-1])
+            if address == "/extempore/frame":
                 arrived.append(at)
                 times.append(args[0])
         (now,) = values(self.eval("(now)"))
@@ -243,28 +290,55 @@ class Telemetry(unittest.TestCase):
 
     def test_an_eval_is_reported_with_its_code(self) -> None:
         _start, done = self.eval_events("(+ 1 2 ;; three\n   0)")
-        self.assertEqual(done[1:], ["ok", ""])
+        self.assertEqual(done[2:], ["ok", ""])
 
     def test_an_error_is_reported_with_its_message(self) -> None:
         _start, done = self.eval_events("(car 'telemetry-test)")
-        self.assertEqual(done[1], "error")
-        self.assertIn("car", done[2])
+        self.assertEqual(done[2], "error")
+        self.assertIn("car", done[3])
+
+    def test_an_eval_which_logs_an_error_ends_as_one(self) -> None:
+        # it returns a value, and the client is told of an error all the same
+        _start, done = self.eval_events(
+            """(begin (log:error "the first" 'problem) (log:error "another") 'value)"""
+        )
+        self.assertEqual(done[2:], ["error", "the first problem"])
+
+    def test_an_eval_which_logs_a_warning_is_ok(self) -> None:
+        _start, done = self.eval_events("""(log:emit 'warning #f "take care")""")
+        self.assertEqual(done[2:], ["ok", ""])
 
     def test_evals_are_numbered_in_order(self) -> None:
         first, _ = self.eval_events("(+ 10 1)")
         second, _ = self.eval_events("(+ 10 2)")
-        self.assertGreater(second[0], first[0])
+        self.assertEqual(first[0], "primary")
+        self.assertGreater(second[1], first[1])
+
+    def test_each_process_names_and_numbers_its_own_evals(self) -> None:
+        with self.xtm.client() as c:
+            session = c.request(op="clone", **{"extempore/process": "utility"})[0][
+                "new-session"
+            ]
+            c.request(op="eval", code="(+ 30 1)", session=session)
+        start = self.listener.wait_for(
+            "/extempore/eval/start", lambda a: a[2] == "(+ 30 1)"
+        )
+        self.assertEqual(start[0], "utility")
+        done = self.listener.wait_for(
+            "/extempore/eval/done", lambda a: a[:2] == start[:2]
+        )
+        self.assertEqual(done[2:], ["ok", ""])
 
     def test_a_load_file_is_reported_by_name(self) -> None:
         with self.xtm.client() as c:
             c.request(op="load-file", file="(+ 1 2)", **{"file-name": "piece.xtm"})
         start = self.listener.wait_for(
-            "/extempore/eval/start", lambda a: a[1] == "load piece.xtm"
+            "/extempore/eval/start", lambda a: a[2] == "load piece.xtm"
         )
         done = self.listener.wait_for(
-            "/extempore/eval/done", lambda a: a[0] == start[0]
+            "/extempore/eval/done", lambda a: a[:2] == start[:2]
         )
-        self.assertEqual(done[1:], ["ok", ""])
+        self.assertEqual(done[2:], ["ok", ""])
 
     def test_an_interrupted_eval_is_reported(self) -> None:
         loop = "(let loop ((i 0)) (set! telemetry-spin i) (loop (+ i 1)))"
@@ -273,14 +347,14 @@ class Telemetry(unittest.TestCase):
             c.request(op="eval", code="(define telemetry-spin 0)", session=session)
             eval_id = c.send(op="eval", code=loop, session=session)
             start = self.listener.wait_for(
-                "/extempore/eval/start", lambda a: a[1] == loop
+                "/extempore/eval/start", lambda a: a[2] == loop
             )
             c.request(op="interrupt", session=session, **{"interrupt-id": eval_id})
             list(c.responses(eval_id))
         done = self.listener.wait_for(
-            "/extempore/eval/done", lambda a: a[0] == start[0]
+            "/extempore/eval/done", lambda a: a[:2] == start[:2]
         )
-        self.assertEqual(done[1:], ["interrupted", ""])
+        self.assertEqual(done[2:], ["interrupted", ""])
 
 
 class Events(unittest.TestCase):
@@ -319,28 +393,52 @@ class Events(unittest.TestCase):
         return [int(time_used), *event]
 
     def test_an_event_has_a_name_time_duration_and_arguments(self) -> None:
-        now, _name, start, length, arguments = self.event(
+        now, _name, start, length, *arguments = self.event(
             """(let ((t (now)))
-                 (telemetry:event 'section (+ t 1000.4) 2000.6 'coda "b" 3/4)
+                 (telemetry:event 'section (+ t 1000.4) 2000.6 'coda "b" 3/4 36 #t)
                  t)""",
             "section",
         )
         # in whole frames
         self.assertEqual((start - now, length), (1000, 2001))
-        self.assertEqual(arguments, '(coda "b" 3/4)')
+        self.assertEqual(arguments, ["coda", "b", 0.75, 36, True])
+
+    def test_an_events_time_and_duration_are_always_64_bits(self) -> None:
+        self.eval(
+            "(begin (telemetry:event 'near 1 2 3) (telemetry:event 'far 1e11 2 3) #t)"
+        )
+        near = self.listener.wait_for_message(
+            "/extempore/event", lambda a: a[0] == "near"
+        )
+        far = self.listener.wait_for_message(
+            "/extempore/event", lambda a: a[0] == "far"
+        )
+        self.assertEqual((typetags(near), typetags(far)), ("shhi", "shhi"))
+        self.assertEqual(osc(far)[1], ["far", 100000000000, 2, 3])
+
+    def test_an_argument_which_is_no_osc_type_goes_as_text(self) -> None:
+        _now, _name, _start, _length, *arguments = self.event(
+            """(begin
+                 (telemetry:event 'text (now) 0 '(a "b" 1.5) (make-list 500 'a))
+                 0)""",
+            "text",
+        )
+        self.assertEqual(arguments[0], '(a "b" 1.5)')
+        self.assertTrue(arguments[1].startswith("(a a a"))
+        self.assertLessEqual(len(arguments[1]), 100)
 
     def test_a_named_callback_is_an_event_when_it_runs(self) -> None:
-        now, _name, start, length, arguments = self.event(
+        now, _name, start, length, *arguments = self.event(
             "(let ((t (now))) (callback (+ t 5000) 'telemetry-noop 'a 1) t)",
             "telemetry-noop",
         )
         self.assertEqual((start - now, length), (5000, 0))
-        self.assertEqual(arguments, "(a 1)")
+        self.assertEqual(arguments, ["a", 1])
 
     def test_a_piece_can_say_when_its_callbacks_are_due(self) -> None:
         # a temporal recursion called back half a duration before its beat,
         # which it passes itself first
-        beat_time, _name, start, _length, _arguments = self.event(
+        beat_time, _name, start, _length, *_arguments = self.event(
             """(let ((kept telemetry:callback-due)
                      (beat (+ (*metro* 'get-beat) 8)))
                  (set! telemetry:callback-due (lambda (time args) (*metro* (car args))))
@@ -359,10 +457,10 @@ class Events(unittest.TestCase):
                  (callback-unreported (+ (now) 1000) 'telemetry-noop 'unreported)
                  (callback (+ (now) 1000) 'telemetry-noop 'last))"""
         )
-        _name, _start, _length, arguments = self.listener.wait_for(
+        _name, _start, _length, *arguments = self.listener.wait_for(
             "/extempore/event", lambda a: a[0] == "telemetry-noop"
         )
-        self.assertEqual(arguments, "(last)")
+        self.assertEqual(arguments, ["last"])
 
     def test_an_unreported_callback_still_runs(self) -> None:
         self.eval(
@@ -378,12 +476,6 @@ class Events(unittest.TestCase):
                 return
             time.sleep(0.05)
         self.fail("the callback never ran")
-
-    def test_long_arguments_are_cut_short(self) -> None:
-        _now, _name, _start, _length, arguments = self.event(
-            "(begin (telemetry:event 'long (now) 0 (make-string 500 #\\a)) 0)", "long"
-        )
-        self.assertLessEqual(len(arguments), 100)
 
     def test_a_broken_callback_due_still_schedules_the_callback(self) -> None:
         self.eval(
@@ -421,14 +513,13 @@ class Events(unittest.TestCase):
         self.assertEqual({name for name, *_ in events}, {"telemetry-pat"})
         self.assertGreaterEqual(len(events), 3)
         step = int(beat) // 2
-        lengths = {arguments: length for _name, _start, length, arguments in events}
-        self.assertEqual(set(lengths), {"(60)", "(63)", "(67)"})
-        self.assertAlmostEqual(lengths["(60)"], step, delta=2)
-        self.assertAlmostEqual(lengths["(67)"], 2 * step, delta=2)
-        starts = {arguments: start for _name, start, _length, arguments in events}
-        self.assertAlmostEqual(
-            (starts["(63)"] - starts["(60)"]) % (4 * step), step, delta=2
-        )
+        # each note's pitch is the event's one argument
+        lengths = {pitch: length for _name, _start, length, pitch in events}
+        self.assertEqual(set(lengths), {60, 63, 67})
+        self.assertAlmostEqual(lengths[60], step, delta=2)
+        self.assertAlmostEqual(lengths[67], 2 * step, delta=2)
+        starts = {pitch: start for _name, start, _length, pitch in events}
+        self.assertAlmostEqual((starts[63] - starts[60]) % (4 * step), step, delta=2)
 
 
 class StudioEvents(unittest.TestCase):
@@ -463,18 +554,21 @@ class StudioEvents(unittest.TestCase):
             (rate,) = values(c.request(op="eval", code="*samplerate*"))
         messages = self.listener.receive(3.0)
         events = [args for address, args in messages if address == "/extempore/event"]
-        times = [args[0] for address, args in messages if address == "/extempore/time"]
+        times = [args[0] for address, args in messages if address == "/extempore/frame"]
         with self.xtm.client() as c:
             c.request(op="eval", code="(stop-pattern 'beat)")
         # nothing but the pattern's: not the clock which plays it
         self.assertEqual({name for name, *_ in events}, {"beat"})
-        lengths = {arguments: length for _name, _start, length, arguments in events}
+        # each control of the event's value, as its name and then its value
+        lengths = {
+            tuple(arguments): length for _name, _start, length, *arguments in events
+        }
         # a cycle a second: a quarter of one, and three quarters
-        self.assertEqual(set(lengths), {"((sound . bd))", "((sound . sd))"})
-        self.assertAlmostEqual(lengths["((sound . bd))"], int(rate) / 4, delta=2)
-        self.assertAlmostEqual(lengths["((sound . sd))"], 3 * int(rate) / 4, delta=2)
+        self.assertEqual(set(lengths), {("sound", "bd"), ("sound", "sd")})
+        self.assertAlmostEqual(lengths["sound", "bd"], int(rate) / 4, delta=2)
+        self.assertAlmostEqual(lengths["sound", "sd"], 3 * int(rate) / 4, delta=2)
         # by extempore's clock, and queued a little ahead of it
-        for _name, start, _length, _arguments in events:
+        for _name, start, _length, *_arguments in events:
             self.assertGreater(start, times[0] - int(rate))
             self.assertLess(start, times[-1] + int(rate))
 
@@ -502,10 +596,10 @@ class Display(unittest.TestCase):
         text."""
         state = self.display.State()
         for data in self.listener.datagrams(seconds):
-            address, args = self.display.osc_message(data)
-            self.display.apply(state, address, args)
-            if address == "/extempore/time":
-                self.display.move_on(state, width)
+            for address, args in self.display.osc_packet(data):
+                self.display.apply(state, address, args)
+                if address == "/extempore/frame":
+                    self.display.move_on(state, width)
         lines = plain_lines(
             self.display.frame(state, width, height, self.listener.port)
         )
@@ -540,19 +634,48 @@ class Display(unittest.TestCase):
     def test_a_lane_goes_when_its_events_are_past(self) -> None:
         display = self.display
         state = display.State(clock=10 * 48000, rate=48000)
-        display.apply(state, "/extempore/event", ["over", 48000, 0, "()"])
-        display.apply(state, "/extempore/event", ["lasting", 48000, 9 * 48000, "()"])
-        display.apply(state, "/extempore/event", ["recent", 9 * 48000, 0, "()"])
+        display.apply(state, "/extempore/event", ["over", 48000, 0])
+        display.apply(state, "/extempore/event", ["lasting", 48000, 9 * 48000])
+        display.apply(state, "/extempore/event", ["recent", 9 * 48000, 0])
         display.move_on(state, 80)
         self.assertEqual(list(state.lanes), ["lasting", "recent"])
+
+    def test_a_lane_has_its_newest_events_arguments(self) -> None:
+        display = self.display
+        state = display.State(clock=48000, rate=48000)
+        display.apply(state, "/extempore/event", ["bass", 48000, 0, "note", 36])
+        display.apply(
+            state, "/extempore/event", ["bass", 48000, 0, "note", 43, 0.5, True]
+        )
+        lines = plain_lines(display.frame(state, 80, 24, 7770))
+        self.assertTrue(
+            any(line.startswith("bass note 43 0.5 #t") for line in lines), lines
+        )
 
     def evals(self, *evals: tuple[str, str, str]):
         """The display's state after evals of (code, status, detail)."""
         state = self.display.State()
         for ident, (code, status, detail) in enumerate(evals):
-            self.display.apply(state, "/extempore/eval/start", [ident, code])
-            self.display.apply(state, "/extempore/eval/done", [ident, status, detail])
+            self.display.apply(state, "/extempore/eval/start", ["primary", ident, code])
+            self.display.apply(
+                state, "/extempore/eval/done", ["primary", ident, status, detail]
+            )
         return state
+
+    def test_an_eval_ends_as_its_own_process_says(self) -> None:
+        display = self.display
+        state = display.State()
+        # each process counts its own evals, so these have the same number
+        display.apply(state, "/extempore/eval/start", ["primary", 1, "(first)"])
+        display.apply(state, "/extempore/eval/start", ["utility", 1, "(second)"])
+        display.apply(state, "/extempore/eval/done", ["utility", 1, "error", "no"])
+        self.assertEqual([entry.status for entry in state.evals], ["running", "error"])
+        # and runs one at a time, so the next one's start is the end of the
+        # one before, however it ended
+        display.apply(state, "/extempore/eval/start", ["primary", 2, "(third)"])
+        self.assertEqual(
+            [entry.status for entry in state.evals], ["unknown", "error", "running"]
+        )
 
     def test_the_newest_eval_is_drawn_as_written_under_the_few_before_it(self) -> None:
         loop = "(define loop\n  (lambda (beat)\n    (+ beat 1)))\n"
@@ -632,7 +755,7 @@ class StartAndStop(unittest.TestCase):
         self.assertEqual(values(self.eval('(sys:telemetry-send "/test" 1)')), ["#f"])
         self.eval(f'(sys:telemetry-start "127.0.0.1" {listener.port})')
         self.assertEqual(values(self.eval("(sys:telemetry-running?)")), ["#t"])
-        listener.wait_for("/extempore/audio/level")
+        listener.wait_for("/extempore/frame")
         self.eval("(sys:telemetry-stop)")
         self.assertEqual(values(self.eval("(sys:telemetry-running?)")), ["#f"])
         listener.receive(0.2)  # what was on its way
@@ -641,16 +764,16 @@ class StartAndStop(unittest.TestCase):
     def test_starting_again_moves_to_the_new_destination(self) -> None:
         first, second = self.listener(), self.listener()
         self.eval(f'(sys:telemetry-start "127.0.0.1" {first.port})')
-        first.wait_for("/extempore/audio/level")
+        first.wait_for("/extempore/frame")
         self.eval(f'(sys:telemetry-start "127.0.0.1" {second.port})')
-        second.wait_for("/extempore/audio/level")
+        second.wait_for("/extempore/frame")
         first.receive(0.2)
         self.assertEqual(first.receive(0.3), [])
 
     def test_start_takes_just_a_port(self) -> None:
         listener = self.listener()
         self.eval(f"(sys:telemetry-start {listener.port})")
-        listener.wait_for("/extempore/audio/level")
+        listener.wait_for("/extempore/frame")
 
     def test_a_destination_it_cannot_use_is_an_error(self) -> None:
         self.assertIn(
@@ -669,13 +792,13 @@ class CommandLine(unittest.TestCase):
         listener = Listener()
         self.addCleanup(listener.close)
         with Extempore("--telemetry-port", str(listener.port)) as xtm:
-            listener.wait_for("/extempore/audio/level")
+            listener.wait_for("/extempore/frame")
             self.assertIn(
                 f"Telemetry: sending to 127.0.0.1:{listener.port}", xtm.console_text()
             )
             with xtm.client() as c:
                 c.request(op="eval", code="(+ 20 2)")
-            listener.wait_for("/extempore/eval/start", lambda a: a[1] == "(+ 20 2)")
+            listener.wait_for("/extempore/eval/start", lambda a: a[2] == "(+ 20 2)")
 
     def test_a_host_it_cannot_find_stops_the_session(self) -> None:
         with Extempore("--telemetry-host", "no such host", ready=None) as xtm:

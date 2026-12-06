@@ -20,9 +20,10 @@ each of the few before it. Run it in a terminal pane:
 and start extempore with --telemetry, or evaluate (sys:telemetry-start) in one
 which is already running.
 
-It has no timer and no clock of its own. Extempore sends its time sixty times
-a second, after that moment's other messages; each one is a frame to draw, and
-where everything is drawn follows from the time it carries.
+It has no timer and no clock of its own. Extempore sends a datagram sixty
+times a second, an OSC bundle of whatever has happened since the last and then
+a frame: its time, and the level and spectrum of its output. Each frame is one
+to draw, and where everything is drawn follows from the time it carries.
 
 It draws with block characters in 24-bit colour, and asks the terminal to show
 each frame whole (synchronised output), which terminals without it ignore.
@@ -167,14 +168,28 @@ def osc_message(data: bytes) -> tuple[str, list]:
     return address, args
 
 
+def osc_packet(data: bytes) -> list[tuple[str, list]]:
+    """The messages of a datagram, which is one message or a bundle of them."""
+    if not data.startswith(b"#bundle\0"):
+        return [osc_message(data)]
+    messages = []
+    offset = 16  # past the bundle's time, which is always "now"
+    while offset < len(data):
+        (size,) = struct.unpack_from(">i", data, offset)
+        messages += osc_packet(data[offset + 4 : offset + 4 + size])
+        offset += 4 + size
+    return messages
+
+
 # --- what has been heard -----------------------------------------------------
 
 
 @dataclass
 class Eval:
+    process: str  # the Scheme process it runs on, which numbers its own evals
     ident: int
     code: str
-    status: str = "running"  # or "ok", "error"
+    status: str = "running"  # or how it ended
     detail: str = ""
 
 
@@ -184,7 +199,7 @@ class Lane:
 
     name: str
     colour: tuple[int, int, int]
-    args: str = ""  # the newest event's
+    args: str = ""  # the newest event's, as text
     # when each event starts and how long it lasts, in frames of extempore's
     # clock, in the order they arrived
     events: list[tuple[int, int]] = field(default_factory=list)
@@ -210,34 +225,47 @@ class State:
 MAX_EVALS = OLDER_EVALS + 1
 
 
+def argument_text(argument: object) -> str:
+    """One of an event's arguments, as Scheme would write it."""
+    match argument:
+        case bool():
+            return "#t" if argument else "#f"
+        case float():
+            return f"{argument:.6g}"
+        case _:
+            return str(argument)
+
+
 def apply(state: State, address: str, args: list) -> None:
     """Take one message into the state."""
     match address:
-        case "/extempore/audio/spectrum":
-            state.bands = args
-        case "/extempore/audio/level":
-            state.rms, state.peak = args[0], args[1]
         case "/extempore/eval/start":
-            state.evals.append(Eval(args[0], args[1]))
+            process, ident, code = args
+            for entry in state.evals:
+                # a process runs one eval at a time, so an earlier one of its
+                # own which never said how it ended has ended
+                if entry.process == process and entry.status == "running":
+                    entry.status = "unknown"
+            state.evals.append(Eval(process, ident, code))
             del state.evals[:-MAX_EVALS]
         case "/extempore/eval/done":
+            process, ident, status, detail = args
             for entry in reversed(state.evals):
-                if entry.ident == args[0]:
-                    entry.status = args[1]
-                    entry.detail = args[2] if len(args) > 2 else ""
+                if (entry.process, entry.ident) == (process, ident):
+                    entry.status, entry.detail = status, detail
                     break
         case "/extempore/event":
-            name, start, length, arguments = args
+            name, start, length, *arguments = args
             if name not in state.lanes:
                 colour = LANE_COLOURS[state.lanes_made % len(LANE_COLOURS)]
                 state.lanes[name] = Lane(name, colour)
                 state.lanes_made += 1
             lane = state.lanes[name]
-            lane.args = arguments.removeprefix("(").removesuffix(")")
+            lane.args = " ".join(argument_text(argument) for argument in arguments)
             lane.events.append((start, length))
             del lane.events[:-MAX_EVENTS]
-        case "/extempore/time":
-            clock, state.rate = args
+        case "/extempore/frame":
+            clock, state.rate, state.rms, state.peak, *state.bands = args
             if clock < state.clock:
                 state.lanes = {}  # another extempore, with another clock
             # a display started late, or one whose extempore stopped for a
@@ -638,14 +666,20 @@ def main() -> None:
     out.write("\x1b[?1049h\x1b[?25l\x1b[2J")
 
     def take(data: bytes) -> bool:
-        """Take a datagram into the state. True for the time, which ends a
-        frame."""
+        """Take a datagram's messages into the state. True if one is a
+        frame, which is one to draw."""
         try:
-            address, args = osc_message(data)
-            apply(state, address, args)
+            messages = osc_packet(data)
         except (ValueError, IndexError, struct.error):
-            return False  # not a message this understands: draw the rest
-        return address == "/extempore/time"
+            return False  # not OSC this understands: draw the rest
+        ended = False
+        for address, args in messages:
+            try:
+                apply(state, address, args)
+            except (ValueError, TypeError):
+                continue  # not the arguments this expects
+            ended = ended or address == "/extempore/frame"
+        return ended
 
     while True:
         try:
