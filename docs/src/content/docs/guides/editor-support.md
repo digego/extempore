@@ -109,6 +109,13 @@ or form evaluated, or for `extempore.evalBuffer` the form which failed. Errors
 are still marked as diagnostics. This suits an editor which shows results beside
 the code, as the [VSCode extension](#vscode) does.
 
+Where an extempore is running when a file is opened, the language server offers
+that extempore the editor's buffers, and
+[`extempore buffer`](/guides/nrepl/#from-the-command-line) reads and edits them
+from outside. An edit reaches the editor as a `workspace/applyEdit` request,
+against the document's version where the editor takes versioned edits, so one
+which arrives after the buffer has changed is refused.
+
 An editor which can only run a shell command can use
 [`extempore send`](/guides/nrepl/#from-the-command-line): pipe the selection to
 it, or give it `--file` and `--line`.

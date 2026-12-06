@@ -58,10 +58,32 @@ does `EXTEMPORE_CLIENT` in the environment:
 extempore send --as claude '(+ 1 2)'
 ```
 
-`status` prints the running extempore's version, its processes and the server's
-ops: the first thing to try when an editor isn't getting through.
+`status` prints the running extempore's version, its processes, the editors
+which are connected and the server's ops: the first thing to try when an editor
+isn't getting through.
 
-All three take `--host` and `--port`. Without `--port` the port is
+`buffer` reads and edits a file as an editor has it open, which is how a second
+person, a script or a coding agent works in a buffer someone is typing in:
+
+```sh
+extempore buffer song.xtm                              # print it, unsaved changes and all
+extempore buffer song.xtm --old '(tempo 120)' --new '(tempo 140)'
+extempore buffer song.xtm --append '(define bass 36)' --send
+extempore send --file song.xtm --buffer --line 12      # evaluate a form of it
+```
+
+It asks the editor, through the editor's
+[language server](/guides/editor-support/#language-server), so the edit lands in
+the buffer itself: beside whatever is being typed there, as a step of the
+editor's undo history, and saved when the editor next saves. `--old` is text
+which is in the buffer once, and `--append` adds a form after a blank line at
+the end. `--send` then evaluates the top-level forms the new text is in.
+`buffer` prints `edited FILE:LINES` for an edit; its exit status is 0, 1 if the
+edit wasn't made (the text isn't there once, or the buffer changed as the edit
+arrived: read it again) or what it sent failed, or 2 if no editor connected to
+that extempore has the file open.
+
+All of them take `--host` and `--port`. Without `--port` the port is
 `$EXTEMPORE_NREPL_PORT`, then the one in a `.nrepl-port` file in the working
 directory (for `send --file`, the file's directory) or above it, then 7888.
 
@@ -98,6 +120,16 @@ better pointed at the utility process.
 
 An `eval` or `load-file` can name who sent it in `extempore/client`. Nothing in
 the server depends on the name; it goes out with the eval's telemetry.
+
+A client which holds buffers (an editor's language server) offers them with
+`extempore/editor` and a `name`. That request is never done: each
+`extempore/buffer` request another client sends (`file`, an absolute path;
+`action` `read`, or `edit` with `old` and `new`, or with `append`) comes to it
+as a response to it, numbered in `extempore/buffer`. It answers with
+`extempore/buffer-reply` and that number: `not-open` if it hasn't the file, else
+whatever is to go back to the asker (`text`, and for an edit the `begin` and
+`end` of the new text in it as byte offsets; or `err`). `describe` lists the
+editors' names in `aux` as `extempore/editors`.
 
 `completions` takes a `prefix` and answers with `completions`: each candidate
 which is defined and starts with it, with its `type` (`function`, `macro`,

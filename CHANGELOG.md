@@ -33,6 +33,14 @@ the device's output, as the mean of its channels, into a buffer.
 `rmap_helper` (in `libs/core/pattern-language.xtm`) takes the pattern's name as
 a new first argument.
 
+`extempore buffer FILE` prints a file as an editor has it open, and with `--old`
+and `--new`, or `--append`, edits it there: in the buffer, beside whatever is
+being typed, through the editor's language server (which asks the editor with
+`workspace/applyEdit`). `--send` evaluates the forms it changed, and
+`extempore send --file FILE --buffer` evaluates from the buffer. This is for a
+second performer, or a coding agent, working in the file someone has open.
+`extempore status` lists the editors which are connected.
+
 An eval which only logs a warning has worked: `extempore send` exits 0 for it
 (it used to exit 1), and an editor on the language server shows the warning
 beside the value. One which logs an error has failed, as before, and nREPL now
