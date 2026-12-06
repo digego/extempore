@@ -14,8 +14,11 @@ in one which is running, and it goes to port 7770 on the same machine;
 `extras/telemetry/display.py` draws it in a terminal pane: the spectrum, a level
 meter, a lane of marks for each name which has events, and the latest evals with
 whether each one worked, the newest as it was written and highlighted with the
-tree-sitter grammar. The telemetry guide in the docs has the messages, for
-anyone writing another display.
+tree-sitter grammar. Each eval has a bar in a colour for the client which sent
+it: `extempore send`, `repl` and `lsp` send theirs under a name (`send`, `repl`,
+the editor's own), which `--as NAME` or `EXTEMPORE_CLIENT` changes. The
+telemetry guide in the docs has the messages, for anyone writing another
+display.
 
 `(telemetry:event name time duration . args)` sends an event. A `callback` which
 names its function with a symbol sends one, and so do the studio's patterns and
