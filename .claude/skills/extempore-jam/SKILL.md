@@ -38,9 +38,9 @@ extempore send --file set.xtm --line 42   # the top-level form at line 42
 `extempore send 'CODE'` evaluates code which isn't in the file. Use it for
 questions (what is this bound to?), never for music.
 
-`send` prints values and output on stdout and errors on stderr, and exits 1 if
-the eval raised an error or logged an error or a warning. Read the result before
-you say it worked.
+`send` prints values and output on stdout and errors and warnings on stderr, and
+exits 1 if the eval raised or logged an error. Read the result before you say it
+worked.
 
 Your evals go out under the name `send`, and the person's under their editor's,
 which is how the display colours them differently. `EXTEMPORE_CLIENT=NAME` in
