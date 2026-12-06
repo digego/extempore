@@ -547,11 +547,12 @@ class Server {
                                "compiler knows.")},
             {"describe", op("Describes this server.")},
             {"eval", op("Evaluates code on the session's process. Evals on one process run "
-                        "one at a time, in arrival order, whichever session sent them.")},
+                        "one at a time, in arrival order, whichever session sent them. "
+                        "extempore/client names who sent it, which telemetry passes on.")},
             {"interrupt", op("Stops the session's running eval when control is next in "
                              "Scheme; compiled xtlang code runs on to completion.")},
             {"load-file", op("Evaluates file (the contents), reporting errors against "
-                             "file-path.")},
+                             "file-path. extempore/client is as for eval.")},
             {"lookup", op("Describes sym in info: its arglists-str and doc, and its "
                           "extempore/type and extempore/kind. The status no-info means "
                           "nothing is known of it.")},

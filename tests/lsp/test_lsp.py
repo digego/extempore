@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "nrepl"))
 from harness import BIN, Extempore, _free  # noqa: E402
+from test_telemetry import Listener
 
 URI = "file:///tmp/extempore-lsp-test/song.xtm"
 
@@ -21,7 +22,13 @@ URI = "file:///tmp/extempore-lsp-test/song.xtm"
 class Editor:
     """A language client: starts `extempore lsp` and exchanges messages."""
 
-    def __init__(self, *args: str, options: dict | None = None, utf8: bool = False):
+    def __init__(
+        self,
+        *args: str,
+        options: dict | None = None,
+        utf8: bool = False,
+        name: str | None = None,
+    ):
         self.proc = subprocess.Popen(
             [str(BIN), "lsp", *args],
             stdin=subprocess.PIPE,
@@ -43,6 +50,7 @@ class Editor:
                 "rootUri": None,
                 "capabilities": capabilities,
                 "initializationOptions": options or {},
+                **({"clientInfo": {"name": name}} if name else {}),
             },
         )["capabilities"]
         self.notify("initialized", {})
@@ -411,6 +419,31 @@ class WithExtempore(unittest.TestCase):
         self.editor.eval_at(4, 9)  # inside play
         self.assertEqual(self.editor.message(), (INFO, "=> play"))
         self.assertEqual(self.editor.diagnostics(), [])
+
+    def test_evals_go_under_the_editors_name(self) -> None:
+        # which telemetry passes on, for a display to tell who sent what
+        listener = Listener()
+        self.addCleanup(listener.close)
+
+        def telemetry(code: str) -> None:
+            with self.xtm.client() as c:
+                c.request(op="eval", code=code)
+
+        telemetry(f"(sys:telemetry-start {listener.port})")
+        self.addCleanup(telemetry, "(sys:telemetry-stop)")
+        named = Editor(options={"port": self.xtm.port}, name="an-editor")
+        self.addCleanup(named.stop)
+        for editor, code, name in [
+            (named, "(+ 50 1)", "an-editor"),
+            (self.editor, "(+ 50 2)", "lsp"),
+        ]:
+            editor.open(code + "\n")
+            editor.diagnostics()
+            editor.eval_at(0, 0)
+            start = listener.wait_for(
+                "/extempore/eval/start", lambda a, code=code: a[2] == code
+            )
+            self.assertEqual(start[3], name)
 
     def test_output_goes_to_the_log_and_its_first_line_to_the_status(self) -> None:
         self.open('(begin (println "one") (println "two") (+ 40 2))\n')

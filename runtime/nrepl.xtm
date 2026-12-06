@@ -46,9 +46,11 @@
 ;; A display hears about each eval too, when telemetry is running
 ;; (include/Telemetry.h):
 ;;
-;;   /extempore/eval/start  sis   the process it runs on; a number for the
-;;                                eval, which counts up on each process; and
-;;                                its code (for a load-file, the file's name)
+;;   /extempore/eval/start  siss  the process it runs on; a number for the
+;;                                eval, which counts up on each process; its
+;;                                code (for a load-file, the file's name);
+;;                                and who sent it: the request's
+;;                                extempore/client, or "" if it has none
 ;;   /extempore/eval/done   siss  that process and number; "ok", "error",
 ;;                                "interrupted" or "time-limit"; and an
 ;;                                error's message
@@ -57,10 +59,12 @@
 ;; server calls nrepl:stopped for it.
 (define *nrepl:eval-running* #f)
 
-(define (nrepl:eval-started shown)
+(define (nrepl:eval-started msg shown)
   (set! *nrepl:evals* (+ *nrepl:evals* 1))
   (set! *nrepl:eval-running* #t)
-  (sys:telemetry-send "/extempore/eval/start" (ipc:get-process-name) *nrepl:evals* shown))
+  (sys:telemetry-send "/extempore/eval/start"
+                      (ipc:get-process-name) *nrepl:evals* shown
+                      (nrepl:->string (nrepl:get msg "extempore/client" ""))))
 
 (define (nrepl:eval-done status detail)
   (if *nrepl:eval-running*
@@ -280,12 +284,12 @@
   (let ((op (nrepl:get msg "op")))
     (cond
       ((equal? op "eval")
-       (nrepl:eval-started (nrepl:get msg "code"))
+       (nrepl:eval-started msg (nrepl:get msg "code"))
        (nrepl:eval-code (nrepl:get msg "code") (nrepl:get msg "file") (nrepl:line msg) #f)
        (nrepl:eval-finished))
       ((equal? op "load-file")
        (let ((name (or (nrepl:get msg "file-path") (nrepl:get msg "file-name"))))
-         (nrepl:eval-started (#_format #f "load ~A" (or name "a file")))
+         (nrepl:eval-started msg (#_format #f "load ~A" (or name "a file")))
          (nrepl:eval-code (nrepl:get msg "file") name 1 #t)
          (nrepl:eval-finished)))
       ((equal? op "completions")

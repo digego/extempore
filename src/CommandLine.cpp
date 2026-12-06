@@ -164,17 +164,26 @@ const std::vector<Subcommand>& subcommands() {
              {"line", Kind::Whole, "N", "with --file: the top-level form at line N (from 1)"},
              {"column", Kind::Whole, "N", "with --line: the column (from 1) [1]"},
              {"process", Kind::Text, "NAME", "the Scheme process to evaluate in [primary]"},
+             {"as", Kind::Text, "NAME",
+              "the name its evals are sent under, which telemetry shows "
+              "[$EXTEMPORE_CLIENT, else send]"},
          }),
          0, 1},
         {Command::Repl, "repl", "repl", "an interactive REPL on a running extempore",
          client({
              {"process", Kind::Text, "NAME", "the Scheme process to evaluate in [primary]"},
+             {"as", Kind::Text, "NAME",
+              "the name its evals are sent under, which telemetry shows "
+              "[$EXTEMPORE_CLIENT, else repl]"},
          }),
          0, 0},
         {Command::Lsp, "lsp", "lsp",
          "a language server on stdin and stdout, for an editor to start",
          client({
              {"process", Kind::Text, "NAME", "the Scheme process to evaluate in [primary]"},
+             {"as", Kind::Text, "NAME",
+              "the name its evals are sent under, which telemetry shows "
+              "[$EXTEMPORE_CLIENT, else the editor's name]"},
          }),
          0, 0},
         {Command::Status, "status", "status",
@@ -288,8 +297,8 @@ std::string checkValue(const Option& Opt, std::string_view Value) {
         break;
     case Kind::Color:
         if (Value != "auto" && Value != "always" && Value != "never") {
-            return dashed(Opt.name) + " expects auto, always or never, got \"" + std::string(Value) +
-                   "\"";
+            return dashed(Opt.name) + " expects auto, always or never, got \"" +
+                   std::string(Value) + "\"";
         }
         break;
     case Kind::Flag:
@@ -690,8 +699,10 @@ std::string help(Command Cmd) {
         text += "\nArguments after -- belong to the code, which reads them with sys:cmdarg.\n";
     }
     if (findOption(sub, "v")) {
-        text += "\nMessages go to stderr. EXTEMPORE_LOG sets which: a level (error, warning, info,\n"
-                "debug, trace) and COMPONENT=LEVEL filters, e.g. EXTEMPORE_LOG=debug,compiler=warning.\n";
+        text +=
+            "\nMessages go to stderr. EXTEMPORE_LOG sets which: a level (error, warning, info,\n"
+            "debug, trace) and COMPONENT=LEVEL filters, e.g. "
+            "EXTEMPORE_LOG=debug,compiler=warning.\n";
     }
     return text;
 }

@@ -51,6 +51,10 @@ struct Target {
     std::string host = "127.0.0.1";
     std::optional<std::uint16_t> port;  // unset: findPort
     std::string process;                // empty: primary
+    // the name evals are sent under (extempore/client), which telemetry
+    // passes on; empty: the command's own ("send", "repl", or for the
+    // language server its editor's name)
+    std::string client;
 };
 
 // The port to connect to: Given, else $EXTEMPORE_NREPL_PORT, else a

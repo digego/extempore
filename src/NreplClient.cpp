@@ -276,7 +276,8 @@ std::uint16_t findPort(std::optional<std::uint16_t> Given, const std::string& Ne
         return *Given;
     }
     const auto parse = [](std::string_view Text) -> std::optional<std::uint16_t> {
-        while (!Text.empty() && (Text.back() == '\n' || Text.back() == '\r' || Text.back() == ' ')) {
+        while (!Text.empty() &&
+               (Text.back() == '\n' || Text.back() == '\r' || Text.back() == ' ')) {
             Text.remove_suffix(1);
         }
         std::uint16_t port = 0;
@@ -319,7 +320,8 @@ int send(const Target& To, const SendOptions& Options) {
             return 2;
         }
         if (Options.line > 0) {
-            const auto form = forms::at(*text, forms::offsetOf(*text, Options.line, Options.column));
+            const auto form =
+                forms::at(*text, forms::offsetOf(*text, Options.line, Options.column));
             if (!form) {
                 std::cerr << "extempore: no form in " << Options.file << std::endl;
                 return 2;
@@ -359,6 +361,7 @@ int send(const Target& To, const SendOptions& Options) {
     if (!session.empty()) {
         msg["session"] = Value(session);
     }
+    msg["extempore/client"] = Value(To.client.empty() ? "send" : To.client);
     const std::string id = conn.send(std::move(msg));
     const int result = id.empty() ? 1 : printResponses(conn, id, session, false);
     closeSession(conn, session);
@@ -439,8 +442,8 @@ int repl(const Target& To, bool WaitForServer) {
     }
 
     const char* home = std::getenv("HOME");
-    const std::string history = (home ? std::string(home) + "/" : std::string()) +
-                                ".extempore_history";
+    const std::string history =
+        (home ? std::string(home) + "/" : std::string()) + ".extempore_history";
     linenoiseSetMultiLine(1);
     linenoiseHistoryLoad(history.c_str());
 
@@ -471,8 +474,11 @@ int repl(const Target& To, bool WaitForServer) {
         }
         linenoiseHistoryAdd(input.c_str());
         linenoiseHistorySave(history.c_str());
-        const std::string id = conn.send(
-            Dict{{"op", Value("eval")}, {"code", Value(input)}, {"session", Value(session)}});
+        const std::string id =
+            conn.send(Dict{{"op", Value("eval")},
+                           {"code", Value(input)},
+                           {"session", Value(session)},
+                           {"extempore/client", Value(To.client.empty() ? "repl" : To.client)}});
         input.clear();
         if (id.empty()) {
             std::cerr << "extempore: the connection closed" << std::endl;

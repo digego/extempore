@@ -7,14 +7,16 @@ from __future__ import annotations
 
 import importlib.util
 import itertools
+import os
 import re
 import socket
 import struct
+import subprocess
 import time
 import unittest
 from pathlib import Path
 
-from harness import Extempore, values
+from harness import BIN, Extempore, values
 
 DISPLAY = Path(__file__).parents[2] / "extras" / "telemetry" / "display.py"
 
@@ -313,6 +315,41 @@ class Telemetry(unittest.TestCase):
         second, _ = self.eval_events("(+ 10 2)")
         self.assertEqual(first[0], "primary")
         self.assertGreater(second[1], first[1])
+
+    def test_an_eval_names_the_client_which_sent_it(self) -> None:
+        with self.xtm.client() as c:
+            c.request(op="eval", code="(+ 40 1)", **{"extempore/client": "an-editor"})
+        start = self.listener.wait_for(
+            "/extempore/eval/start", lambda a: a[2] == "(+ 40 1)"
+        )
+        self.assertEqual(start[3], "an-editor")
+        # and "" for a client which gives no name
+        start, _done = self.eval_events("(+ 40 2)")
+        self.assertEqual(start[3], "")
+
+    def test_send_names_itself_unless_it_is_given_a_name(self) -> None:
+        environment = {k: v for k, v in os.environ.items() if k != "EXTEMPORE_CLIENT"}
+        for code, options, extra, name in [
+            ("(+ 41 1)", [], {}, "send"),
+            ("(+ 41 2)", [], {"EXTEMPORE_CLIENT": "from-env"}, "from-env"),
+            (
+                "(+ 41 3)",
+                ["--as", "option"],
+                {"EXTEMPORE_CLIENT": "from-env"},
+                "option",
+            ),
+        ]:
+            subprocess.run(
+                [str(BIN), "send", "--port", str(self.xtm.port), *options, code],
+                env={**environment, **extra},
+                check=True,
+                capture_output=True,
+                timeout=60,
+            )
+            start = self.listener.wait_for(
+                "/extempore/eval/start", lambda a, code=code: a[2] == code
+            )
+            self.assertEqual(start[3], name, code)
 
     def test_each_process_names_and_numbers_its_own_evals(self) -> None:
         with self.xtm.client() as c:
@@ -629,7 +666,7 @@ class Display(unittest.TestCase):
         self.assertGreaterEqual(len(re.findall(r"[▏▎▍▌▋▊▉█]+", loop)), 2)
         self.assertIn("coda", section)
         self.assertIn("▂▂▂▂", section)
-        self.assertTrue(any(line.startswith("✓") for line in lines), lines)
+        self.assertTrue(any(line.startswith(" ✓") for line in lines), lines)
 
     def test_a_lane_goes_when_its_events_are_past(self) -> None:
         display = self.display
@@ -662,6 +699,35 @@ class Display(unittest.TestCase):
             )
         return state
 
+    def test_each_clients_evals_have_a_bar_of_its_colour(self) -> None:
+        display = self.display
+        state = display.State()
+        for ident, (client, code) in enumerate(
+            [
+                ("mitos", "(mine 1)"),
+                ("send", "(theirs 1)"),
+                ("", "(nobody)"),
+                ("mitos", "(mine 2\n  3)"),
+            ]
+        ):
+            start = ["primary", ident, code, client]
+            display.apply(state, "/extempore/eval/start", start)
+            display.apply(state, "/extempore/eval/done", ["primary", ident, "ok", ""])
+        rows = display.frame(state, 60, 24, 7770).split("\r\n")[-5:]
+        mine, theirs = (
+            display.shade(colour, 1.0) + "▎" for colour in display.CLIENT_COLOURS[:2]
+        )
+        self.assertNotEqual(mine, theirs)
+        self.assertEqual(
+            [row.startswith(mine) for row in rows], [True, False, False, True, True]
+        )
+        self.assertTrue(rows[1].startswith(theirs))
+        # one which names no client has no bar
+        self.assertEqual(
+            plain_lines("\r\n".join(rows)),
+            ["▎✓ (mine 1)", "▎✓ (theirs 1)", " ✓ (nobody)", "▎✓ (mine 2", "▎    3)"],
+        )
+
     def test_an_eval_ends_as_its_own_process_says(self) -> None:
         display = self.display
         state = display.State()
@@ -690,12 +756,12 @@ class Display(unittest.TestCase):
             lines[-7:],
             [
                 "",
-                "✓ (older 2)",
-                "✗ (car 5)  5 is no pair",
-                "✓ (older 4)",
-                "✓ (define loop",
-                "    (lambda (beat)",
-                "      (+ beat 1)))",
+                " ✓ (older 2)",
+                " ✗ (car 5)  5 is no pair",
+                " ✓ (older 4)",
+                " ✓ (define loop",
+                "     (lambda (beat)",
+                "       (+ beat 1)))",
             ],
         )
 
@@ -704,11 +770,11 @@ class Display(unittest.TestCase):
         state = self.evals(("(before)", "ok", ""), (code, "error", "5 is no pair"))
         lines = plain_lines(self.display.frame(state, 60, 40, 7770))
         rows = self.display.NEWEST_ROWS
-        self.assertEqual(lines[-rows - 2], "✓ (before)")
-        self.assertEqual(lines[-rows - 1], "✗ (begin")
-        self.assertEqual(lines[-3], f"    (step {rows - 3})")
-        self.assertEqual(lines[-2], f"  … {42 - rows + 1} more lines")
-        self.assertEqual(lines[-1], "  5 is no pair")
+        self.assertEqual(lines[-rows - 2], " ✓ (before)")
+        self.assertEqual(lines[-rows - 1], " ✗ (begin")
+        self.assertEqual(lines[-3], f"     (step {rows - 3})")
+        self.assertEqual(lines[-2], f"   … {42 - rows + 1} more lines")
+        self.assertEqual(lines[-1], "   5 is no pair")
 
     @unittest.skipUnless(
         importlib.util.find_spec("tree_sitter_extempore"),

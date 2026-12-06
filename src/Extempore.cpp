@@ -325,8 +325,8 @@ void configure_logging(const extemp::cli::Invocation& Inv) {
         logging.filter.base = log::Level::Error;
     }
     const auto more = Inv.all("v").size();
-    logging.filter.base = log::Level(std::min<std::size_t>(
-        std::size_t(logging.filter.base) + more, std::size_t(log::Level::Trace)));
+    logging.filter.base = log::Level(std::min<std::size_t>(std::size_t(logging.filter.base) + more,
+                                                           std::size_t(log::Level::Trace)));
     const std::string_view when = Inv.get("timestamps").value_or("auto");
     logging.timestamps =
         when == "always" || (when == "auto" && session && !log::is_terminal(stderr));
@@ -381,6 +381,10 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
             target.port = port;
         }
         target.process = std::string(Inv.get("process").value_or(""));
+        target.client = std::string(Inv.get("as").value_or(""));
+        if (const char* env = std::getenv("EXTEMPORE_CLIENT"); target.client.empty() && env) {
+            target.client = env;
+        }
         if (Inv.command == Command::Status) {
             status = nrepl::client::status(target);
         } else if (Inv.command == Command::Lsp) {

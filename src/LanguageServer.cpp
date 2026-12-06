@@ -405,6 +405,12 @@ class Server {
             }
             m_evalResults = options->getString("evalResults") == llvm::StringRef("response");
         }
+        // evals go under the editor's name, unless the command line gave one
+        if (m_target.client.empty()) {
+            const json::Object* info = Params.getObject("clientInfo");
+            const auto name = info ? info->getString("name") : std::nullopt;
+            m_target.client = name && !name->empty() ? std::string(*name) : "lsp";
+        }
         // UTF-16 positions unless the client offers UTF-8, which needs no
         // conversion
         if (const json::Object* capabilities = Params.getObject("capabilities")) {
@@ -886,6 +892,7 @@ class Server {
             return false;
         }
         message["session"] = bencode::Value(m_link->session);
+        message["extempore/client"] = bencode::Value(m_target.client);
         const std::string id = m_link->connection.send(std::move(message));
         if (id.empty()) {
             m_link->alive = false;

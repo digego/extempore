@@ -13,7 +13,8 @@ messages). This listens for it and draws the spectrum and level of the audio
 output, a lane for each name which has events (a function which is being called
 back, a pattern), and the code as it is evaluated: the newest eval as it was
 written, in the colours of tree-sitter-extempore's highlights, under a line for
-each of the few before it. Run it in a terminal pane:
+each of the few before it, each with a bar in the colour of whoever sent it.
+Run it in a terminal pane:
 
     extras/telemetry/display.py
 
@@ -104,6 +105,15 @@ LANE_COLOURS = [
 ]
 LEFT_BLOCKS = " ▏▎▍▌▋▊▉█"
 
+# a colour for each client which sends evals, in the order they appear: none
+# of them a colour an eval's mark has
+CLIENT_COLOURS = [
+    (225, 225, 235),
+    (110, 150, 250),
+    (250, 150, 70),
+    (200, 130, 250),
+]
+
 # The newest eval has this many rows for its code, and this many of the evals
 # before it have a row each.
 NEWEST_ROWS = 10
@@ -189,6 +199,8 @@ class Eval:
     process: str  # the Scheme process it runs on, which numbers its own evals
     ident: int
     code: str
+    # its client's colour, or None for a client which gave no name
+    colour: tuple[int, int, int] | None = None
     status: str = "running"  # or how it ended
     detail: str = ""
 
@@ -213,6 +225,7 @@ class State:
     peak: float = -100.0
     shown_peak: float = -100.0
     evals: list[Eval] = field(default_factory=list)
+    clients: list[str] = field(default_factory=list)  # in the order they appeared
     lanes: dict[str, Lane] = field(default_factory=dict)  # in the order they appeared
     lanes_made: int = 0
     # extempore's clock in frames, how far it moved since the frame before,
@@ -240,13 +253,20 @@ def apply(state: State, address: str, args: list) -> None:
     """Take one message into the state."""
     match address:
         case "/extempore/eval/start":
-            process, ident, code = args
+            process, ident, code, *client = args
+            colour = None
+            if client and client[0]:
+                if client[0] not in state.clients:
+                    state.clients.append(client[0])
+                colour = CLIENT_COLOURS[
+                    state.clients.index(client[0]) % len(CLIENT_COLOURS)
+                ]
             for entry in state.evals:
                 # a process runs one eval at a time, so an earlier one of its
                 # own which never said how it ended has ended
                 if entry.process == process and entry.status == "running":
                     entry.status = "unknown"
-            state.evals.append(Eval(process, ident, code))
+            state.evals.append(Eval(process, ident, code, colour))
             del state.evals[:-MAX_EVALS]
         case "/extempore/eval/done":
             process, ident, status, detail = args
@@ -476,14 +496,20 @@ def clip_runs(runs: list[tuple[str, str]], width: int) -> str:
 EVAL_MARKS = {"running": ("…", BUSY), "ok": ("✓", GOOD), "error": ("✗", BAD)}
 
 
+def client_bar(entry: Eval) -> str:
+    """The first column of each of an eval's rows: a thin bar in the colour of
+    the client which sent it."""
+    return shade(entry.colour, 1.0) + "▎" if entry.colour else " "
+
+
 def eval_summary(entry: Eval, width: int) -> str:
-    """One line for an eval which is no longer the newest: its mark, the start
-    of its code and, if it went wrong, how."""
+    """One line for an eval which is no longer the newest: its client's bar,
+    its mark, the start of its code and, if it went wrong, how."""
     mark, tint = EVAL_MARKS.get(entry.status, ("?", DIM))
-    room = width - 2
+    room = width - 3
     failed = entry.status == "error" and entry.detail
     code = clip(one_line(entry.code), room // 2 if failed else room)
-    row = f"{tint}{mark} {DIM}{code}"
+    row = f"{client_bar(entry)}{tint}{mark} {DIM}{code}"
     if failed:
         row += f"  {BAD}{clip(one_line(entry.detail), room - len(code) - 2)}"
     return row
@@ -492,7 +518,7 @@ def eval_summary(entry: Eval, width: int) -> str:
 def eval_rows(evals: list[Eval], width: int, height: int) -> list[str]:
     """The newest eval as it was written, with a line for what went wrong if
     it failed, under a line each for the few before it. They sit at the
-    bottom."""
+    bottom, each row behind its client's bar."""
     if not evals or height <= 0:
         return [""] * max(height, 0)
     *older, newest = evals
@@ -500,12 +526,13 @@ def eval_rows(evals: list[Eval], width: int, height: int) -> list[str]:
     failed = newest.status == "error" and newest.detail
     code = code_lines(newest.code)
     room = max(min(NEWEST_ROWS, height - (1 if failed else 0)), 1)
-    rows = [clip_runs(runs, width - 2) for runs in code[:room]]
+    bar = client_bar(newest)
+    rows = [clip_runs(runs, width - 3) for runs in code[:room]]
     if len(code) > room > 1:
         rows[-1] = f"{DIM}… {len(code) - room + 1} more lines"
-    rows = [f"{tint}{mark} {rows[0]}"] + ["  " + row for row in rows[1:]]
+    rows = [f"{bar}{tint}{mark} {rows[0]}"] + [f"{bar}  {row}" for row in rows[1:]]
     if failed:
-        rows.append(f"  {BAD}{clip(one_line(newest.detail), width - 2)}")
+        rows.append(f"{bar}  {BAD}{clip(one_line(newest.detail), width - 3)}")
     before = older[len(older) - min(OLDER_EVALS, len(older), height - len(rows)) :]
     rows = [eval_summary(entry, width) for entry in before] + rows
     return [""] * (height - len(rows)) + rows[:height]
