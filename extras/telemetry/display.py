@@ -1,14 +1,19 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = []
+# dependencies = [
+#   "tree-sitter>=0.25",
+#   "tree-sitter-extempore @ git+https://github.com/extemporelang/tree-sitter-extempore@v0.2.7",
+# ]
 # ///
 """Draw what a running extempore is doing, in a terminal.
 
 Extempore sends its telemetry as OSC over UDP (include/Telemetry.h has the
 messages). This listens for it and draws the spectrum and level of the audio
 output, a lane for each name which has events (a function which is being called
-back, a pattern), and the code as it is evaluated. Run it in a terminal pane:
+back, a pattern), and the code as it is evaluated: the newest eval as it was
+written, in the colours of tree-sitter-extempore's highlights, under a line for
+each of the few before it. Run it in a terminal pane:
 
     extras/telemetry/display.py
 
@@ -24,6 +29,7 @@ each frame whole (synchronised output), which terminals without it ignore.
 """
 
 import argparse
+import functools
 import math
 import os
 import re
@@ -33,7 +39,16 @@ import signal
 import socket
 import struct
 import sys
+import textwrap
 from dataclasses import dataclass, field
+
+# The script's dependencies, which uv installs. Run by a Python without them,
+# it draws the code in one colour.
+try:
+    import tree_sitter
+    import tree_sitter_extempore
+except ImportError:
+    tree_sitter = None
 
 # with no telemetry for this long, say how to start it
 WAIT_SECONDS = 1.0
@@ -87,6 +102,28 @@ LANE_COLOURS = [
     (240, 220, 120),
 ]
 LEFT_BLOCKS = " ▏▎▍▌▋▊▉█"
+
+# The newest eval has this many rows for its code, and this many of the evals
+# before it have a row each.
+NEWEST_ROWS = 10
+OLDER_EVALS = 3
+
+# The colour of each of the scopes highlights.scm gives the code (they are
+# Helix's): a scope takes the colour of the longest of these it starts with.
+CODE = "\x1b[38;2;205;205;215m"
+THEME = {
+    "comment": (125, 125, 138),
+    "punctuation": (140, 140, 152),
+    "keyword": (190, 160, 250),
+    "function": (120, 200, 230),
+    "operator": (120, 200, 230),
+    "string": (150, 220, 140),
+    "string.special.symbol": (250, 180, 90),
+    "constant": (250, 180, 90),
+    "type": (240, 220, 120),
+    "constructor": (240, 220, 120),
+    "variable.parameter": (240, 160, 190),
+}
 
 
 # --- OSC ---------------------------------------------------------------------
@@ -170,7 +207,7 @@ class State:
     rate: int = 48000
 
 
-MAX_EVALS = 50
+MAX_EVALS = OLDER_EVALS + 1
 
 
 def apply(state: State, address: str, args: list) -> None:
@@ -325,24 +362,125 @@ def clip(text: str, width: int) -> str:
     return text if len(text) <= width else text[: max(width - 1, 0)] + "…"
 
 
+def tidy(code: str) -> str:
+    """Code as the editor sent it, without what would spoil the drawing: blank
+    lines around it, indentation the whole of it shares, tabs and control
+    characters."""
+    lines = [line.rstrip() for line in code.expandtabs().split("\n")]
+    while lines and not lines[0]:
+        del lines[0]
+    while lines and not lines[-1]:
+        del lines[-1]
+    return re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", " ", textwrap.dedent("\n".join(lines)))
+
+
+@functools.cache
+def highlighter() -> tuple | None:
+    """tree-sitter-extempore's parser and its highlights query."""
+    if tree_sitter is None:
+        return None
+    language = tree_sitter.Language(tree_sitter_extempore.language())
+    query = tree_sitter.Query(language, tree_sitter_extempore.HIGHLIGHTS_QUERY)
+    return tree_sitter.Parser(language), query
+
+
+def scope_colour(scope: str | None) -> str:
+    parts = scope.split(".") if scope else []
+    for count in range(len(parts), 0, -1):
+        if rgb := THEME.get(".".join(parts[:count])):
+            return "\x1b[38;2;{};{};{}m".format(*rgb)
+    return CODE
+
+
+def byte_colours(code: bytes) -> list[str]:
+    """A colour for each byte of some code. Where two captures cover a byte,
+    the one of the smaller node has it, and of two on one node the later
+    pattern's, as highlights.scm expects."""
+    colours = [CODE] * len(code)
+    if highlighter() is None:
+        return colours
+    parser, query = highlighter()
+    matches = tree_sitter.QueryCursor(query).matches(parser.parse(code).root_node)
+    captures = sorted(
+        (node.start_byte - node.end_byte, pattern, node.start_byte, node.end_byte, name)
+        for pattern, captured in matches
+        for name, nodes in captured.items()
+        for node in nodes
+    )
+    for _, _, start, end, name in captures:
+        colours[start:end] = [scope_colour(name)] * (end - start)
+    return colours
+
+
+@functools.lru_cache(maxsize=4)
+def code_lines(code: str) -> list[list[tuple[str, str]]]:
+    """Code as lines of (colour, text) runs. It is asked for on every frame,
+    and worked out once."""
+    data = tidy(code).encode()
+    colours = byte_colours(data)
+    lines: list[list[tuple[str, str]]] = []
+    offset = 0
+    for line in data.split(b"\n"):
+        runs: list[tuple[str, str]] = []
+        start = 0
+        for at in range(1, len(line) + 1):
+            if at == len(line) or colours[offset + at] != colours[offset + start]:
+                text = line[start:at].decode("utf-8", "replace")
+                runs.append((colours[offset + start], text))
+                start = at
+        lines.append(runs)
+        offset += len(line) + 1
+    return lines
+
+
+def clip_runs(runs: list[tuple[str, str]], width: int) -> str:
+    """The runs as one string of at most width characters, in their colours."""
+    if sum(len(text) for _, text in runs) > width:
+        room = max(width - 1, 0)
+        kept = []
+        for tint, text in runs:
+            kept.append((tint, text[:room]))
+            room -= len(text[:room])
+        runs = [*kept, (DIM, "…" if width > 0 else "")]
+    return "".join(tint + text for tint, text in runs if text)
+
+
+EVAL_MARKS = {"running": ("…", BUSY), "ok": ("✓", GOOD), "error": ("✗", BAD)}
+
+
+def eval_summary(entry: Eval, width: int) -> str:
+    """One line for an eval which is no longer the newest: its mark, the start
+    of its code and, if it went wrong, how."""
+    mark, tint = EVAL_MARKS.get(entry.status, ("?", DIM))
+    room = width - 2
+    failed = entry.status == "error" and entry.detail
+    code = clip(one_line(entry.code), room // 2 if failed else room)
+    row = f"{tint}{mark} {DIM}{code}"
+    if failed:
+        row += f"  {BAD}{clip(one_line(entry.detail), room - len(code) - 2)}"
+    return row
+
+
 def eval_rows(evals: list[Eval], width: int, height: int) -> list[str]:
-    """The newest evals, the latest at the bottom. An error keeps a line for
-    what went wrong."""
-    rows: list[str] = []
-    for age, entry in enumerate(reversed(evals)):
-        mark, tint = {
-            "running": ("…", BUSY),
-            "ok": ("✓", GOOD),
-            "error": ("✗", BAD),
-        }.get(entry.status, ("?", DIM))
-        text = BRIGHT if age == 0 else DIM
-        lines = [f"{tint}{mark} {text}{clip(one_line(entry.code), width - 2)}"]
-        if entry.status == "error" and entry.detail:
-            lines.append(f"  {BAD}{clip(one_line(entry.detail), width - 2)}")
-        if len(rows) + len(lines) > height:
-            break
-        rows = lines + rows
-    return [""] * (height - len(rows)) + rows
+    """The newest eval as it was written, with a line for what went wrong if
+    it failed, under a line each for the few before it. They sit at the
+    bottom."""
+    if not evals or height <= 0:
+        return [""] * max(height, 0)
+    *older, newest = evals
+    mark, tint = EVAL_MARKS.get(newest.status, ("?", DIM))
+    failed = newest.status == "error" and newest.detail
+    code = code_lines(newest.code)
+    room = max(min(NEWEST_ROWS, height - (1 if failed else 0)), 1)
+    rows = [clip_runs(runs, width - 2) for runs in code[:room]]
+    if len(code) > room > 1:
+        rows[-1] = f"{DIM}… {len(code) - room + 1} more lines"
+    rows = [f"{tint}{mark} {rows[0]}"] + ["  " + row for row in rows[1:]]
+    if failed:
+        rows.append(f"  {BAD}{clip(one_line(newest.detail), width - 2)}")
+    before = older[len(older) - min(OLDER_EVALS, len(older), height - len(rows)) :]
+    rows = [eval_summary(entry, width) for entry in before] + rows
+    return [""] * (height - len(rows)) + rows[:height]
 
 
 def shade(colour: tuple[int, int, int], brightness: float) -> str:

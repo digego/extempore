@@ -51,6 +51,11 @@ def error_message(replies: list[dict]) -> str:
     return error_messages(replies)[0]
 
 
+def plain_lines(frame: str) -> list[str]:
+    """A frame the display drew, as lines of text without their colours."""
+    return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", frame).split("\r\n")
+
+
 class Listener:
     """A UDP socket for extempore to send its telemetry to."""
 
@@ -501,8 +506,9 @@ class Display(unittest.TestCase):
             self.display.apply(state, address, args)
             if address == "/extempore/time":
                 self.display.move_on(state, width)
-        text = self.display.frame(state, width, height, self.listener.port)
-        lines = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text).split("\r\n")
+        lines = plain_lines(
+            self.display.frame(state, width, height, self.listener.port)
+        )
         self.assertLessEqual(len(lines), height)
         self.assertLessEqual(max(len(line) for line in lines), width)
         return lines
@@ -539,6 +545,71 @@ class Display(unittest.TestCase):
         display.apply(state, "/extempore/event", ["recent", 9 * 48000, 0, "()"])
         display.move_on(state, 80)
         self.assertEqual(list(state.lanes), ["lasting", "recent"])
+
+    def evals(self, *evals: tuple[str, str, str]):
+        """The display's state after evals of (code, status, detail)."""
+        state = self.display.State()
+        for ident, (code, status, detail) in enumerate(evals):
+            self.display.apply(state, "/extempore/eval/start", [ident, code])
+            self.display.apply(state, "/extempore/eval/done", [ident, status, detail])
+        return state
+
+    def test_the_newest_eval_is_drawn_as_written_under_the_few_before_it(self) -> None:
+        loop = "(define loop\n  (lambda (beat)\n    (+ beat 1)))\n"
+        state = self.evals(
+            *[(f"(older {n})", "ok", "") for n in range(3)],
+            ("(car\n  5)", "error", "5 is no pair"),
+            ("(older 4)", "ok", ""),
+            (loop, "ok", ""),
+        )
+        lines = plain_lines(self.display.frame(state, 60, 24, 7770))
+        self.assertEqual(
+            lines[-7:],
+            [
+                "",
+                "✓ (older 2)",
+                "✗ (car 5)  5 is no pair",
+                "✓ (older 4)",
+                "✓ (define loop",
+                "    (lambda (beat)",
+                "      (+ beat 1)))",
+            ],
+        )
+
+    def test_a_long_eval_keeps_to_its_rows_and_an_error_has_a_line(self) -> None:
+        code = "(begin\n" + "".join(f"  (step {n})\n" for n in range(40)) + "  (car 5))"
+        state = self.evals(("(before)", "ok", ""), (code, "error", "5 is no pair"))
+        lines = plain_lines(self.display.frame(state, 60, 40, 7770))
+        rows = self.display.NEWEST_ROWS
+        self.assertEqual(lines[-rows - 2], "✓ (before)")
+        self.assertEqual(lines[-rows - 1], "✗ (begin")
+        self.assertEqual(lines[-3], f"    (step {rows - 3})")
+        self.assertEqual(lines[-2], f"  … {42 - rows + 1} more lines")
+        self.assertEqual(lines[-1], "  5 is no pair")
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("tree_sitter_extempore"),
+        "needs the display's own dependencies (uv run --script installs them)",
+    )
+    def test_the_newest_eval_has_the_colours_of_the_grammars_highlights(self) -> None:
+        display = self.display
+        state = self.evals(('(define name "text") ; why', "ok", ""))
+        row = display.frame(state, 60, 24, 7770).split("\r\n")[-1]
+        for scope, text in [
+            ("keyword", "define"),
+            ("string", '"text"'),
+            ("comment", "; why"),
+        ]:
+            self.assertIn(display.scope_colour(scope) + text, row)
+        self.assertEqual(
+            len(
+                {
+                    display.scope_colour(s)
+                    for s in ("keyword", "string", "comment", None)
+                }
+            ),
+            4,
+        )
 
 
 class StartAndStop(unittest.TestCase):
