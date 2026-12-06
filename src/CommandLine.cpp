@@ -163,12 +163,26 @@ const std::vector<Subcommand>& subcommands() {
              {"file", Kind::Text, "FILE", "load FILE; with --line, evaluate one form of it"},
              {"line", Kind::Whole, "N", "with --file: the top-level form at line N (from 1)"},
              {"column", Kind::Whole, "N", "with --line: the column (from 1) [1]"},
+             {"buffer", Kind::Flag, "",
+              "with --file: FILE as an editor has it open, unsaved changes and all"},
              {"process", Kind::Text, "NAME", "the Scheme process to evaluate in [primary]"},
              {"as", Kind::Text, "NAME",
               "the name its evals are sent under, which telemetry shows "
               "[$EXTEMPORE_CLIENT, else send]"},
          }),
          0, 1},
+        {Command::Buffer, "buffer", "buffer FILE",
+         "print FILE as an editor has it open, or edit it there (--old and --new, --append)",
+         client({
+             {"old", Kind::Text, "TEXT", "replace TEXT, which must be in the buffer once,"},
+             {"new", Kind::Text, "TEXT", "with TEXT"},
+             {"append", Kind::Text, "TEXT", "add TEXT at the end"},
+             {"send", Kind::Flag, "", "then evaluate the forms the new text is in"},
+             {"process", Kind::Text, "NAME", "with --send: the Scheme process [primary]"},
+             {"as", Kind::Text, "NAME",
+              "with --send: the name its evals are sent under [$EXTEMPORE_CLIENT, else send]"},
+         }),
+         1, 1},
         {Command::Repl, "repl", "repl", "an interactive REPL on a running extempore",
          client({
              {"process", Kind::Text, "NAME", "the Scheme process to evaluate in [primary]"},
@@ -609,6 +623,23 @@ Invocation parseCurrent(std::span<const std::string_view> Args) {
         }
         if (inv.get("line") == "0" || inv.get("column") == "0") {
             return fail("--line and --column count from 1");
+        }
+        if (inv.has("buffer") && !inv.has("file")) {
+            return fail("--buffer needs --file");
+        }
+        break;
+    case Command::Buffer:
+        if (inv.has("old") != inv.has("new")) {
+            return fail("--old and --new go together");
+        }
+        if (inv.has("append") && inv.has("old")) {
+            return fail("extempore buffer takes --old and --new, or --append (one of them)");
+        }
+        if (inv.get("old") == "") {
+            return fail("--old needs some text to replace");
+        }
+        if (inv.has("send") && !inv.has("append") && !inv.has("old")) {
+            return fail("--send needs an edit: --old and --new, or --append");
         }
         break;
     case Command::Session:

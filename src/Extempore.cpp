@@ -364,6 +364,7 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
         status = run_fmt(Inv);
         return ParseResult::Exit;
     case Command::Send:
+    case Command::Buffer:
     case Command::Repl:
     case Command::Lsp:
     case Command::Status: {
@@ -391,12 +392,21 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
             status = lsp::run(target);
         } else if (Inv.command == Command::Repl) {
             status = nrepl::client::repl(target, false);
+        } else if (Inv.command == Command::Buffer) {
+            nrepl::client::BufferOptions options;
+            options.file = Inv.files.front();
+            options.old = Inv.get("old");
+            options.replacement = std::string(Inv.get("new").value_or(""));
+            options.append = Inv.get("append");
+            options.send = Inv.has("send");
+            status = nrepl::client::buffer(target, options);
         } else {
             nrepl::client::SendOptions options;
             if (!Inv.files.empty()) {
                 options.code = Inv.files.front();
             }
             options.file = std::string(Inv.get("file").value_or(""));
+            options.buffer = Inv.has("buffer");
             if (!set_whole(Inv, "line", options.line) ||
                 !set_whole(Inv, "column", options.column)) {
                 status = 2;
@@ -589,6 +599,7 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
         }
         break;
     case Command::Send:
+    case Command::Buffer:
     case Command::Repl:
     case Command::Lsp:
     case Command::Status:

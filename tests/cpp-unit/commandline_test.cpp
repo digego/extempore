@@ -114,6 +114,21 @@ TEST(CommandLine, CompileOptions) {
     EXPECT_FALSE(parse({"compile", "--exe", "a.xtm", "--name", "b"}).error.empty());
 }
 
+TEST(CommandLine, BufferTakesAFileAndAnEdit) {
+    EXPECT_TRUE(parse({"buffer", "a.xtm"}).error.empty());
+    EXPECT_TRUE(parse({"buffer", "a.xtm", "--old", "(a)", "--new", ""}).error.empty());
+    EXPECT_TRUE(
+        parse({"buffer", "a.xtm", "--append", "(a)", "--send", "--as", "me"}).error.empty());
+    EXPECT_FALSE(parse({"buffer"}).error.empty());
+    EXPECT_FALSE(parse({"buffer", "a.xtm", "--old", "(a)"}).error.empty());
+    EXPECT_FALSE(parse({"buffer", "a.xtm", "--old", "", "--new", "(a)"}).error.empty());
+    EXPECT_FALSE(
+        parse({"buffer", "a.xtm", "--old", "a", "--new", "b", "--append", "c"}).error.empty());
+    EXPECT_FALSE(parse({"buffer", "a.xtm", "--send"}).error.empty());
+    EXPECT_TRUE(parse({"send", "--file", "a.xtm", "--buffer", "--line", "3"}).error.empty());
+    EXPECT_FALSE(parse({"send", "(+ 1 2)", "--buffer"}).error.empty());
+}
+
 TEST(CommandLine, SendTakesCodeOrAFile) {
     EXPECT_TRUE(parse({"send", "(+ 1 2)", "--port", "7900", "--process", "utility"}).error.empty());
     EXPECT_TRUE(parse({"send"}).error.empty());  // the code is on stdin

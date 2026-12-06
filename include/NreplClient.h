@@ -1,7 +1,8 @@
 #pragma once
 
 // The nREPL client built into the extempore binary: extempore send, extempore
-// status and extempore repl, and the REPL a session runs with --repl. They
+// buffer, extempore status and extempore repl, and the REPL a session runs
+// with --repl. They
 // talk to a running extempore's nREPL server (include/NreplServer.h) and start
 // no runtime of their own.
 
@@ -67,11 +68,26 @@ struct SendOptions {
     std::string file;                 // alone: load the whole file
     std::size_t line = 0;             // with file: the top-level form at line and column
     std::size_t column = 1;
+    // with file: its text as an editor has it open, unsaved changes and all
+    bool buffer = false;
+};
+
+// What to ask of the editor which has a file open (its language server is a
+// client of the same extempore). Neither old nor append: print the buffer.
+struct BufferOptions {
+    std::string file;
+    std::optional<std::string> old;     // text to replace, which is there once,
+    std::string replacement;            // and what with
+    std::optional<std::string> append;  // text to add at the end
+    bool send = false;                  // then evaluate the forms the new text is in
 };
 
 // Each returns the process's exit status: 0, 1 if the evaluation failed, 2 if
 // there was nothing to send or no server to send it to.
 int send(const Target& To, const SendOptions& Options);
+// 0, 1 if the editor didn't make the edit (or what was evaluated failed), 2 if
+// there is no server, or no editor with the file open.
+int buffer(const Target& To, const BufferOptions& Options);
 int status(const Target& To);
 // An interactive REPL on this terminal. WaitForServer retries the connection
 // for a few seconds, for a session starting its own.

@@ -4,9 +4,11 @@ and stdout, with and without an extempore for it to evaluate in."""
 from __future__ import annotations
 
 import json
+import os
 import queue
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -28,6 +30,7 @@ class Editor:
         options: dict | None = None,
         utf8: bool = False,
         name: str | None = None,
+        edits: bool = False,
     ):
         self.proc = subprocess.Popen(
             [str(BIN), "lsp", *args],
@@ -40,9 +43,14 @@ class Editor:
         self.ids = 0
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
-        capabilities = (
+        capabilities: dict = (
             {"general": {"positionEncodings": ["utf-8", "utf-16"]}} if utf8 else {}
         )
+        if edits:
+            capabilities["workspace"] = {
+                "applyEdit": True,
+                "workspaceEdit": {"documentChanges": True},
+            }
         self.capabilities = self.request(
             "initialize",
             {
@@ -122,6 +130,7 @@ class Editor:
 
     def open(self, text: str, uri: str = URI) -> None:
         self.version = 1
+        self.text = text
         self.notify(
             "textDocument/didOpen",
             {
@@ -136,6 +145,7 @@ class Editor:
 
     def change(self, text: str, uri: str = URI) -> None:
         self.version += 1
+        self.text = text
         self.notify(
             "textDocument/didChange",
             {
@@ -143,6 +153,18 @@ class Editor:
                 "contentChanges": [{"text": text}],
             },
         )
+
+    def apply_edit(self, uri: str = URI, timeout: float = 30) -> None:
+        """Answers the server's next workspace/applyEdit as an editor does: the
+        edit is made if it is against the buffer as it is now."""
+        asked = self._next(lambda m: m.get("method") == "workspace/applyEdit", timeout)
+        (change,) = asked["params"]["edit"]["documentChanges"]
+        if change["textDocument"] != {"uri": uri, "version": self.version}:
+            result = {"applied": False, "failureReason": "the document has changed"}
+        else:
+            self.change(apply_edits(self.text, change["edits"]), uri)
+            result = {"applied": True}
+        self._send({"id": asked["id"], "result": result})
 
     def save(self, uri: str = URI) -> None:
         self.notify("textDocument/didSave", {"textDocument": {"uri": uri}})
@@ -764,6 +786,168 @@ class EvalResults(unittest.TestCase):
         result = self.editor._next(lambda m: m.get("id") == ident, 30)["result"]
         self.assertTrue(result["interrupted"])
         self.assertNotIn("error", result)
+
+
+SET = """\
+;; a set
+(define tempo 120)
+
+(define (double x)
+  (* x 2))
+"""
+
+
+class Buffers(unittest.TestCase):
+    """extempore buffer: another client of the extempore reads and edits what
+    an editor has open, through the editor's language server."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.xtm = Extempore()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.xtm.stop()
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "set.xtm"
+        self.path.write_text("(define on-disk 1)\n")
+        self.uri = self.path.as_uri()
+        self.editor = self.editing(self.path, "an-editor", edits=True)
+
+    def editing(self, path: Path, name: str, edits: bool) -> Editor:
+        """An editor with SET open as path, which the extempore knows of."""
+        editor = Editor(options={"port": self.xtm.port}, name=name, edits=edits)
+        self.addCleanup(editor.stop)
+        before = self.editors().count(name)
+        editor.open(SET, path.as_uri())
+        deadline = time.monotonic() + 30
+        while self.editors().count(name) == before:
+            self.assertLess(time.monotonic(), deadline, "the editor never registered")
+            time.sleep(0.02)
+        return editor
+
+    def editors(self) -> list[str]:
+        with self.xtm.client() as c:
+            (described,) = c.request(op="describe")
+        return described["aux"]["extempore/editors"]
+
+    def run_client(self, *args: str, edits: bool = False) -> tuple[int, str, str]:
+        """An extempore command's status, stdout and stderr; with edits, the
+        editor answers the edit it asks for."""
+        environment = {k: v for k, v in os.environ.items() if k != "EXTEMPORE_CLIENT"}
+        client = subprocess.Popen(
+            [str(BIN), *args, "--port", str(self.xtm.port)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=environment,
+        )
+        try:
+            if edits:
+                self.editor.apply_edit(self.uri)
+            out, err = client.communicate(timeout=60)
+        finally:
+            client.kill()
+        return client.returncode, out, err
+
+    def buffer(self, *args: str, edits: bool = False) -> tuple[int, str, str]:
+        return self.run_client("buffer", str(self.path), *args, edits=edits)
+
+    def value(self, code: str) -> str:
+        with self.xtm.client() as c:
+            (value,) = [
+                r["value"] for r in c.request(op="eval", code=code) if "value" in r
+            ]
+        return value
+
+    def test_it_prints_the_buffer_and_not_the_file(self) -> None:
+        self.assertEqual(self.buffer(), (0, SET, ""))
+        self.editor.change(SET + "(unsaved)\n", self.uri)
+        self.assertEqual(self.buffer(), (0, SET + "(unsaved)\n", ""))
+
+    def test_an_edit_is_made_in_the_editor(self) -> None:
+        done = self.buffer(
+            "--old", "(define tempo 120)", "--new", "(define tempo 140)", edits=True
+        )
+        self.assertEqual(done, (0, f"edited {self.path}:2\n", ""))
+        self.assertEqual(self.editor.text, SET.replace("120", "140"))
+        self.assertEqual(self.buffer(), (0, SET.replace("120", "140"), ""))
+        # and nothing was evaluated, or written
+        self.assertEqual(self.path.read_text(), "(define on-disk 1)\n")
+
+    def test_text_is_appended_after_a_blank_line(self) -> None:
+        done = self.buffer("--append", "(define added\n  1)", edits=True)
+        self.assertEqual(done, (0, f"edited {self.path}:7-8\n", ""))
+        self.assertEqual(self.editor.text, SET + "\n(define added\n  1)\n")
+
+    def test_send_evaluates_the_form_which_was_edited(self) -> None:
+        done = self.buffer("--old", "(* x 2)", "--new", "(* x 3)", "--send", edits=True)
+        self.assertEqual(done, (0, f"edited {self.path}:5\ndouble\n", ""))
+        self.assertEqual(self.value("(double 2)"), "6")
+
+    def test_send_evaluates_each_form_added_and_says_which_failed(self) -> None:
+        done = self.buffer(
+            "--append",
+            "(define one 1)\n(car one)\n(define never 2)",
+            "--send",
+            edits=True,
+        )
+        self.assertEqual(done[:2], (1, f"edited {self.path}:7-9\n1\n"))
+        self.assertIn("car argument, 1, is an integer", done[2])
+        self.assertIn("set.xtm:8", done[2])
+
+    def test_text_which_is_deleted_leaves_its_form_to_evaluate(self) -> None:
+        done = self.buffer("--old", "\n  (* x 2)", "--new", " x", "--send", edits=True)
+        self.assertEqual(done, (0, f"edited {self.path}:4\ndouble\n", ""))
+        self.assertEqual(self.value("(double 2)"), "2")
+
+    def test_a_buffer_which_has_changed_since_isnt_edited(self) -> None:
+        self.editor.version += 1  # a change the language server hasn't heard of yet
+        status, out, err = self.buffer("--old", "120", "--new", "140", edits=True)
+        self.assertEqual((status, out), (1, ""))
+        self.assertEqual(
+            err,
+            "extempore: the editor didn't make the edit: the document has changed\n",
+        )
+        self.assertEqual(self.editor.text, SET)
+
+    def test_the_text_to_replace_is_there_once(self) -> None:
+        status, out, err = self.buffer("--old", "(define tempo 121)", "--new", "")
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("has no such text to replace", err)
+        status, out, err = self.buffer("--old", "(define", "--new", "(definitely")
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("more than once: give more of it", err)
+
+    def test_a_file_no_editor_has_open(self) -> None:
+        other = self.path.with_name("other.xtm")
+        status, out, err = self.run_client("buffer", str(other))
+        self.assertEqual((status, out), (2, ""))
+        self.assertIn("no editor has", err)
+        self.assertIn("other.xtm open", err)
+
+    def test_an_editor_which_takes_no_edits_says_so(self) -> None:
+        other = self.path.with_name("other.xtm")
+        self.editing(other, "plain", edits=False)
+        self.assertEqual(self.run_client("buffer", str(other)), (0, SET, ""))
+        status, _out, err = self.run_client("buffer", str(other), "--append", "(a)")
+        self.assertEqual(status, 1)
+        self.assertIn("the editor (plain) takes no edits", err)
+
+    def test_send_evaluates_a_form_of_the_buffer(self) -> None:
+        sent = self.run_client(
+            "send", "--file", str(self.path), "--buffer", "--line", "2"
+        )
+        self.assertEqual(sent, (0, "120\n", ""))
+
+    def test_status_lists_the_editors(self) -> None:
+        status, out, _err = self.run_client("status")
+        self.assertEqual(status, 0)
+        self.assertRegex(out, r"\neditors:.* an-editor\b")
 
 
 class Reconnect(unittest.TestCase):

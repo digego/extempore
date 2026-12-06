@@ -12,6 +12,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -122,6 +123,30 @@ std::string pathFromUri(std::string_view Uri) {
     return path;
 }
 
+// True if the two paths name one file.
+bool sameFile(const std::string& A, const std::string& B) {
+    std::error_code ec;
+    if (std::filesystem::equivalent(A, B, ec) && !ec) {
+        return true;
+    }
+    return std::filesystem::path(A).lexically_normal() ==
+           std::filesystem::path(B).lexically_normal();
+}
+
+// Text to add at the end of a buffer: a blank line after what is there, and a
+// newline at its own end.
+std::string appended(std::string_view Buffer, std::string_view Text) {
+    std::string added;
+    if (!Buffer.empty()) {
+        added = Buffer.ends_with("\n\n") ? "" : Buffer.ends_with('\n') ? "\n" : "\n\n";
+    }
+    added += Text;
+    if (!added.ends_with('\n')) {
+        added += '\n';
+    }
+    return added;
+}
+
 // A character of a symbol, as far as finding the one at the cursor goes.
 bool isSymbolChar(char C) {
     return static_cast<unsigned char>(C) > ' ' && C != '(' && C != ')' && C != '"' && C != ';' &&
@@ -168,6 +193,7 @@ std::string firstLine(std::string_view Text) {
 
 struct Document {
     std::string text;
+    std::optional<std::int64_t> version;  // the editor's number for this text
     // Forms whose last evaluation failed, by formKey, with the report. A
     // diagnostic follows its form about the file, and through reformatting,
     // and goes when the form is edited or evaluates cleanly.
@@ -205,12 +231,25 @@ struct Query {
     bencode::Dict reply;
 };
 
+// An edit asked of the editor (workspace/applyEdit) for an extempore/buffer
+// request, which is answered when the editor says whether it made it.
+struct Edit {
+    std::shared_ptr<struct Link> link;
+    std::int64_t number = 0;  // the request's
+    std::string text;         // the buffer with the edit made
+    std::size_t begin = 0;    // where the new text is in it
+    std::size_t end = 0;
+};
+
 // The connection to an extempore, and the thread reading from it.
 struct Link {
     Connection connection;
     std::string host;
     std::uint16_t port = 0;
     std::string session;
+    // the id of our extempore/editor request, which what others ask of our
+    // buffers arrives under
+    std::string editorId;
     std::map<std::string, Pending, std::less<>> pending;  // by request id
     std::map<std::string, std::shared_ptr<Query>, std::less<>> queries;
     bool alive = true;
@@ -237,7 +276,12 @@ class Server {
             const json::Object* params = object->getObject("params");
             static const json::Object none;
             if (!method) {
-                continue;  // a response to something we asked: nothing is
+                // a response to something we asked, which only an edit is
+                if (id) {
+                    const std::lock_guard<std::mutex> lock(m_mutex);
+                    editAnswered(*id, *object);
+                }
+                continue;
             }
             if (*method == "exit") {
                 return m_shutdown ? 0 : 1;
@@ -358,8 +402,12 @@ class Server {
         if (Method == "textDocument/didOpen" && document) {
             Document& doc = m_documents[uri];
             doc.text = std::string(document->getString("text").value_or(""));
+            doc.version = document->getInteger("version");
             doc.hasProblems = !forms::problems(doc.text).empty();
             publishDiagnostics(uri);
+            // its extempore, if one is running, learns of this editor now: an
+            // eval or a completion finds one which starts later
+            connect(pathFromUri(uri), true);
         } else if (Method == "textDocument/didChange") {
             const json::Array* changes = Params.getArray("contentChanges");
             const auto found = m_documents.find(uri);
@@ -370,6 +418,7 @@ class Server {
             if (const json::Object* change = changes->back().getAsObject()) {
                 found->second.text = std::string(change->getString("text").value_or(""));
             }
+            found->second.version = document->getInteger("version");
             changed(uri, found->second, false);
         } else if (Method == "textDocument/didSave") {
             const auto found = m_documents.find(uri);
@@ -414,6 +463,11 @@ class Server {
         // UTF-16 positions unless the client offers UTF-8, which needs no
         // conversion
         if (const json::Object* capabilities = Params.getObject("capabilities")) {
+            if (const json::Object* workspace = capabilities->getObject("workspace")) {
+                m_applyEdit = workspace->getBoolean("applyEdit").value_or(false);
+                const json::Object* edits = workspace->getObject("workspaceEdit");
+                m_versionedEdits = edits && edits->getBoolean("documentChanges").value_or(false);
+            }
             if (const json::Object* general = capabilities->getObject("general")) {
                 if (const json::Array* encodings = general->getArray("positionEncodings")) {
                     for (const auto& encoding : *encodings) {
@@ -950,6 +1004,8 @@ class Server {
             return false;
         }
         link->session = std::string(bencode::findString(reply, "new-session"));
+        link->editorId = link->connection.send(bencode::Dict{
+            {"op", bencode::Value("extempore/editor")}, {"name", bencode::Value(m_target.client)}});
         m_link = link;
         std::thread([this, link] { readFrom(link); }).detach();
         return true;
@@ -961,6 +1017,10 @@ class Server {
         while (Link_->connection.read(message) == Connection::Read::Message) {
             const std::lock_guard<std::mutex> lock(m_mutex);
             const auto id = bencode::findString(message, "id");
+            if (!id.empty() && id == Link_->editorId) {
+                bufferRequest(Link_, message);
+                continue;
+            }
             if (const auto query = Link_->queries.find(id); query != Link_->queries.end()) {
                 query->second->reply = std::move(message);
                 query->second->answered = true;
@@ -1012,6 +1072,121 @@ class Server {
             }
             Link_->pending.clear();
         }
+    }
+
+    // --- buffers: what another client of the extempore asks of them
+    // (extempore buffer, through the server's extempore/buffer op)
+
+    // Reads the buffer of the file asked for, or asks the editor to change
+    // it, which editAnswered answers. A file which isn't open here is
+    // not-open, for the server to try its other editors.
+    void bufferRequest(const std::shared_ptr<Link>& Link_, const bencode::Dict& Message) {
+        const bencode::Value* number = bencode::find(Message, "extempore/buffer");
+        if (!number || !number->isInteger()) {
+            return;
+        }
+        bencode::Dict reply{{"op", bencode::Value("extempore/buffer-reply")},
+                            {"extempore/buffer", bencode::Value(number->integer)}};
+        const auto answer = [&](const char* Key, bencode::Value Is) {
+            reply[Key] = std::move(Is);
+            Link_->connection.send(std::move(reply));
+        };
+        const std::string file(bencode::findString(Message, "file"));
+        const auto found = std::ranges::find_if(m_documents, [&](const auto& Entry) {
+            return sameFile(pathFromUri(Entry.first), file);
+        });
+        if (found == m_documents.end()) {
+            answer("not-open", 1);
+            return;
+        }
+        const std::string& uri = found->first;
+        const Document& doc = found->second;
+        const auto action = bencode::findString(Message, "action");
+        if (action == "read") {
+            answer("text", doc.text);
+            return;
+        }
+        if (action != "edit") {
+            answer("err", "extempore/buffer has no action " + std::string(action) + "\n");
+            return;
+        }
+        std::size_t begin = doc.text.size();
+        std::size_t end = begin;
+        std::string replacement;
+        if (const bencode::Value* append = bencode::find(Message, "append")) {
+            replacement = appended(doc.text, append->string);
+        } else {
+            const auto old = bencode::findString(Message, "old");
+            begin = old.empty() ? std::string::npos : doc.text.find(old);
+            if (begin == std::string::npos) {
+                answer("err", "the buffer of " + file + " has no such text to replace\n");
+                return;
+            }
+            if (doc.text.find(old, begin + 1) != std::string::npos) {
+                answer("err", "that text is in the buffer of " + file +
+                                  " more than once: give more of it\n");
+                return;
+            }
+            end = begin + old.size();
+            replacement = std::string(bencode::findString(Message, "new"));
+        }
+        if (!m_applyEdit) {
+            answer("err", "the editor (" + m_target.client +
+                              ") takes no edits from its language server\n");
+            return;
+        }
+        // with the version, an editor whose buffer has changed since refuses
+        json::Object change{{"range", range(doc, begin, end)},
+                            {"newText", json::fixUTF8(replacement)}};
+        json::Object edit;
+        if (m_versionedEdits) {
+            json::Object document{{"uri", uri}, {"version", nullptr}};
+            if (doc.version) {
+                document["version"] = *doc.version;
+            }
+            edit["documentChanges"] = json::Array{json::Object{
+                {"textDocument", std::move(document)}, {"edits", json::Array{std::move(change)}}}};
+        } else {
+            json::Object changes;
+            changes[uri] = json::Array{std::move(change)};
+            edit["changes"] = std::move(changes);
+        }
+        const std::string id = "extempore/edit/" + std::to_string(++m_editsAsked);
+        std::string text = doc.text;
+        text.replace(begin, end - begin, replacement);
+        m_edits.emplace(
+            id, Edit{Link_, number->integer, std::move(text), begin, begin + replacement.size()});
+        write(json::Object{
+            {"id", id},
+            {"method", "workspace/applyEdit"},
+            {"params", json::Object{{"label", "extempore buffer"}, {"edit", std::move(edit)}}}});
+    }
+
+    // The editor's answer to an edit we asked of it.
+    void editAnswered(const json::Value& Id, const json::Object& Response) {
+        const auto name = Id.getAsString();
+        const auto found = name ? m_edits.find(name->str()) : m_edits.end();
+        if (found == m_edits.end()) {
+            return;
+        }
+        const Edit edit = std::move(found->second);
+        m_edits.erase(found);
+        bencode::Dict reply{{"op", bencode::Value("extempore/buffer-reply")},
+                            {"extempore/buffer", bencode::Value(edit.number)}};
+        const json::Object* result = Response.getObject("result");
+        if (result && result->getBoolean("applied").value_or(false)) {
+            reply["text"] = bencode::Value(edit.text);
+            reply["begin"] = bencode::Value(std::int64_t(edit.begin));
+            reply["end"] = bencode::Value(std::int64_t(edit.end));
+        } else {
+            const json::Object* error = Response.getObject("error");
+            const auto why = result  ? result->getString("failureReason")
+                             : error ? error->getString("message")
+                                     : std::nullopt;
+            reply["err"] = bencode::Value("the editor didn't make the edit" +
+                                          (why ? ": " + why->str() : std::string()) + "\n");
+        }
+        edit.link->connection.send(std::move(reply));
     }
 
     // An evaluation is done: tell the user, and mark or clear its form.
@@ -1126,6 +1301,8 @@ class Server {
 
     nrepl::client::Target m_target;
     bool m_utf8 = false;
+    bool m_applyEdit = false;       // the editor makes edits we ask for,
+    bool m_versionedEdits = false;  // and ones against a version of a document
     bool m_evalResults = false;
     bool m_shutdown = false;
     // Guards everything below; the reader threads take it for each message.
@@ -1135,6 +1312,8 @@ class Server {
     std::mutex m_outMutex;
     std::map<std::string, Document> m_documents;  // by URI
     std::shared_ptr<Link> m_link;
+    std::map<std::string, Edit, std::less<>> m_edits;  // by the id of our request
+    std::int64_t m_editsAsked = 0;
 };
 
 }  // namespace

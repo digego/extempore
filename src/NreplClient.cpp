@@ -4,6 +4,7 @@
 #include "NreplServer.h"
 #include "UNIV.h"
 
+#include <algorithm>
 #include <atomic>
 #include <charconv>
 #include <chrono>
@@ -15,6 +16,7 @@
 #include <iterator>
 #include <sstream>
 #include <thread>
+#include <vector>
 
 #ifndef _WIN32
 #include "linenoise/linenoise.h"
@@ -312,10 +314,95 @@ std::uint16_t findPort(std::optional<std::uint16_t> Given, const std::string& Ne
     return DEFAULT_PORT;
 }
 
+namespace {
+
+// Asks the editor which has a file open something of its buffer (Msg has the
+// file and the action), through the server. Its answer, or nothing: then the
+// reason is on stderr and Status is the exit status.
+std::optional<Dict> askEditor(Connection& Conn, Dict Msg, int& Status) {
+    Msg["op"] = Value("extempore/buffer");
+    const std::string id = Conn.send(std::move(Msg));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    bool closed = id.empty();
+    while (!closed && std::chrono::steady_clock::now() < deadline) {
+        Dict reply;
+        const auto got = Conn.read(reply, 100);
+        closed = got == Connection::Read::Closed;
+        if (got != Connection::Read::Message || bencode::findString(reply, "id") != id) {
+            continue;
+        }
+        if (hasStatus(reply, "unknown-op")) {
+            std::cerr << "extempore: that extempore is too old to ask an editor for its buffers"
+                      << std::endl;
+            Status = 2;
+            return std::nullopt;
+        }
+        if (const auto err = bencode::findString(reply, "err"); !err.empty()) {
+            std::cerr << "extempore: " << err;
+            std::cerr.flush();
+            Status = hasStatus(reply, "no-editor") || hasStatus(reply, "not-open") ? 2 : 1;
+            return std::nullopt;
+        }
+        return reply;
+    }
+    std::cerr << (closed ? "extempore: the connection closed"
+                         : "extempore: the editor didn't answer")
+              << std::endl;
+    Status = closed ? 2 : 1;
+    return std::nullopt;
+}
+
+// Evaluates each of Msgs in turn on a session of To's process, printing what
+// comes back, and stopping at one which fails. Returns the exit status.
+int evaluate(Connection& Conn, const Target& To, std::vector<Dict> Msgs) {
+    std::string session;
+    if (!openSession(Conn, To, false, session)) {
+        return 2;
+    }
+    int result = 0;
+    for (auto& msg : Msgs) {
+        if (!session.empty()) {
+            msg["session"] = Value(session);
+        }
+        msg["extempore/client"] = Value(To.client.empty() ? "send" : To.client);
+        const std::string id = Conn.send(std::move(msg));
+        result = id.empty() ? 1 : printResponses(Conn, id, session, false);
+        if (result != 0) {
+            break;
+        }
+    }
+    closeSession(Conn, session);
+    return result;
+}
+
+std::size_t lineOf(std::string_view Text, std::size_t Offset) {
+    return 1 + std::size_t(std::ranges::count(Text.substr(0, Offset), '\n'));
+}
+
+}  // namespace
+
 int send(const Target& To, const SendOptions& Options) {
     Dict msg{{"op", Value("eval")}};
+    Connection conn;
+    bool connected = false;
     if (!Options.file.empty()) {
-        const auto text = readFile(Options.file);
+        std::optional<std::string> text;
+        if (Options.buffer) {
+            if (!connectTo(conn, To, findPort(To.port, Options.file))) {
+                return 2;
+            }
+            connected = true;
+            int status = 0;
+            const auto reply = askEditor(
+                conn, Dict{{"file", Value(absolutePath(Options.file))}, {"action", Value("read")}},
+                status);
+            if (!reply) {
+                return status;
+            }
+            text = std::string(bencode::findString(*reply, "text"));
+        } else {
+            text = readFile(Options.file);
+        }
         if (!text) {
             std::cerr << "extempore: can't read " << Options.file << std::endl;
             return 2;
@@ -351,22 +438,80 @@ int send(const Target& To, const SendOptions& Options) {
         std::cerr << "extempore: nothing to send" << std::endl;
         return 2;
     }
+    if (!connected && !connectTo(conn, To, findPort(To.port, Options.file))) {
+        return 2;
+    }
+    std::vector<Dict> msgs;
+    msgs.push_back(std::move(msg));
+    return evaluate(conn, To, std::move(msgs));
+}
+
+int buffer(const Target& To, const BufferOptions& Options) {
     Connection conn;
     if (!connectTo(conn, To, findPort(To.port, Options.file))) {
         return 2;
     }
-    std::string session;
-    if (!openSession(conn, To, false, session)) {
-        return 2;
+    const std::string path = absolutePath(Options.file);
+    const bool edits = Options.old || Options.append;
+    Dict msg{{"file", Value(path)}, {"action", Value(edits ? "edit" : "read")}};
+    if (Options.append) {
+        msg["append"] = Value(*Options.append);
+    } else if (Options.old) {
+        msg["old"] = Value(*Options.old);
+        msg["new"] = Value(Options.replacement);
     }
-    if (!session.empty()) {
-        msg["session"] = Value(session);
+    int status = 0;
+    const auto reply = askEditor(conn, std::move(msg), status);
+    if (!reply) {
+        return status;
     }
-    msg["extempore/client"] = Value(To.client.empty() ? "send" : To.client);
-    const std::string id = conn.send(std::move(msg));
-    const int result = id.empty() ? 1 : printResponses(conn, id, session, false);
-    closeSession(conn, session);
-    return result;
+    const std::string text(bencode::findString(*reply, "text"));
+    if (!edits) {
+        std::fwrite(text.data(), 1, text.size(), stdout);
+        std::fflush(stdout);
+        return 0;
+    }
+    // where the new text is, less the space around it
+    const auto offset = [&](const char* Key) {
+        const Value* at = bencode::find(*reply, Key);
+        return std::min(text.size(), std::size_t(at && at->isInteger() ? at->integer : 0));
+    };
+    std::size_t begin = offset("begin");
+    std::size_t end = std::max(begin, offset("end"));
+    const auto isSpace = [&](std::size_t At) {
+        return std::string_view(" \t\r\n").contains(text[At]);
+    };
+    while (begin < end && isSpace(begin)) {
+        ++begin;
+    }
+    while (end > begin && isSpace(end - 1)) {
+        --end;
+    }
+    std::cout << "edited " << Options.file << ":" << lineOf(text, begin);
+    if (end > begin && lineOf(text, end - 1) != lineOf(text, begin)) {
+        std::cout << "-" << lineOf(text, end - 1);
+    }
+    std::cout << std::endl;
+    if (!Options.send) {
+        return 0;
+    }
+    // the forms the new text is in, or the one something was deleted from
+    std::vector<Dict> msgs;
+    for (const auto& form : forms::topLevel(text)) {
+        const bool touched = end > begin ? form.begin < end && form.end > begin
+                                         : form.begin < begin && begin < form.end;
+        if (touched) {
+            msgs.push_back(Dict{{"op", Value("eval")},
+                                {"code", Value(text.substr(form.begin, form.end - form.begin))},
+                                {"line", Value(std::int64_t(form.line))},
+                                {"file", Value(path)}});
+        }
+    }
+    if (msgs.empty()) {
+        std::cerr << "extempore: the edit is in no form, so nothing was evaluated" << std::endl;
+        return 0;
+    }
+    return evaluate(conn, To, std::move(msgs));
 }
 
 int status(const Target& To) {
@@ -390,6 +535,15 @@ int status(const Target& To) {
     if (const Value* aux = bencode::find(reply, "aux"); aux && aux->isDict()) {
         if (const Value* names = bencode::find(aux->dict, "extempore/processes");
             names && names->isList()) {
+            for (const auto& name : names->list) {
+                std::cout << " " << name.string;
+            }
+        }
+    }
+    if (const Value* aux = bencode::find(reply, "aux"); aux && aux->isDict()) {
+        if (const Value* names = bencode::find(aux->dict, "extempore/editors");
+            names && names->isList() && !names->list.empty()) {
+            std::cout << "\neditors:";
             for (const auto& name : names->list) {
                 std::cout << " " << name.string;
             }
