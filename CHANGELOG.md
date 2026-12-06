@@ -12,8 +12,9 @@ time). Start a session with `--telemetry`, or evaluate `(sys:telemetry-start)`
 in one which is running, and it goes to port 7770 on the same machine;
 `--telemetry-port` and `--telemetry-host` send it elsewhere.
 `extras/telemetry/display.py` draws it in a terminal pane: the spectrum, a level
-meter, a lane of marks for each name which has events, and the evals with
-whether each one worked. The telemetry guide in the docs has the messages, for
+meter, a lane of marks for each name which has events, and the latest evals with
+whether each one worked, the newest as it was written and highlighted with the
+tree-sitter grammar. The telemetry guide in the docs has the messages, for
 anyone writing another display.
 
 `(telemetry:event name time duration . args)` sends an event. A `callback` which
