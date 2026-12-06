@@ -21,9 +21,13 @@ extempore --telemetry
 ```
 
 The display draws the spectrum, a level meter, a lane for each name which has
-events, and the evals with a mark for whether each one worked. It uses block
+events, and the evals, each with a mark for whether it worked: the newest as it
+was written, in the colours of
+[tree-sitter-extempore](https://github.com/extemporelang/tree-sitter-extempore)'s
+highlights, under a line for each of the three before it. It uses block
 characters in 24-bit colour, so it runs in a pane of the terminal you perform
-in. It needs [uv](https://docs.astral.sh/uv/).
+in. It needs [uv](https://docs.astral.sh/uv/), which builds the grammar the
+first time the display runs, and for that a C compiler.
 
 ## Where it goes
 
@@ -146,8 +150,9 @@ aren't events.
 
 A display needs no timer and no clock. The time is the last message of each
 sixtieth of a second, so draw when it arrives, and place everything by the time
-it carries: an event is `(time - now) / rate` seconds away. `display.py` has no
-dependencies, and keeps only the events and evals it is still drawing.
+it carries: an event is `(time - now) / rate` seconds away. `display.py` keeps
+only the events and evals it is still drawing, and its dependencies are only for
+colouring the code.
 
 ## Sending your own messages
 
