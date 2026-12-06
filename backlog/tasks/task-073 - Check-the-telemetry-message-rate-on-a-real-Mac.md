@@ -19,7 +19,7 @@ The telemetry thread (watchAudio in src/Telemetry.cpp) waits 16.7 ms between sen
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The rate of /extempore/audio/level messages is measured on daysy, from a session started in a terminal, both with --no-audio and with an audio device
+- [ ] #1 The rate of /extempore/frame messages is measured on daysy, from a session started in a terminal, both with --no-audio and with an audio device
 - [ ] #2 If the rate is well under 60 a second, the telemetry thread is changed so a real Mac reaches about 60, and the change builds on every CI platform
 - [ ] #3 The result is recorded in the task notes, including whether the CI thresholds in test_telemetry.py can be raised again
 <!-- AC:END -->
