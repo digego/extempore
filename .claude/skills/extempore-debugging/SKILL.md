@@ -99,9 +99,8 @@ fullIR = sTypeDefinitions + userIR
 
 This is parsed via `parseAssemblyInto()` into a cloned template module (from
 `bitcode.ll`). If `sTypeDefinitions` contains a declaration that conflicts with
-something already defined in the template module, the parse fails and the
-Scheme layer sees `#f` from
-`llvm:jit-compile-ir-string`, producing "FLUSH FAILED".
+something already defined in the template module, the parse fails and the Scheme
+layer sees `#f` from `llvm:jit-compile-ir-string`, producing "FLUSH FAILED".
 
 ## Adhoc polymorphism names
 
@@ -140,8 +139,8 @@ Check that:
 
 Compiler bugs can appear in one mode but not the other (see "exec vs a session"
 above). For a bug reported from interactive use, try `exec -e`, then a session
-`-e` with the same expression, then a normal start with the expression sent
-via TCP (`printf '(expr)\r\n' | nc -w 10 localhost 7099`). For redefinition or
+`-e` with the same expression, then a normal start with the expression sent via
+TCP (`printf '(expr)\r\n' | nc -w 10 localhost 7099`). For redefinition or
 accumulated-state bugs, send several expressions sequentially over TCP.
 
 ## Scheme ↔ xtlang interop gotchas
@@ -214,8 +213,8 @@ the result of `ipc:` calls.
 
 TCP eval dispatches expressions as `SchemeTask::Type::REPL` tasks, which is the
 closest to how editors (VS Code, Emacs) send code interactively. This can
-produce different results from `exec` because the evaluation context and
-process topology differ.
+produce different results from `exec` because the evaluation context and process
+topology differ.
 
 ## Monkey-patching Scheme compiler functions
 
@@ -258,9 +257,9 @@ Key runtime functions to instrument:
 
 ## C++ debug output
 
-Print debug output to stderr (`fprintf(stderr, ...)`, `std::cerr`). Under
-`exec` and `render`, stdout is the code's own output and stderr carries
-extempore's messages, so a debug line on stderr sits beside them in order.
+Print debug output to stderr (`fprintf(stderr, ...)`, `std::cerr`). Under `exec`
+and `render`, stdout is the code's own output and stderr carries extempore's
+messages, so a debug line on stderr sits beside them in order.
 
 ## Building and testing
 
@@ -286,8 +285,7 @@ Register via
 ### Examples as tests
 
 Examples are registered as tests via the `extempore_add_example_as_test` macro
-in `extras/cmake/tests.cmake`. They run under `exec` using
-`sys:load-then-quit`.
+in `extras/cmake/tests.cmake`. They run under `exec` using `sys:load-then-quit`.
 
 `exec` starts no audio, so example tests verify that the code **compiles** but
 do not exercise the audio callback path. An example can pass as a test but fail
