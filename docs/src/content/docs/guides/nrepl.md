@@ -134,11 +134,29 @@ editors' names in `aux` as `extempore/editors`.
 `completions` takes a `prefix` and answers with `completions`: each candidate
 which is defined and starts with it, with its `type` (`function`, `macro`,
 `special-form`, `class` or `var`), from Scheme's globals and the names the
-xtlang compiler knows; at most 200, in alphabetical order. `lookup` takes a
-`sym` and answers with `info`: `arglists-str` and `doc` where they are known,
-and beside them `extempore/type` (an xtlang type, or each overload's) and
-`extempore/kind`. A name nothing is known of gets the status `no-info`. Both
-queue behind whatever the process is evaluating.
+xtlang compiler knows, in alphabetical order. A candidate also has
+`extempore/detail` (its arguments, or an xtlang type) and `doc` where they are
+known. There are at most 200, and `extempore/more` is 1 when there were more.
+
+A client which knows the call its cursor is in can say so: `extempore/head` (the
+function's name), `extempore/arg` (which argument the cursor is in, from 0),
+`extempore/before` (a list of the arguments before it, as written) and
+`extempore/quoted` (1 if the cursor is in quoted data). Where a library has said
+what that argument takes, those values come first, with the `type` `value`; in
+quoted data they are the only candidates, and an empty `prefix` gives them all.
+
+`lookup` takes a `sym` and answers with `info`: `arglists-str` and `doc` where
+they are known, `file` (an absolute path) and `line` for a name which a loaded
+file or an evaluated form defined, and beside them `extempore/type` (an xtlang
+type, or each overload's) and `extempore/kind`. It takes the same four keys, and
+for a quoted value of an argument answers with the kind `value`, its `doc` and
+`extempore/detail`. A name nothing is known of gets the status `no-info`. Both
+ops queue behind whatever the process is evaluating.
+
+An `eval` which gives its `file` and `line`, and a `load-file` which gives its
+`file-path`, have their definitions noted at that place.
+[What a library tells an editor](/guides/editor-support/#completion-values) has
+the Scheme side.
 
 `interrupt` stops a session's running eval the next time control is in Scheme
 code; compiled xtlang, and LLVM compiling it, run to completion first. An eval

@@ -5,6 +5,22 @@ really bad at keeping a changelog. But hopefully we'll be better in the future.
 
 ## Unreleased
 
+The language server knows what the code around the cursor is. It completes the
+values an argument takes where a library has said what they are, and the studio
+has: its tracks after `(ctl '`, a track's parameters after `(ctl 'bass '` (each
+with its default and what it does), instruments and their presets in `track`
+(before the instrument is loaded), and tracks and drum sounds inside
+`(sound '(...))`. It also completes the names a buffer defines and binds, shows
+arguments and docstrings in the completion menu, gives signature help as a call
+is typed, and goes to the definition of any name a loaded file or an evaluated
+form defined, the libraries' and the runtime's included. Hover works for Scheme
+functions too: a string at the start of a function's body is its docstring, and
+the studio's functions now have them. A library declares its own with
+`index:publish`, `index:arguments` and `index:describe` (`runtime/index.xtm`,
+and the editor support guide). The nREPL ops `completions` and `lookup` take the
+cursor's call in `extempore/head`, `extempore/arg`, `extempore/before` and
+`extempore/quoted`, and `lookup` answers with `file` and `line`.
+
 Extempore can send what it is doing to a display, as OSC over UDP: the level and
 spectrum of the audio output, each piece of code as it is evaluated through
 nREPL, and events (a callback, a note of a pattern, anything with a name and a

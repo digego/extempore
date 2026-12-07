@@ -70,7 +70,9 @@ An instrument called `beep` lives in `instruments/beep.xtm` and has three parts.
 Each parameter has a name, a default and a description. Use real units (Hz,
 seconds, semitones) where there is one and 0.0 to 1.0 otherwise, and say which
 in the description. A preset lists only the parameters it changes from the
-defaults.
+defaults. An editor completes these names and shows the descriptions beside
+them; the instrument's name, description and presets are read from this form in
+the file, so they complete in `(track ...)` before the instrument is loaded.
 
 `def-instrument` defines, for use in xtlang:
 

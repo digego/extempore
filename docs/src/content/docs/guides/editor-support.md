@@ -66,11 +66,12 @@ i = ':lsp-workspace-command extempore.interrupt'
 for), <kbd>,</kbd> <kbd>b</kbd> the whole buffer and <kbd>,</kbd> <kbd>i</kbd>
 interrupts an evaluation. The buffer is evaluated as it stands, saved or not.
 Values and the first line of output appear in the status line, and an error is
-marked on its form until the form is edited or evaluates cleanly. Completion and
-hover (<kbd>Space</kbd> <kbd>k</kbd>) work as for any language. The bindings
-take over Helix's <kbd>,</kbd> (keep primary selection); pick another prefix if
-you use it. On Windows the path in `%{file_path_absolute}` isn't valid inside
-the JSON, so use the <kbd>Space</kbd> <kbd>a</kbd> menu there.
+marked on its form until the form is edited or evaluates cleanly. Completion,
+signature help, hover (<kbd>Space</kbd> <kbd>k</kbd>) and go to definition
+(<kbd>g</kbd> <kbd>d</kbd>) work as for any language. The bindings take over
+Helix's <kbd>,</kbd> (keep primary selection); pick another prefix if you use
+it. On Windows the path in `%{file_path_absolute}` isn't valid inside the JSON,
+so use the <kbd>Space</kbd> <kbd>a</kbd> menu there.
 
 ## Any editor with a language client {#language-server}
 
@@ -83,10 +84,25 @@ of a running extempore's [nREPL server](/guides/nrepl/), which it finds as
 
 Without a running extempore it reports unbalanced parentheses (when a file is
 opened or saved), gives an outline of the definitions in a file and folding
-ranges, and [formats](#formatting) a document or a range of its lines. With one,
-it completes names (Scheme's and xtlang's), shows a function's arguments, type
-and docstring on hover, and adds three commands, which are also offered as code
-actions:
+ranges, [formats](#formatting) a document or a range of its lines, completes the
+names the buffer defines and the ones bound around the cursor (a `lambda`'s
+arguments, what a `let` binds), and goes to a definition in the buffer. With
+one, it also:
+
+- completes every name which is defined, Scheme's and xtlang's, each with its
+  arguments or type beside it and its docstring
+- completes the values an argument takes, where a library has
+  [said what they are](#completion-values): after `(ctl '` the studio's tracks,
+  after `(ctl 'bass '` that track's parameters, each with its default and what
+  it does. These come first, and a `'` brings them up
+- shows a function's arguments as you type a call of it (signature help), with
+  the one the cursor is in marked
+- shows a name's arguments, type and docstring on hover, and for an argument's
+  value what the library says of it
+- goes to the definition of a name which a loaded file or an evaluated form
+  defined, in the libraries and the runtime as well as your own files
+
+It adds three commands, which are also offered as code actions:
 
 | command                | argument       | what it does                                                           |
 | ---------------------- | -------------- | ---------------------------------------------------------------------- |
@@ -119,6 +135,45 @@ which arrives after the buffer has changed is refused.
 An editor which can only run a shell command can use
 [`extempore send`](/guides/nrepl/#from-the-command-line): pipe the selection to
 it, or give it `--file` and `--line`.
+
+### What a library tells an editor {#completion-values}
+
+A Scheme function's docstring is a string at the start of its body, and its
+arguments are read from the function itself. A function which another function
+made has neither of its own, so describe it:
+
+```scheme
+(define (louder amount)
+  "Make a track louder by amount, in dB."
+  ...)
+
+(define vel (studio:control 'vel studio:identity))
+(index:describe 'vel '(pattern) "how hard each note is played, 0.0 to 1.0")
+```
+
+To have an argument's values complete, publish them as a named set and say which
+arguments draw from it:
+
+```scheme
+(index:publish "zoo:animals"
+               '((wombat "marsupial" "digs, and is out at night")
+                 (emu "bird")
+                 echidna))
+(index:publish "zoo:foods/wombat" '(grass roots bark))
+
+;; feed's first argument is an animal, and each one after it a food of that animal
+(index:arguments 'feed '("zoo:animals") '("zoo:foods/{0}"))
+```
+
+A value is a name, or a list of a name, a few words to show beside it and a
+sentence about it. `index:arguments` takes an entry for each of the first
+arguments and, optionally, entries which repeat for the rest; an entry is a
+set's name, a list of sets' names, or `#f` for an argument which takes anything.
+`{0}` in a set's name stands for the call's first argument as it is written
+(`'wombat` or `"wombat"`), `{1}` for its second and so on. Publish a set again
+when its values change; an empty list removes it. All of this is data, so
+completing calls none of the library's code. The studio's declarations are at
+the end of `libs/studio/api.xtm`.
 
 ## Formatting {#formatting}
 
