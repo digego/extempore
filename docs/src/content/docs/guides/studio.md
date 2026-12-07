@@ -73,6 +73,7 @@ Synthesised, needing nothing but Extempore:
 | `macro`     | eleven engines from Mutable Instruments Plaits, with noise and drums |
 | `resonator` | struck and plucked physical models, from Mutable Instruments Rings   |
 | `chip`      | chiptune leads, arpeggios and basses in the style of 8-bit consoles  |
+| `anvil`     | a drum synth: six oscillators and noise through a wavefolder         |
 | `kit808`    | a synthesised drum machine in the style of the TR-808                |
 | `kit909`    | a synthesised drum machine in the style of the TR-909                |
 | `chipkit`   | drums from pitch sweeps and a shift-register noise channel           |

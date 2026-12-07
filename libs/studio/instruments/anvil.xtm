@@ -1,0 +1,298 @@
+;;; anvil.xtm -- a drum synthesiser: six oscillators and noise through a wavefolder
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; One drum voice with a dozen controls, which goes from a soft kick to a
+;; cymbal to a grinding industrial clang as they move. It is written from the
+;; manual of Noise Engineering's Basimilus Iteritas, a Eurorack module (none
+;; of its code is here, and the details are this file's own), and it is meant
+;; to be played the way that module is: with a pattern on every control, so
+;; that no two hits are the same.
+;;
+;;   (track 'drum 'anvil)
+;;   (d1 (note '(c2 c2 c4 c2)) (sound 'drum)
+;;       (param 'folds (between 0.1 0.8 perlin))
+;;       (param 'spread '(0 0 0.5 0.3)))
+;;
+;; A struck drum rings at several frequencies at once (its modes), each of
+;; which dies away at its own rate. Here each mode is an oscillator with an
+;; envelope: six of them, the lowest at the note's pitch.
+;;
+;; - `spread` sets where the other five sit. At 0.0 they are the harmonic
+;;   series (2, 3, 4, 5 and 6 times the lowest), which is a pitched, tom-like
+;;   sound; at 1.0 they follow the prime numbers (1.5, 2.5, 3.5, 5.5 and 6.5
+;;   times), which is hollow; and between the two nothing lines up, which is
+;;   how a bell or a sheet of metal rings.
+;; - `harmonic` sets how much of them is heard. At 0.0 the lowest oscillator
+;;   is alone: an analogue kick. The second fades in over the first quarter,
+;;   and from there the other four first last longer and then get louder.
+;; - `morph` is the waveform of all six: sine, triangle, saw, then square.
+;; - `mode` 1.0 (metal) has each oscillator modulate the phase of the one
+;;   below it instead of just being added to it, which fills the gaps between
+;;   them with sidebands: cymbals and hi-hats.
+;; - `attack` fades the whole sum in, `bend` starts the pitch high and drops
+;;   it (a kick's thump, or a laser at the top of its range), and `noise` adds
+;;   a burst of noise at the start, whose clock `noise-rate` slows down until
+;;   it is a gritty, pitched rattle.
+;;
+;; The sum then goes into a wavefolder (see fold_tri in dsp.xtm). Over the
+;; first three quarters of `folds` the gain into the folder rises to 64, so a
+;; loud drum is folded dozens of times over; and since the drum is dying
+;; away, it passes back through fewer and fewer folds as it goes, which is a
+;; sweep of harmonics that no filter makes. A folder's output is as loud
+;; folded once as folded thirty times, so the drum would lose its shape: the
+;; folded signal is multiplied by the envelope of the whole sum to give it
+;; back. The last quarter of `folds` adds a short pulse at each peak and
+;; trough of the waveform, which is a harsh buzz on top.
+;;
+;; The oscillators and the folder run at four times the sample rate, and the
+;; result comes down through the kit's halfband filters. A square wave folded
+;; thirty times still aliases, but what is left is less than the module's own.
+;;
+;; A note plays to the end of its decay however short it is, and velocity
+;; sets how hard the drum is hit: a softer hit is quieter and folds less.
+;; There are four voices, so long decays overlap.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-anvil)
+(define *xtmlib-studio-anvil-loaded* #t)
+
+(sys:load "libs/studio/api.xtm")
+
+(def-instrument anvil
+  "a drum synthesiser: six oscillators and noise through a wavefolder, in the style of the Basimilus Iteritas"
+  (params
+   (mode 0.0 "0.0 skin: the six oscillators are added together; 1.0 metal: each modulates the one below it")
+   (tune 0.0 "semitones added to the note")
+   (spread 0.0 "where the upper oscillators sit: 0.0 the harmonic series, 1.0 the primes, clangorous between")
+   (morph 0.0 "the oscillators' waveform: 0.0 sine, 0.33 triangle, 0.67 saw, 1.0 square")
+   (harmonic 0.2 "how much of the five upper oscillators is heard, and for how long, 0.0 (none) to 1.0")
+   (folds 0.0 "the wavefolder: 0.0 off, 0.75 folded dozens of times over, and above that a buzz on top")
+   (attack 0.0 "seconds to fade in (0.0 is a click)")
+   (decay 0.4 "seconds for the lowest oscillator to die away")
+   (bend 0.0 "semitones above the note that the pitch starts")
+   (bend-time 0.04 "seconds for the bend to fall away")
+   (noise 0.0 "level of the burst of noise at the start, 0.0 to 1.0")
+   (noise-decay 0.05 "seconds for the noise to die away")
+   (noise-rate 1.0 "the noise's clock: 1.0 is white noise, lower is grittier, and pitched at the bottom")
+   (level 0.8 "output level"))
+  (presets
+   (thud)
+   (kick (tune -24.0) (harmonic 0.12) (decay 0.5) (bend 30.0) (bend-time 0.035) (folds 0.12))
+   (tom (tune -12.0) (harmonic 0.45) (spread 0.25) (decay 0.35) (bend 7.0) (bend-time 0.06)
+        (morph 0.15))
+   (snare (tune -8.0) (harmonic 0.5) (spread 0.6) (morph 0.2) (decay 0.16) (bend 5.0)
+          (noise 0.9) (noise-decay 0.2) (folds 0.2))
+   (hat (mode 1.0) (tune 31.0) (spread 0.62) (morph 1.0) (harmonic 1.0) (decay 0.07)
+        (noise 0.5) (noise-decay 0.05) (level 0.6))
+   (clang (mode 1.0) (tune 7.0) (spread 0.45) (morph 0.3) (harmonic 0.85) (decay 0.9)
+          (folds 0.3) (level 0.7))
+   (zap (harmonic 0.3) (decay 0.25) (bend 48.0) (bend-time 0.09) (folds 0.45) (morph 0.4))
+   (grind (tune -12.0) (harmonic 0.75) (spread 0.3) (morph 0.7) (decay 0.6) (bend 12.0)
+          (folds 0.9) (noise 0.4) (noise-decay 0.3) (noise-rate 0.25) (level 0.7))
+   (rattle (tune -5.0) (harmonic 0.3) (decay 0.2) (noise 1.0) (noise-decay 0.5)
+           (noise-rate 0.12) (folds 0.55))))
+
+;;;;;;;;;;;;;;;;;;;;;
+;; building blocks ;;
+;;;;;;;;;;;;;;;;;;;;;
+
+(bind-val ANVIL_OSCS i64 6)
+;; frames between one reading of the parameters and the next
+(bind-val ANVIL_BLOCK i64 16)
+
+(bind-func static anvil_ratio
+  "the frequency of oscillator i (0 to 5) over the lowest's: the harmonic
+series at a spread of 0.0, the primes (over two) at 1.0"
+  (lambda (i:i64 spread:SAMPLE)
+    (let ((harmonic:SAMPLE (convert (+ i 1) SAMPLE))
+          (prime:SAMPLE 1.0))
+      (cond ((= i 1) (set! prime 1.5))
+            ((= i 2) (set! prime 2.5))
+            ((= i 3) (set! prime 3.5))
+            ((= i 4) (set! prime 5.5))
+            ((= i 5) (set! prime 6.5)))
+      (+ harmonic (* spread (- prime harmonic))))))
+
+(bind-func static anvil_wave
+  "one of the oscillators' waveforms, for a phase from 0.0 to 1.0: a sine at a
+morph of 0.0, a triangle at a third, a saw at two thirds and a square at 1.0,
+and a mixture of the two nearest in between. All four rise through zero at
+phase 0.0."
+  (lambda (phase:SAMPLE morph:SAMPLE)
+    (let ((m:SAMPLE (* 3.0 (clampf morph 0.0 1.0)))
+          (u:SAMPLE (if (>= phase 0.75) (- phase 0.75) (+ phase 0.25)))
+          (tri:SAMPLE (- 1.0 (* 4.0 (fabs (- u 0.5)))))
+          (saw:SAMPLE (if (< phase 0.5) (* 2.0 phase) (- (* 2.0 phase) 2.0)))
+          (square:SAMPLE (if (< phase 0.5) 1.0 -1.0))
+          (sine:SAMPLE 0.0)
+          (y:SAMPLE 0.0))
+      (cond ((< m 1.0)
+             (set! sine (sine_at phase))
+             (set! y (+ sine (* m (- tri sine)))))
+            ((< m 2.0) (set! y (+ tri (* (- m 1.0) (- saw tri)))))
+            (else (set! y (+ saw (* (- m 2.0) (- square saw))))))
+      y)))
+
+;;;;;;;;;;;;;;;
+;; the voice ;;
+;;;;;;;;;;;;;;;
+
+(bind-func anvil_voice_c
+  (lambda (p:SAMPLE*)
+    (let ((n ANVIL_OSCS)
+          (phase:SAMPLE* (zalloc n))
+          (inc:SAMPLE* (zalloc n))
+          (env:SAMPLE* (zalloc n))
+          (fall:SAMPLE* (zalloc n))
+          (amp:SAMPLE* (zalloc n))
+          (os (os_make))
+          (seed:i64 1)
+          (vel:SAMPLE 0.0) (sounding:SAMPLE 0.0)
+          (rise:SAMPLE 1.0) (rise_step:SAMPLE 1.0)
+          (bend_env:SAMPLE 0.0) (bend_fall:SAMPLE 0.0)
+          (noise_env:SAMPLE 0.0) (noise_fall:SAMPLE 0.0)
+          (noise_phase:SAMPLE 0.0) (noise_held:SAMPLE 0.0) (noise_rate:SAMPLE 1.0)
+          (noise_level:SAMPLE 0.0)
+          ;; the gain which brings the sum of the oscillators to about 1.0,
+          ;; and the one which makes their envelopes' sum 1.0 at the start
+          (norm:SAMPLE 1.0) (env_norm:SAMPLE 1.0)
+          (gain:SAMPLE 1.0) (shaped:SAMPLE 0.0) (buzz_amount:SAMPLE 0.0)
+          (buzz:SAMPLE 0.0) (buzz_fall:SAMPLE (exp (/ -1.0 (* 0.0004 4.0 SRf))))
+          (last_x:SAMPLE 0.0) (last_d:SAMPLE 0.0)
+          (dc_in:SAMPLE 0.0) (dc_out:SAMPLE 0.0) (dc_k:SAMPLE (dc_coeff 8.0))
+          (morph:SAMPLE 0.0) (metal:i1 #f) (level:SAMPLE 0.0)
+          (i:i64 0) (j:i64 0)
+          (f:SAMPLE 0.0) (h:SAMPLE 0.0) (upper:SAMPLE 0.0) (longer:SAMPLE 0.0) (short:SAMPLE 0.0)
+          (amount:SAMPLE 0.0) (sum:SAMPLE 0.0)
+          (overall:SAMPLE 0.0) (noise:SAMPLE 0.0) (post:SAMPLE 0.0)
+          (x:SAMPLE 0.0) (y:SAMPLE 0.0) (d:SAMPLE 0.0) (fm:SAMPLE 0.0) (a:SAMPLE 0.0) (ph:SAMPLE 0.0))
+      (dotimes (i n)
+        (pset! phase i 0.0) (pset! inc i 0.0) (pset! env i 0.0) (pset! fall i 0.0) (pset! amp i 0.0))
+      (lambda (v:Voice* out:SAMPLE*)
+        (if (voice_start? v)
+            (begin
+              (set! vel (voice_vel v))
+              ;; a drum which starts from silence starts its oscillators
+              ;; together, so that the hit is the same every time; one struck
+              ;; again while it rings carries on from where they are
+              (if (< sounding 0.01)
+                  (begin
+                    (dotimes (i n) (pset! phase i 0.0))
+                    (set! seed 1)
+                    (set! noise_phase 1.0)
+                    (os_clear os)))
+              (dotimes (i n) (pset! env i 1.0))
+              (set! rise (if (> (anvil_attack p) 0.0005) 0.0 1.0))
+              (set! bend_env 1.0)
+              (set! noise_env 1.0)
+              (set! sounding 1.0)))
+        (if (= (% (voice_age v) ANVIL_BLOCK) 0)
+            (begin
+              ;; the pitch, with the bend on top. The oscillators run at four
+              ;; times the sample rate, and are kept below a quarter of that.
+              (set! f (/ (* (voice_freq v) (semitones (+ (anvil_tune p) (* (anvil_bend p) bend_env))))
+                         (* 4.0 SRf)))
+              (set! bend_fall (pow (decay_mult (anvil_bend_time p)) (convert ANVIL_BLOCK SAMPLE)))
+              (set! bend_env (* bend_env bend_fall))
+              ;; how loud each oscillator is and how long it lasts: the
+              ;; second comes in over the first quarter of harmonic, and over
+              ;; the rest the other four first lengthen and then grow
+              (set! h (clampf (anvil_harmonic p) 0.0 1.0))
+              (set! upper (clampf (/ (- h 0.25) 0.75) 0.0 1.0))
+              (set! sum 0.0)
+              (dotimes (i n)
+                (pset! inc i (clampf (* f (anvil_ratio i (anvil_spread p))) 0.0 0.24))
+                (set! amount 1.0)
+                (set! longer 1.0)
+                (if (= i 1)
+                    (begin
+                      (set! amount (clampf (* 4.0 h) 0.0 1.0))
+                      (set! longer (clampf (* 2.0 h) 0.0 1.0))))
+                (if (> i 1)
+                    (begin
+                      (set! amount (/ (* (clampf (* 4.0 upper) 0.0 1.0)
+                                         (+ 0.3 (* 0.7 (clampf (- (* 2.0 upper) 1.0) 0.0 1.0))))
+                                      (+ 1.0 (* 0.25 (convert (- i 1) SAMPLE)))))
+                      (set! longer (clampf (* 2.0 upper) 0.0 1.0))))
+                (pset! amp i amount)
+                (set! sum (+ sum amount))
+                (set! short (/ 1.0 (convert (+ i 1) SAMPLE)))
+                (pset! fall i (decay_mult (* (anvil_decay p) (+ short (* (- 1.0 short) longer))))))
+              (set! env_norm (/ 1.0 sum))
+              (set! norm (/ 1.0 (+ 0.5 (* 0.5 sum))))
+              ;; the folder: its gain, how far the output takes the shape of
+              ;; the drum's envelope again, and the buzz
+              (set! amount (clampf (/ (anvil_folds p) 0.75) 0.0 1.0))
+              (set! gain (pow 2.0 (* 6.0 amount)))
+              (set! shaped (clampf (* 3.0 amount) 0.0 1.0))
+              (set! buzz_amount (clampf (* 4.0 (- (anvil_folds p) 0.75)) 0.0 1.0))
+              (set! rise_step (/ 1.0 (* (clampf (anvil_attack p) 0.0005 10.0) SRf)))
+              (set! noise_fall (decay_mult (anvil_noise_decay p)))
+              (set! noise_rate (clampf (* (anvil_noise_rate p) (anvil_noise_rate p)) 0.002 1.0))
+              (set! noise_level (anvil_noise p))
+              (set! morph (anvil_morph p))
+              (set! metal (> (anvil_mode p) 0.5))
+              (set! level (* 0.48 (anvil_level p)))))
+        ;; the envelopes
+        (if (< rise 1.0)
+            (begin (set! rise (+ rise rise_step)) (if (> rise 1.0) (set! rise 1.0)) void))
+        (set! overall 0.0)
+        (dotimes (i n)
+          (pset! env i (* (pref env i) (pref fall i)))
+          (set! overall (+ overall (* (pref amp i) (pref env i)))))
+        (set! overall (* overall env_norm))
+        (set! noise_env (* noise_env noise_fall))
+        (set! noise (* noise_level noise_env (decimate noise_phase noise_held noise_rate (noise_white seed))))
+        (set! sounding (if (> overall (* noise_level noise_env)) overall (* noise_level noise_env)))
+        (set! post (+ (- 1.0 shaped) (* shaped overall vel)))
+        ;; four samples at four times the rate
+        (dotimes (j 4)
+          (set! x 0.0)
+          (if metal
+              ;; from the top down, each one pushes the phase of the next
+              (begin
+                (set! fm 0.0)
+                (set! i (- n 1))
+                (while (>= i 0)
+                  (set! a (* (pref amp i) (pref env i)))
+                  (set! ph (wrap01 (+ (pref phase i) (* 0.6 fm))))
+                  (set! fm (* a (anvil_wave ph morph)))
+                  (set! x (+ x fm))
+                  (set! i (- i 1)))
+                void)
+              (begin
+                (dotimes (i n)
+                  (set! x (+ x (* (pref amp i) (pref env i) (anvil_wave (pref phase i) morph)))))
+                void))
+          (dotimes (i n)
+            (set! ph (+ (pref phase i) (pref inc i)))
+            (pset! phase i (if (>= ph 1.0) (- ph 1.0) ph)))
+          (set! x (* vel rise (+ (* norm x) noise)))
+          ;; a pulse at each peak and trough, which dies away in under a millisecond
+          (set! d (- x last_x))
+          (if (< (* d last_d) 0.0) (set! buzz (if (> last_d 0.0) 1.0 -1.0)))
+          (set! buzz (* buzz buzz_fall))
+          (set! last_x x)
+          (if (<> d 0.0) (set! last_d d))
+          (set! y (+ (* post (fold_tri (* gain x))) (* 0.5 buzz_amount buzz overall vel rise)))
+          (pset! os j y))
+        ;; (folding a lopsided waveform leaves an offset behind)
+        (set! y (os_down4 os))
+        (frame_add out (* level (dc_block dc_in dc_out dc_k y)))
+        (if (and (< sounding 0.0002) (> (voice_age v) 64))
+            (voice_done v))
+        void))))
+
+(bind-func anvil_make
+  (lambda ()
+    (let ((inst (inst_make "anvil" 4 (anvil_nparams)))
+          (i:i64 0))
+      (anvil_defaults (inst_params inst))
+      (dotimes (i 4)
+        (inst_set_voice inst i (anvil_voice_c (inst_voice_params inst i))))
+      inst)))

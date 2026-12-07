@@ -1,0 +1,67 @@
+;;; anvil.xtm -- a tour of the anvil drum synthesiser
+
+;; Evaluate the whole file to hear each preset, then one drum with its
+;; controls moving from hit to hit, or render it to a file:
+;;
+;;   extras/studio/render examples/studio/demos/anvil.xtm /tmp/anvil.wav 44
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(track 'drum 'anvil)
+(score-ctl 0 'drum 'reverb 0.08)
+
+;; each preset, three hits: soft, loud, and loud a fifth up
+(define anvil-demo-preset
+  (lambda (start name)
+    (score-preset start 'drum name)
+    (score-note start 'drum 60 0.5 0.1)
+    (score-note (+ start 0.5) 'drum 60 1.0 0.1)
+    (score-note (+ start 1.0) 'drum 67 1.0 0.1)))
+
+(let loop ((t 0.0) (names '(thud kick tom snare hat clang zap grind rattle)))
+  (if (pair? names)
+      (begin
+        (anvil-demo-preset t (car names))
+        (loop (+ t 2.0) (cdr names)))))
+
+;; One drum, sixteen hits to the bar, with the folder opening over four bars
+;; while spread, morph and the decay change from hit to hit. A hit's
+;; parameters are its own, so the long ones ring on over the short ones.
+(score-preset 18.0 'drum 'thud)
+(score-ctl 18.0 'drum 'bend 14.0)
+(define anvil-demo-spreads '(0.0 0.0 0.5 0.0 0.3 0.0 0.8 0.5))
+(define anvil-demo-decays '(0.3 0.08 0.15 0.08 0.5 0.08 0.2 0.1 0.3 0.08 0.6 0.1 0.12 0.08 0.25 0.9))
+(define anvil-demo-pitches '(36 36 60 36 43 36 72 48 36 36 62 36 43 84 36 31))
+(dotimes (i 64)
+  (let ((t (+ 18.0 (* i 0.125))))
+    (score-note t 'drum (list-ref anvil-demo-pitches (modulo i 16))
+                (if (= (modulo i 4) 0) 1.0 0.7) 0.1
+                'folds (* 0.85 (/ i 64.0))
+                'spread (list-ref anvil-demo-spreads (modulo i 8))
+                'morph (* 0.5 (/ (modulo i 5) 5.0))
+                'harmonic (+ 0.15 (* 0.6 (/ (modulo i 7) 7.0)))
+                'decay (list-ref anvil-demo-decays (modulo i 16)))))
+
+;; the same bar as metal, with noise: every hit a different cymbal
+(score-ctl 26.0 'drum 'mode 1.0)
+(score-ctl 26.0 'drum 'noise 0.3)
+(score-ctl 26.0 'drum 'bend 0.0)
+(dotimes (i 64)
+  (let ((t (+ 26.0 (* i 0.125))))
+    (score-note t 'drum (+ 24 (list-ref anvil-demo-pitches (modulo i 16)))
+                (if (= (modulo i 4) 2) 1.0 0.6) 0.1
+                'folds (* 0.4 (/ (modulo i 16) 16.0))
+                'spread (+ 0.3 (* 0.5 (/ (modulo i 3) 3.0)))
+                'morph (/ (modulo i 6) 6.0)
+                'harmonic (+ 0.5 (* 0.5 (/ (modulo i 4) 4.0)))
+                'noise-rate (+ 0.1 (* 0.9 (/ (modulo i 5) 5.0)))
+                'decay (* 0.6 (list-ref anvil-demo-decays (modulo i 16))))))
+
+;; and a slow one to end on: the clang, struck harder each time
+(score-preset 35.0 'drum 'clang)
+(score-note 35.0 'drum 48 0.4 0.1)
+(score-note 36.5 'drum 48 0.7 0.1 'folds 0.5)
+(score-note 38.0 'drum 41 1.0 0.1 'folds 0.7 'decay 3.0)
+
+(score-end)
