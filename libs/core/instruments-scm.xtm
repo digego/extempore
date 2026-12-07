@@ -96,15 +96,17 @@
 
 (define set_lfo1
   (lambda (inst . args)
-    "Set the AD envelope of LFO 1 of inst, which the LFO uses when its type is
-     PARAM_LFO_AD. The four numbers are those of set_lfo_ad: (set_lfo1 inst 10.0 10.0
-     0.0 0.0)."
-    (if (= (length args) 2)
-        (apply set_lfo inst 0 args)
-        (if (= (length args) 4)
-            (apply set_lfo_ad inst 0 args)
-            #f))))
-(index:describe 'set_lfo1 '(inst attack decay attack-slope decay-slope) #f)
+    "Set the amplitude and frequency of LFO 1 of inst: (set_lfo1 inst 1.0 2.0). With
+     four numbers it sets the LFO's AD envelope instead, which the LFO uses when its
+     type is PARAM_LFO_AD. They are those of set_lfo_ad: (set_lfo1 inst 10.0 10.0 0.0
+     0.0). Returns #f for any other number of arguments."
+    (cond ((= (length args) 2)
+           (set_lfo_amp inst 0 (car args))
+           (set_lfo_frq inst 0 (cadr args)))
+          ((= (length args) 4)
+           (apply set_lfo_ad inst 0 args))
+          (else #f))))
+(index:describe 'set_lfo1 '(inst amplitude frequency) #f)
 
 (define set_lfo1_type
   (lambda (inst val)
@@ -115,15 +117,17 @@
 
 (define set_lfo2
   (lambda (inst . args)
-    "Set the AD envelope of LFO 2 of inst, which the LFO uses when its type is
-     PARAM_LFO_AD. The four numbers are those of set_lfo_ad: (set_lfo2 inst 10.0 10.0
-     0.0 0.0)."
-    (if (= (length args) 2)
-        (apply set_lfo inst 1 args)
-        (if (= (length args) 4)
-            (apply set_lfo_ad inst 1 args)
-            #f))))
-(index:describe 'set_lfo2 '(inst attack decay attack-slope decay-slope) #f)
+    "Set the amplitude and frequency of LFO 2 of inst: (set_lfo2 inst 1.0 2.0). With
+     four numbers it sets the LFO's AD envelope instead, which the LFO uses when its
+     type is PARAM_LFO_AD. They are those of set_lfo_ad: (set_lfo2 inst 10.0 10.0 0.0
+     0.0). Returns #f for any other number of arguments."
+    (cond ((= (length args) 2)
+           (set_lfo_amp inst 1 (car args))
+           (set_lfo_frq inst 1 (cadr args)))
+          ((= (length args) 4)
+           (apply set_lfo_ad inst 1 args))
+          (else #f))))
+(index:describe 'set_lfo2 '(inst amplitude frequency) #f)
 
 (define set_lfo2_type
   (lambda (inst val)
@@ -134,15 +138,17 @@
 
 (define set_lfo3
   (lambda (inst . args)
-    "Set the AD envelope of LFO 3 of inst, which the LFO uses when its type is
-     PARAM_LFO_AD. The four numbers are those of set_lfo_ad: (set_lfo3 inst 10.0 10.0
-     0.0 0.0)."
-    (if (= (length args) 2)
-        (apply set_lfo inst 2 args)
-        (if (= (length args) 4)
-            (apply set_lfo_ad inst 2 args)
-            #f))))
-(index:describe 'set_lfo3 '(inst attack decay attack-slope decay-slope) #f)
+    "Set the amplitude and frequency of LFO 3 of inst: (set_lfo3 inst 1.0 2.0). With
+     four numbers it sets the LFO's AD envelope instead, which the LFO uses when its
+     type is PARAM_LFO_AD. They are those of set_lfo_ad: (set_lfo3 inst 10.0 10.0 0.0
+     0.0). Returns #f for any other number of arguments."
+    (cond ((= (length args) 2)
+           (set_lfo_amp inst 2 (car args))
+           (set_lfo_frq inst 2 (cadr args)))
+          ((= (length args) 4)
+           (apply set_lfo_ad inst 2 args))
+          (else #f))))
+(index:describe 'set_lfo3 '(inst amplitude frequency) #f)
 
 (define set_lfo3_type
   (lambda (inst val)
@@ -153,15 +159,17 @@
 
 (define set_lfo4
   (lambda (inst . args)
-    "Set the AD envelope of LFO 4 of inst, which the LFO uses when its type is
-     PARAM_LFO_AD. The four numbers are those of set_lfo_ad: (set_lfo4 inst 10.0 10.0
-     0.0 0.0)."
-    (if (= (length args) 2)
-        (apply set_lfo inst 3 args)
-        (if (= (length args) 4)
-            (apply set_lfo_ad inst 3 args)
-            #f))))
-(index:describe 'set_lfo4 '(inst attack decay attack-slope decay-slope) #f)
+    "Set the amplitude and frequency of LFO 4 of inst: (set_lfo4 inst 1.0 2.0). With
+     four numbers it sets the LFO's AD envelope instead, which the LFO uses when its
+     type is PARAM_LFO_AD. They are those of set_lfo_ad: (set_lfo4 inst 10.0 10.0 0.0
+     0.0). Returns #f for any other number of arguments."
+    (cond ((= (length args) 2)
+           (set_lfo_amp inst 3 (car args))
+           (set_lfo_frq inst 3 (cadr args)))
+          ((= (length args) 4)
+           (apply set_lfo_ad inst 3 args))
+          (else #f))))
+(index:describe 'set_lfo4 '(inst amplitude frequency) #f)
 
 (define set_lfo4_type
   (lambda (inst val)
@@ -267,7 +275,10 @@
 
 (define close-note-gate
   (lambda (time note)
-    (callback-unreported time 'xtm_gate_off note)))
+    "Close a note's gate at time, in samples, so that the note goes into its release
+     where stop-note cuts it off. note is what play-note or start-note returned:
+     (close-note-gate (now) note)."
+    (callback-unreported time 'xtm_release_note note)))
 
 (define-macro (play . __play-rest)
   "Play a note on instrument at the current beat, lasting duration beats: (play lead 60
@@ -422,7 +433,8 @@ for use with native beat shceduler"
     "A chord of num pitches from the diatonic harmony of key, going up from the pitch
      nearest fixed. type is '^ for major or '- for minor, and degree names the chord as
      pc:diatonic takes it. It also sets *key*, *scale*, *chord* and *root* to match:
-     (fixed-chord 60 3 0 '- 'i) is (60 63 67)."
+     (fixed-chord 60 3 0 '- 'i) is (60 63 67). An optional list of indexes, from 0,
+     picks those pitches of the chord: (fixed-chord 60 3 0 '- 'i '(0 2)) is (60 67)."
     (set! *key* key)
     (if (equal? type '-)
         (set! *scale* (pc:scale *key* 'aeolian))
@@ -433,19 +445,20 @@ for use with native beat shceduler"
       (if (null? args)
           crd
           (if (list? (car args))
-              (make-list-with-indexes crd (car args))
+              (map (lambda (index) (list-ref crd index)) (car args))
               crd)))))
 
 
 (define set-chord
   (lambda (r q c)
-    "Set the variables root, chord and scale. r is the root as a pitch class, q is '^
-     for major or '- for minor, and c is a chord name such as 'i7, taken from the
-     diatonic harmony of r as pc:diatonic does, or a list of pitch classes such as '(0 3
-     7). scale becomes a scale which contains the chord: (set-chord 0 '- 'i7)."
-    (set! root r)
-    (set! chord (if (symbol? c) (pc:diatonic root q c) c))
-    (set! scale (pc:scale-from-chord root chord))))
+    "Set *root*, *chord* and *scale*, which the pattern language's scale, qnt, rel and
+     chrd use. r is the root as a pitch class, q is '^ for major or '- for minor, and c
+     is a chord name such as 'i7, taken from the diatonic harmony of r as pc:diatonic
+     does, or a list of pitch classes such as '(0 3 7). *scale* becomes a scale which
+     contains the chord: (set-chord 0 '- 'i7)."
+    (set! *root* r)
+    (set! *chord* (if (symbol? c) (pc:diatonic r q c) c))
+    (set! *scale* (pc:scale-from-chord r *chord*))))
 
 (index:arguments 'fixed-chord '(#f #f #f "pc:major-minor" "pc:degrees/{3}"))
 (index:arguments 'set-chord '(#f "pc:major-minor" "pc:degrees/{1}"))

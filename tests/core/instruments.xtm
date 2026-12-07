@@ -58,3 +58,46 @@
 (xtmtest-result (string? (cdr (assq 'doc (index:lookup "play" #f)))) #t "and-what-it-does")
 (xtmtest-result (cdr (assq 'args (index:lookup "cosr" #f))) '(centre amplitude rate) "so-does-cosr")
 (xtmtest-result (string? (cdr (assq 'doc (index:lookup "cosr" #f)))) #t "which-has-a-docstring-too")
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; the rest of the Scheme-side tools  ;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; an LFO's amplitude and frequency, or with four numbers its AD envelope
+(xtmtest-result (begin (set_lfo2 test_syn 0.5 3.0)
+                       (list (get_lfo_amp test_syn 1) (get_lfo_frq test_syn 1)))
+                '(0.5 3.0)
+                "set_lfo-amplitude-and-frequency")
+(xtmtest-result (set_lfo2 test_syn 10.0 10.0 0.0 0.0) 1 "set_lfo-envelope")
+(xtmtest-result (set_lfo2 test_syn 1.0) #f "set_lfo-anything-else")
+
+(bind-func test_note_gate
+  (lambda (note:i8*)
+    (let ((nd:NoteData* (cast note)))
+      (convert (note_gate nd) double))))
+
+;; Closing a note's gate is a callback. Take what close-note-gate schedules and
+;; call it as the scheduler would, when the time came.
+(define test-note (start-note (now) test_syn 60 80))
+(define test-scheduled #f)
+(define test-callback-unreported callback-unreported)
+(set! callback-unreported (lambda (time func . args) (set! test-scheduled (cons func args))))
+(close-note-gate (now) test-note)
+(set! callback-unreported test-callback-unreported)
+
+(xtmtest-result (> (test_note_gate test-note) 0.0) #t "a-held-notes-gate-is-open")
+(xtmtest-result (begin (apply callback-adapter test-scheduled)
+                       (test_note_gate test-note))
+                0.0
+                "close-note-gate-closes-it")
+
+;; fixed-chord picks pitches of its chord by index
+(xtmtest-result (fixed-chord 60 3 0 '- 'i) '(60 63 67) "fixed-chord")
+(xtmtest-result (fixed-chord 60 3 0 '- 'i '(0 2)) '(60 67) "fixed-chord-by-index")
+
+;; set-chord sets what the pattern language reads, and leaves the names it
+;; shares with the pattern language's functions alone
+(define test-scale-before scale)
+(set-chord 0 '- 'i7)
+(xtmtest-result (list *root* *chord* *scale*) '(0 (0 3 7 10) (0 2 3 5 7 8 10)) "set-chord")
+(xtmtest-result (eq? scale test-scale-before) #t "set-chord-leaves-scale-alone")
