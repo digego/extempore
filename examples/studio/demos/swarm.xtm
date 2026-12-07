@@ -1,0 +1,71 @@
+;;; swarm.xtm -- a tour of the swarm's presets
+
+;; Evaluate the whole file to hear clouds of grains thicken, scatter, land
+;; on the harmonics and turn into rain, or render it to a file:
+;;
+;;   extras/studio/render examples/studio/demos/swarm.xtm /tmp/swarm.wav 86
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(track 'swarm 'swarm)
+(score-ctl 0 'swarm 'reverb 0.2)
+
+;; cloud: a few grains a second, then more and more until they are a tone;
+;; then they scatter
+(score-preset 0.0 'swarm 'cloud)
+(score-ctl 0.0 'swarm 'density 3.0)
+(score-note 0.0 'swarm 60 0.8 11.5)
+(score-ctl 2.0 'swarm 'density 8.0)
+(score-ctl 3.5 'swarm 'density 20.0)
+(score-ctl 5.0 'swarm 'density 60.0)
+(score-ctl 6.5 'swarm 'density 200.0)
+(score-ctl 8.0 'swarm 'scatter 3.0)
+(score-ctl 9.0 'swarm 'scatter 12.0)
+(score-ctl 10.0 'swarm 'scatter 36.0)
+
+;; fog: a chord of long grains
+(score-preset 13.0 'swarm 'fog)
+(for-each (lambda (pitch) (score-note 13.0 'swarm pitch 0.7 6.0)) '(48 55 63))
+
+;; shimmer and swell: every grain on a harmonic of the note
+(score-preset 21.5 'swarm 'shimmer)
+(score-note 21.5 'swarm 36 0.8 5.0)
+(score-preset 29.0 'swarm 'swell)
+(score-note 29.0 'swarm 43 0.8 6.0)
+
+;; glass: the same, struck
+(score-preset 38.5 'swarm 'glass)
+(score-note 38.5 'swarm 60 0.8 5.0)
+
+;; rain, hail and drips
+(score-preset 45.0 'swarm 'rain)
+(score-note 45.0 'swarm 72 0.8 4.0)
+(score-preset 49.5 'swarm 'hail)
+(score-note 49.5 'swarm 72 0.8 3.0)
+(score-preset 53.0 'swarm 'drips)
+(score-note 53.0 'swarm 67 0.8 4.0)
+
+;; chirps and sirens: grains which slide
+(score-preset 57.5 'swarm 'chirps)
+(score-note 57.5 'swarm 72 0.8 3.0)
+(score-preset 61.0 'swarm 'sirens)
+(score-note 61.0 'swarm 60 0.8 4.0)
+
+;; buzz, locusts and gears: evenly spaced, so the density is a pitch or a
+;; rhythm of its own
+(score-preset 67.0 'swarm 'buzz)
+(score-note 67.0 'swarm 72 0.8 1.4)
+(score-note 68.5 'swarm 79 0.8 1.4)
+(score-preset 70.5 'swarm 'locusts)
+(score-note 70.5 'swarm 84 0.8 2.5)
+(score-preset 73.5 'swarm 'gears)
+(score-note 73.5 'swarm 48 0.8 3.0)
+
+;; fizz and crackle: grains too short to have a pitch
+(score-preset 77.0 'swarm 'fizz)
+(score-note 77.0 'swarm 72 0.8 2.0)
+(score-preset 79.5 'swarm 'crackle)
+(score-note 79.5 'swarm 60 0.8 3.0)
+
+(score-end)

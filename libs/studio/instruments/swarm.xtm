@@ -1,0 +1,227 @@
+;;; swarm.xtm -- clouds of grains: thousands of tiny notes heard as one texture
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; Granular synthesis with synthetic grains, as Iannis Xenakis imagined it
+;; in the 1950s and Curtis Roads first programmed it in the 1970s. A grain
+;; is a very short note, a few thousandths to a few tenths of a second of a
+;; sine wave in a smooth envelope: too short to be heard as a note, and a
+;; click or a blip by itself. A cloud is hundreds of them a second, each a
+;; little different, and the ear hears the statistics: how many, how long,
+;; how high, how scattered.
+;;
+;; A held note is a cloud, and its parameters are those statistics.
+;; `density` is how many grains start each second, and `length` how long
+;; each one lasts (with `vary`, some are several times longer than others).
+;; Few and short is rain on a roof. Many and long is a smooth, shifting
+;; drone, since they overlap into a chorus. `regular` at 0.0 starts them at
+;; random moments, and at 1.0 evenly, when the density itself becomes a
+;; pitch, or a rhythm if it is low.
+;;
+;; Each grain's pitch is the note's, give or take up to `scatter`
+;; semitones. With `harmonics` set, each grain lands on one of that many
+;; harmonics of the note instead (the low ones more often), and the cloud is
+;; a chord of the harmonic series, glittering. `chirp` slides every grain
+;; that many semitones up (or down) over its length.
+;;
+;; `pluck` changes the grain's envelope from a smooth bump to a sharp start
+;; which dies away, so each grain is struck, like a drop of water or a grain
+;; of sand. `grit` bends the sine wave into something harsher. `spread`
+;; throws each grain to a place of its own between the speakers.
+;;
+;; The grains are random, but each note starts from the random numbers
+;; `seed` picks, so it is the same cloud every time. There are four voices,
+;; of up to twenty-four grains at once each (in a cloud denser than that,
+;; some grains are left out).
+
+;;; Code:
+
+(sys:load-preload-check 'studio-swarm)
+(define *xtmlib-studio-swarm-loaded* #t)
+
+(sys:load "libs/studio/api.xtm")
+
+(def-instrument swarm
+  "granular synthesis: clouds of tiny sine-wave grains, from rain to a shifting drone"
+  (params
+   (density 25.0 "grains started each second, 0.2 to 2000")
+   (length 0.08 "how long each grain lasts, in seconds, 0.001 to 2.0")
+   (vary 0.3 "how unequal the grains' lengths are, 0.0 to 1.0")
+   (regular 0.0 "0.0: grains start at random moments; 1.0: evenly spaced")
+   (scatter 0.3 "how far each grain's pitch can be from the note, in semitones")
+   (harmonics 0.0 "0.0: grains are at the note's pitch; otherwise on one of this many of its harmonics")
+   (chirp 0.0 "how far each grain's pitch slides over its length, in semitones")
+   (pluck 0.0 "the grain's envelope: 0.0 a smooth bump, 1.0 a sharp start which dies away")
+   (grit 0.0 "how far each sine wave is bent out of shape, 0.0 to 1.0")
+   (seed 1.0 "which random numbers a note uses")
+   (spread 0.8 "how far the grains are thrown between the speakers, 0.0 to 1.0")
+   (attack 0.1 "seconds for the cloud to fade in")
+   (release 0.5 "seconds for it to fade out after the note ends")
+   (level 0.8 "output level"))
+  (presets
+   (cloud)
+   (fog (density 80.0) (length 0.3) (scatter 0.4) (attack 1.0) (release 2.0) (level 0.9))
+   (shimmer (harmonics 16.0) (density 40.0) (length 0.15) (scatter 0.05) (attack 0.8)
+            (release 2.0))
+   (swell (harmonics 6.0) (density 30.0) (length 0.5) (scatter 0.1) (attack 3.0) (release 3.0) (level 1.4))
+   (glass (harmonics 9.0) (density 6.0) (length 0.4) (pluck 1.0) (scatter 0.0) (vary 0.1)
+          (release 1.0))
+   (rain (density 30.0) (length 0.006) (scatter 24.0) (pluck 1.0) (vary 0.6) (spread 1.0))
+   (hail (density 18.0) (length 0.03) (chirp -30.0) (pluck 1.0) (scatter 12.0) (spread 1.0))
+   (drips (density 3.0) (length 0.1) (chirp 24.0) (pluck 0.8) (scatter 12.0) (vary 0.5)
+          (spread 1.0) (level 1.5))
+   (chirps (density 7.0) (length 0.07) (chirp 12.0) (pluck 0.3) (scatter 7.0))
+   (sirens (density 5.0) (length 0.7) (chirp -12.0) (scatter 12.0) (vary 0.2) (attack 0.5)
+           (release 1.5))
+   (buzz (regular 1.0) (density 55.0) (length 0.02) (scatter 0.0) (vary 0.0) (spread 0.2))
+   (locusts (regular 0.85) (density 90.0) (length 0.008) (scatter 5.0) (grit 0.5) (level 1.6))
+   (fizz (density 300.0) (length 0.002) (scatter 36.0) (pluck 1.0) (vary 0.5) (spread 1.0))
+   (crackle (density 12.0) (length 0.002) (scatter 48.0) (pluck 1.0) (vary 1.0) (grit 0.6)
+            (spread 1.0) (level 1.5))
+   (gears (regular 1.0) (density 11.0) (length 0.05) (harmonics 5.0) (pluck 0.7) (grit 0.3)
+          (chirp -5.0) (vary 0.0) (level 2.2))
+   (smoke (density 60.0) (length 0.25) (scatter 9.0) (chirp 3.0) (grit 0.2) (attack 2.0)
+          (release 3.0) (level 1.3))))
+
+;;;;;;;;;;;;;;;
+;; the voice ;;
+;;;;;;;;;;;;;;;
+
+(bind-val SWARM_GRAINS i64 24)
+;; a grain is eight numbers: 0 where its wave is in its cycle, 1 how far that
+;; moves each frame, 2 what that is multiplied by each frame (the chirp),
+;; 3 how far through the grain is (1.0 and over: finished), 4 how far that
+;; moves each frame, 5 and 6 how loud it is on the left and the right,
+;; 7 spare
+(bind-val SWARM_FIELDS i64 8)
+;; frames between one reading of the parameters and the next
+(bind-val SWARM_BLOCK i64 16)
+
+(bind-func swarm_voice_c
+  (lambda (p:SAMPLE*)
+    (let ((grains:SAMPLE* (zalloc (* SWARM_GRAINS SWARM_FIELDS)))
+          (grain:SAMPLE* grains)
+          (seed:i64 1)
+          ;; frames until the next grain starts, and which slot was used last
+          (wait:SAMPLE 0.0) (slot:i64 0)
+          (gap:SAMPLE 1000.0) (len:SAMPLE 0.08) (vary:SAMPLE 0.0) (regular:SAMPLE 0.0)
+          (scatter:SAMPLE 0.0) (harmonics:SAMPLE 0.0) (chirp:SAMPLE 0.0) (pluck:SAMPLE 0.0)
+          (grit:SAMPLE 0.0) (drive:SAMPLE 0.25) (spread:SAMPLE 0.0) (norm:SAMPLE 1.0)
+          (level:SAMPLE 0.0) (note:SAMPLE 0.0)
+          (vel:SAMPLE 0.0) (env:SAMPLE 0.0) (attack_coeff:SAMPLE 0.0) (release_coeff:SAMPLE 0.0)
+          (i:i64 0) (found:i64 -1) (r:SAMPLE 0.0) (f:SAMPLE 0.0) (seconds:SAMPLE 0.0)
+          (u:SAMPLE 0.0) (w:SAMPLE 0.0) (e:SAMPLE 0.0) (x:SAMPLE 0.0)
+          (place:SAMPLE 0.0) (l:SAMPLE 0.0) (r_out:SAMPLE 0.0) (amp:SAMPLE 0.0)
+          (dc_l1:SAMPLE 0.0) (dc_l2:SAMPLE 0.0) (dc_r1:SAMPLE 0.0) (dc_r2:SAMPLE 0.0)
+          (dc_k:SAMPLE (dc_coeff 20.0)))
+      (dotimes (i (* SWARM_GRAINS SWARM_FIELDS)) (pset! grains i 0.0))
+      (dotimes (i SWARM_GRAINS) (pset! grains (+ 3 (* i SWARM_FIELDS)) 1.0))
+      (lambda (v:Voice* out:SAMPLE*)
+        (if (voice_start? v)
+            (begin
+              (set! vel (voice_vel v))
+              (set! seed (& (+ 362436069 (* 7919 (convert (fabs (swarm_seed p)) i64))) 4294967295))
+              (set! wait 0.0)))
+        (if (or (voice_start? v) (= (% (voice_age v) SWARM_BLOCK) 0))
+            (begin
+              (set! note (/ (voice_freq v) SRf))
+              (set! x (clampf (swarm_density p) 0.2 2000.0))
+              (set! gap (/ SRf x))
+              (set! len (clampf (swarm_length p) 0.001 2.0))
+              (set! vary (clampf (swarm_vary p) 0.0 1.0))
+              (set! regular (clampf (swarm_regular p) 0.0 1.0))
+              (set! scatter (swarm_scatter p))
+              (set! harmonics (clampf (swarm_harmonics p) 0.0 64.0))
+              (set! chirp (swarm_chirp p))
+              (set! pluck (clampf (swarm_pluck p) 0.0 1.0))
+              (set! grit (clampf (swarm_grit p) 0.0 1.0))
+              (set! drive (* 0.25 (+ 1.0 (* 5.0 grit))))
+              (set! spread (clampf (swarm_spread p) 0.0 1.0))
+              ;; the more grains there are at once, the quieter each one is
+              (set! norm (/ 1.0 (sqrt (+ 1.0 (* 0.5 x len)))))
+              (set! attack_coeff (smoothing_coeff (swarm_attack p)))
+              (set! release_coeff (smoothing_coeff (swarm_release p)))
+              (set! level (* 0.3 (swarm_level p)))))
+        (set! env (+ env (* (if (> (voice_gate v) 0.5) attack_coeff release_coeff)
+                            (- (voice_gate v) env))))
+        (set! wait (- wait 1.0))
+        (if (<= wait 0.0)
+            (begin
+              ;; when the one after this is due: evenly, or at random, or between
+              (set! r (noise_white seed))
+              (set! u (clampf (+ 0.5 (* 0.5 r)) 0.0001 1.0))
+              (set! wait (+ wait (* gap (+ regular (* (- 1.0 regular) (- 0.0 (log u)))))))
+              (if (< wait 0.0) (set! wait 0.0))
+              ;; a slot which isn't in use (if there is none, no grain)
+              (set! found -1)
+              (dotimes (i SWARM_GRAINS)
+                (if (and (< found 0)
+                         (>= (pref grains (+ 3 (* SWARM_FIELDS (% (+ slot i 1) SWARM_GRAINS)))) 1.0))
+                    (set! found (% (+ slot i 1) SWARM_GRAINS))))
+              ;; (the random numbers are drawn either way, so that a dense
+              ;; cloud and a thin one go on alike)
+              (set! r (noise_white seed))
+              (set! f (* note (semitones (* scatter r))))
+              (set! r (noise_white seed))
+              (if (>= harmonics 1.0)
+                  (begin
+                    (set! u (+ 0.5 (* 0.5 r)))
+                    (set! f (* f (+ 1.0 (floor (* u u harmonics)))))))
+              (set! r (noise_white seed))
+              (set! seconds (* len (pow 2.0 (* 2.0 vary r))))
+              (set! r (noise_white seed))
+              (set! place (+ 0.5 (* 0.5 spread r)))
+              (if (>= found 0)
+                  (begin
+                    (set! slot found)
+                    (set! grain (pref-ptr grains (* SWARM_FIELDS found)))
+                    (pset! grain 0 0.0)
+                    ;; a chirp goes through the pitch half way along
+                    (pset! grain 1 (clampf (* f (semitones (* -0.5 chirp))) 0.00001 0.45))
+                    (pset! grain 2 (pow 2.0 (/ chirp (* 12.0 seconds SRf))))
+                    (pset! grain 3 0.0)
+                    (pset! grain 4 (/ 1.0 (* seconds SRf)))
+                    (pset! grain 5 (* norm (sqrt (- 1.0 place))))
+                    (pset! grain 6 (* norm (sqrt place)))))))
+        (set! l 0.0)
+        (set! r_out 0.0)
+        (dotimes (i SWARM_GRAINS)
+          (set! grain (pref-ptr grains (* SWARM_FIELDS i)))
+          (set! u (pref grain 3))
+          (if (< u 1.0)
+              (begin
+                (set! x (sine_at (pref grain 0)))
+                (if (> grit 0.0)
+                    (set! x (+ x (* grit (- (sine_wrap (* drive x)) x)))))
+                (set! e (- 0.5 (* 0.5 (sine_wrap (+ u 0.25)))))
+                (if (> pluck 0.0)
+                    (begin
+                      (set! w (- 1.0 u))
+                      (set! w (* w w w (if (< u 0.02) (* 50.0 u) 1.0)))
+                      (set! e (+ e (* pluck (- w e))))))
+                (set! x (* x e))
+                (set! l (+ l (* x (pref grain 5))))
+                (set! r_out (+ r_out (* x (pref grain 6))))
+                (pset! grain 0 (wrap01 (+ (pref grain 0) (pref grain 1))))
+                (pset! grain 1 (clampf (* (pref grain 1) (pref grain 2)) 0.0 0.45))
+                (pset! grain 3 (+ u (pref grain 4))))))
+        ;; (a grain shorter than its wave's cycle is lopsided)
+        (set! l (dc_block dc_l1 dc_l2 dc_k l))
+        (set! r_out (dc_block dc_r1 dc_r2 dc_k r_out))
+        (set! amp (* vel level env))
+        (frame_add_stereo out (* amp l) (* amp r_out))
+        (if (and (< (voice_gate v) 0.5) (< env 0.0002))
+            (voice_done v))
+        void))))
+
+(bind-func swarm_make
+  (lambda ()
+    (let ((inst (inst_make "swarm" 4 (swarm_nparams)))
+          (i:i64 0))
+      (swarm_defaults (inst_params inst))
+      (dotimes (i 4)
+        (inst_set_voice inst i (swarm_voice_c (inst_voice_params inst i))))
+      inst)))
