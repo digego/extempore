@@ -1,0 +1,67 @@
+;;; rungler.xtm -- a tour of the rungler's presets
+
+;; Evaluate the whole file to hear each preset, then a beat made of one
+;; setting with a different seed for each hit, then a drone, or render it to
+;; a file:
+;;
+;;   extras/studio/render examples/studio/demos/rungler.xtm /tmp/rungler.wav 62
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(track 'run 'rungler)
+(score-ctl 0 'run 'reverb 0.1)
+
+;; stutter: the rungler steps the pitch and the filter; then the clock (B)
+;; speeds up until the steps blur into a tone
+(score-preset 0.0 'run 'stutter)
+(score-note 0.0 'run 48 0.8 7.5)
+(score-ctl 3.0 'run 'b-tune -24.0)
+(score-ctl 4.5 'run 'b-tune -12.0)
+(score-ctl 6.0 'run 'b-tune 0.0)
+
+;; sequence: with loop at 1.0 the register goes round and round, eight steps
+;; to the bar; then the loop is opened a little, and the pattern drifts
+(score-preset 8.0 'run 'sequence)
+(score-note 8.0 'run 48 0.8 7.5)
+(score-ctl 12.0 'run 'loop 0.85)
+
+;; machine: the two pulses ring-modulated
+(score-preset 16.0 'run 'machine)
+(score-note 16.0 'run 41 0.8 3.5)
+(score-ctl 18.0 'run 'fm-a 0.7)
+
+;; scream: both oscillators at audio rate, and the filter close to whistling
+(score-preset 20.0 'run 'scream)
+(score-note 20.0 'run 43 0.8 3.0)
+(score-ctl 21.5 'run 'cutoff 900.0)
+
+;; hiss: everything modulating everything
+(score-preset 23.5 'run 'hiss)
+(score-note 23.5 'run 60 0.7 2.0)
+
+;; A beat from two presets. A note resets the register to its seed, so each
+;; seed is a different drum, the same every time it comes round.
+(score-preset 26.0 'run 'hit)
+(define rungler-demo-seeds '(90 13 201 13 90 90 201 77 90 13 201 13 90 119 201 250))
+(define rungler-demo-pitches '(36 60 43 60 36 36 43 67 36 60 43 60 36 72 43 31))
+(dotimes (i 64)
+  (score-note (+ 26.0 (* i 0.125)) 'run (list-ref rungler-demo-pitches (modulo i 16))
+              (if (= (modulo i 4) 0) 1.0 0.7) 0.1
+              'seed (list-ref rungler-demo-seeds (modulo i 16))
+              'b-tune (if (= (modulo i 8) 7) 5.0 -7.0)
+              'decay (if (= (modulo i 16) 15) 0.5 0.18)))
+(score-preset 34.0 'run 'blip)
+(dotimes (i 32)
+  (score-note (+ 34.0 (* i 0.25)) 'run (+ 48 (* 12 (modulo i 3))) 0.8 0.2
+              'seed (* 37 (modulo i 7))))
+
+;; undertow: with reset at 0.0 nothing starts again, and long notes with slow
+;; attacks overlap into a drone which keeps shifting
+(score-preset 42.0 'run 'undertow)
+(score-note 42.0 'run 36 0.6 12.0)
+(score-note 45.0 'run 43 0.5 9.0)
+(score-note 49.0 'run 31 0.6 6.0)
+(score-ctl 50.0 'run 'b-tune -36.0)
+
+(score-end)

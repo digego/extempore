@@ -72,6 +72,7 @@ Synthesised, needing nothing but Extempore:
 | `guitar`    | plucked strings through an amplifier: acoustic, clean and overdriven |
 | `macro`     | eleven engines from Mutable Instruments Plaits, with noise and drums |
 | `resonator` | struck and plucked physical models, from Mutable Instruments Rings   |
+| `rungler`   | chaotic noise: two oscillators and a shift register, as a Benjolin   |
 | `chip`      | chiptune leads, arpeggios and basses in the style of 8-bit consoles  |
 | `anvil`     | a drum synth: six oscillators and noise through a wavefolder         |
 | `kit808`    | a synthesised drum machine in the style of the TR-808                |

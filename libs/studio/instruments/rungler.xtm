@@ -1,0 +1,243 @@
+;;; rungler.xtm -- two oscillators, a shift register and a filter, chasing each other
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; A chaotic noise synthesiser on the plan of Rob Hordijk's Benjolin: two
+;; oscillators and a filter, patched to each other through a circuit he
+;; called the rungler. It makes stepped, stuttering patterns which repeat for
+;; a while and then fall apart, and with its oscillators turned up it makes
+;; harsh, pitched noise. It never quite does the same thing twice, but a
+;; setting has a character which it keeps.
+;;
+;; The rungler is an eight-bit shift register. Oscillator B is its clock: at
+;; each cycle of B every bit moves along one place, the last one drops off
+;; the end, and a new one comes in at the start. The new bit is whether
+;; oscillator A's pulse wave is high or low at that moment, turned over if the
+;; bit which just dropped off was a 1. The last three bits are read as a
+;; number from 0 to 7, which is the rungler's output: a voltage with eight
+;; levels, which steps once per cycle of B.
+;;
+;; That voltage is fed back to the pitch of both oscillators (`run-a` and
+;; `run-b`) and to the filter's cutoff (`run-f`). So the pattern in the
+;; register decides when the next bit is taken and what A is doing when it
+;; is, and that bit changes the pattern. When B is slow (the default, some
+;; octaves below A) each step is heard as a note, and the patterns are
+;; rhythms; when B is at audio rate the steps blur into noise with a pitch.
+;;
+;; `loop` holds the pattern still. It is the chance that the bit dropping off
+;; the end goes round to the start unchanged: at 1.0 the register's eight bits
+;; circle for ever, which is an eight-step sequence, and a little below 1.0
+;; the sequence mutates slowly, as on a Turing Machine.
+;;
+;; What is heard is a pulse wave through the filter. The pulse is high while
+;; A's triangle wave is above B's (so its width depends on both), or, as
+;; `source` is turned up, while exactly one of their two pulse waves is high
+;; (which is ring modulation, and harsher). `fm-a` and `fm-b` let each
+;; oscillator's triangle push the other's frequency around as well. The
+;; filter is a resonant state variable one, which whistles as `res` goes up.
+;; `spread` moves each step of the rungler to its own place between the
+;; speakers.
+;;
+;; The note is oscillator A's pitch, and B's is so many semitones from it
+;; (`b-tune`). With `reset` at 1.0 a note starts the oscillators and the
+;; register from the same state every time (which `seed` chooses), so a
+;; setting is a repeatable percussion sound, and a pattern of seeds is a drum
+;; kit. With `reset` at 0.0 each voice carries on from where it left off, and
+;; a long note with a slow attack is a drone which never settles.
+;;
+;; The oscillators, the register and the filter run at four times the sample
+;; rate, since everything in them is a hard edge. There are four voices.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-rungler)
+(define *xtmlib-studio-rungler-loaded* #t)
+
+(sys:load "libs/studio/api.xtm")
+
+(def-instrument rungler
+  "a chaotic noise synth: two oscillators, a shift register and a filter, in the style of the Benjolin"
+  (params
+   (b-tune -31.0 "oscillator B's pitch (the register's clock), in semitones from the note")
+   (run-a 0.4 "how far the rungler moves oscillator A's pitch, 0.0 to 1.0 (four octaves)")
+   (run-b 0.2 "how far the rungler moves oscillator B's pitch, 0.0 to 1.0 (four octaves)")
+   (run-f 0.5 "how far the rungler moves the filter's cutoff, 0.0 to 1.0 (five octaves)")
+   (fm-a 0.0 "how far B's triangle pushes A's frequency, 0.0 to 1.0")
+   (fm-b 0.0 "how far A's triangle pushes B's frequency, 0.0 to 1.0")
+   (loop 0.0 "the chance that a bit goes round the register again: 1.0 is a fixed eight-step pattern")
+   (seed 90.0 "the register's contents when a note resets it, 0 to 255")
+   (reset 1.0 "1.0: every note starts from the same state; 0.0: each carries on where the last stopped")
+   (source 0.0 "what the filter hears: 0.0 the two triangles compared, 1.0 the two pulses ring-modulated")
+   (cutoff 900.0 "filter cutoff in Hz")
+   (res 0.6 "filter resonance, 0.0 to 1.0")
+   (mode 0.0 "the filter's output: 0.0 lowpass, 1.0 bandpass, 2.0 highpass")
+   (env-f 0.0 "how far the envelope moves the cutoff, in octaves, -5.0 to 5.0")
+   (attack 0.002 "seconds to fade in")
+   (decay 0.3 "seconds to fall to the sustain level")
+   (sustain 1.0 "the level a held note settles at, 0.0 to 1.0")
+   (release 0.1 "seconds to fade out after the note ends")
+   (spread 0.0 "how far each step of the rungler moves the sound between the speakers, 0.0 to 1.0")
+   (level 0.8 "output level"))
+  (presets
+   (stutter)
+   (blip (b-tune -24.0) (run-a 0.8) (run-f 0.8) (cutoff 1500.0) (res 0.8) (mode 1.0)
+         (sustain 0.0) (decay 0.25) (spread 0.6) (level 1.1))
+   (sequence (b-tune -36.0) (loop 1.0) (seed 177.0) (run-a 0.5) (run-b 0.0) (run-f 0.6)
+             (cutoff 700.0) (res 0.7))
+   (machine (b-tune -19.0) (run-a 0.6) (run-b 0.6) (fm-a 0.3) (source 1.0) (cutoff 1200.0)
+            (res 0.4) (run-f 0.7) (spread 0.4) (level 0.7))
+   (scream (b-tune 7.0) (run-a 0.3) (run-b 0.5) (fm-a 0.5) (fm-b 0.3) (cutoff 2500.0) (res 0.92)
+           (run-f 0.9) (mode 1.0) (level 0.6))
+   (hiss (b-tune 19.0) (run-a 1.0) (run-b 1.0) (fm-a 0.8) (fm-b 0.6) (source 1.0)
+         (cutoff 5000.0) (res 0.2) (run-f 0.3) (mode 2.0) (level 0.7))
+   (hit (b-tune -7.0) (run-a 0.9) (run-b 0.4) (cutoff 400.0) (res 0.75) (run-f 0.6) (env-f 3.0)
+        (sustain 0.0) (decay 0.18) (release 0.05))
+   (undertow (reset 0.0) (b-tune -43.0) (run-a 0.25) (run-b 0.3) (run-f 0.4) (fm-a 0.15)
+             (cutoff 350.0) (res 0.8) (attack 2.0) (release 3.0) (spread 0.5))))
+
+;;;;;;;;;;;;;;;
+;; the voice ;;
+;;;;;;;;;;;;;;;
+
+;; frames between one reading of the parameters and the next
+(bind-val RUNGLER_BLOCK i64 16)
+
+(bind-macro
+  "a triangle wave, from -1.0 to 1.0, for a phase from 0.0 to 1.0"
+  (rungler_tri phase)
+  `(let ((rtri_p:SAMPLE ,phase)
+         (rtri_y:SAMPLE (- 1.0 (* 4.0 (fabs (- rtri_p 0.5))))))
+     rtri_y))
+
+(bind-func rungler_voice_c
+  (lambda (p:SAMPLE*)
+    (let ((env (adsr_env_c 1))
+          (os (os_make))
+          (seed:i64 1)
+          (reg:i64 90)
+          (phase_a:SAMPLE 0.0) (phase_b:SAMPLE 0.0)
+          ;; the rungler's output, 0.0 to 1.0, and what it has done to the
+          ;; two pitches and the cutoff
+          (dac:SAMPLE 0.0) (bend_a:SAMPLE 1.0) (bend_b:SAMPLE 1.0) (bend_f:SAMPLE 1.0)
+          (stale:i1 #t)
+          (inc_a:SAMPLE 0.0) (inc_b:SAMPLE 0.0)
+          (run_a:SAMPLE 0.0) (run_b:SAMPLE 0.0) (run_f:SAMPLE 0.0)
+          (fm_a:SAMPLE 0.0) (fm_b:SAMPLE 0.0) (hold:SAMPLE 0.0) (source:SAMPLE 0.0)
+          (cutoff:SAMPLE 900.0) (g:SAMPLE 0.1) (k:SAMPLE 1.0) (a1:SAMPLE 0.0) (a2:SAMPLE 0.0)
+          (s1:SAMPLE 0.0) (s2:SAMPLE 0.0) (v1:SAMPLE 0.0) (v2:SAMPLE 0.0)
+          (mode:SAMPLE 0.0) (level:SAMPLE 0.0)
+          ;; a highpass filter at 40 Hz on the way out
+          (hg:SAMPLE (tan (/ (* SPI 40.0) SRf)))
+          (ha1:SAMPLE (/ 1.0 (+ 1.0 (* hg (+ hg 1.414)))))
+          (h1:SAMPLE 0.0) (h2:SAMPLE 0.0)
+          (place:SAMPLE 0.5) (place_coeff:SAMPLE (smoothing_coeff 0.003))
+          (amp:SAMPLE 0.0) (vel:SAMPLE 0.0) (j:i64 0) (bit:i64 0) (last:i64 0)
+          (tri_a:SAMPLE 0.0) (tri_b:SAMPLE 0.0) (pwm:SAMPLE 0.0) (ring:SAMPLE 0.0)
+          (f:SAMPLE 0.0) (x:SAMPLE 0.0) (y:SAMPLE 0.0))
+      (lambda (v:Voice* out:SAMPLE*)
+        (if (and (voice_start? v) (> (rungler_reset p) 0.5))
+            (begin
+              (set! phase_a 0.0)
+              (set! phase_b 0.0)
+              (set! reg (& (convert (rungler_seed p) i64) 255))
+              (set! seed 1)
+              (set! s1 0.0)
+              (set! s2 0.0)
+              (set! h1 0.0)
+              (set! h2 0.0)
+              (set! stale #t)
+              (os_clear os)))
+        (if (voice_start? v) (set! vel (voice_vel v)))
+        (set! amp (env (voice_start? v) (voice_gate v) (rungler_attack p) (rungler_decay p)
+                       (rungler_sustain p) (rungler_release p)))
+        (if (= (% (voice_age v) RUNGLER_BLOCK) 0)
+            (begin
+              (set! inc_a (/ (voice_freq v) (* 4.0 SRf)))
+              (set! inc_b (* inc_a (semitones (rungler_b_tune p))))
+              (set! run_a (* 4.0 (clampf (rungler_run_a p) 0.0 1.0)))
+              (set! run_b (* 4.0 (clampf (rungler_run_b p) 0.0 1.0)))
+              (set! run_f (* 5.0 (clampf (rungler_run_f p) 0.0 1.0)))
+              (set! fm_a (clampf (rungler_fm_a p) 0.0 1.0))
+              (set! fm_b (clampf (rungler_fm_b p) 0.0 1.0))
+              (set! hold (rungler_loop p))
+              (set! source (clampf (rungler_source p) 0.0 1.0))
+              (set! cutoff (* (rungler_cutoff p) (pow 2.0 (* (rungler_env_f p) amp))))
+              ;; (from 2.0, no resonance, down to 0.03, where it rings for seconds)
+              (set! k (- 2.0 (* 1.97 (clampf (rungler_res p) 0.0 1.0))))
+              (set! mode (rungler_mode p))
+              (set! level (* 0.6 (rungler_level p)))
+              (set! stale #t)))
+        (dotimes (j 4)
+          ;; a step of the rungler, or a new setting, moves the pitches and
+          ;; the cutoff
+          (if stale
+              (begin
+                (set! stale #f)
+                (set! bend_a (pow 2.0 (* run_a (- dac 0.5))))
+                (set! bend_b (pow 2.0 (* run_b (- dac 0.5))))
+                (set! f (clampf (* cutoff (pow 2.0 (* run_f (- dac 0.5)))) 20.0 (* 0.45 SRf)))
+                (set! g (tan (/ (* SPI f) (* 4.0 SRf))))
+                (set! a1 (/ 1.0 (+ 1.0 (* g (+ g k)))))
+                (set! a2 (* g a1))))
+          (set! tri_a (rungler_tri phase_a))
+          (set! tri_b (rungler_tri phase_b))
+          ;; oscillator A, which the register takes its bits from
+          ;; (the other's triangle can slow it to a crawl, but not stop it: two
+          ;; stopped oscillators would never start each other again)
+          (set! f (* inc_a bend_a (clampf (+ 1.0 (* 3.0 fm_a tri_b)) 0.05 4.0)))
+          (set! phase_a (+ phase_a (clampf f 0.0 0.24)))
+          (if (>= phase_a 1.0) (set! phase_a (- phase_a 1.0)))
+          ;; oscillator B, which is the register's clock
+          (set! f (* inc_b bend_b (clampf (+ 1.0 (* 3.0 fm_b tri_a)) 0.05 4.0)))
+          (set! phase_b (+ phase_b (clampf f 0.0 0.24)))
+          (if (>= phase_b 1.0)
+              (begin
+                (set! phase_b (- phase_b 1.0))
+                (set! last (& (bitwise-shift-right reg 7) 1))
+                (set! bit (if (< phase_a 0.5) 1 0))
+                (set! x (noise_white seed))
+                (set! bit (if (< (+ 0.5 (* 0.5 x)) hold)
+                              last
+                              (bitwise-eor bit last)))
+                (set! reg (& (bitwise-or (bitwise-shift-left reg 1) bit) 255))
+                (set! dac (/ (convert (& (bitwise-shift-right reg 5) 7) SAMPLE) 7.0))
+                (set! stale #t)))
+          ;; the two triangles compared, or the two pulses multiplied
+          (set! pwm (if (> tri_a tri_b) 1.0 -1.0))
+          (set! ring (if (< phase_a 0.5) (if (< phase_b 0.5) -1.0 1.0) (if (< phase_b 0.5) 1.0 -1.0)))
+          (set! x (* 0.5 (+ pwm (* source (- ring pwm)))))
+          ;; the filter, whose ringing a tanh holds in check
+          (set! v1 (+ (* a1 s1) (* a2 (- x s2))))
+          (set! v2 (+ s2 (* g v1)))
+          (set! s1 (tanh_fast (- (* 2.0 v1) s1)))
+          (set! s2 (- (* 2.0 v2) s2))
+          (set! y (if (< mode 0.5)
+                      v2
+                      (if (< mode 1.5) v1 (- (- x (* k v1)) v2))))
+          (pset! os j y))
+        ;; While B is slow, the width of the pulse follows its triangle, and
+        ;; so does the filter's output: a swing of half of full scale, too
+        ;; low to hear, which would leave no room for anything else.
+        (set! x (os_down4 os))
+        (set! v1 (+ (* ha1 h1) (* hg ha1 (- x h2))))
+        (set! v2 (+ h2 (* hg v1)))
+        (set! h1 (- (* 2.0 v1) h1))
+        (set! h2 (- (* 2.0 v2) h2))
+        (set! y (* amp vel level (tanh_fast (* 1.5 (- (- x (* 1.414 v1)) v2)))))
+        (set! place (+ place (* place_coeff (- (+ 0.5 (* (rungler_spread p) (- dac 0.5))) place))))
+        (frame_add_mono out y place)
+        (if (and (< (voice_gate v) 0.5) (< amp 0.0002))
+            (voice_done v))
+        void))))
+
+(bind-func rungler_make
+  (lambda ()
+    (let ((inst (inst_make "rungler" 4 (rungler_nparams)))
+          (i:i64 0))
+      (rungler_defaults (inst_params inst))
+      (dotimes (i 4)
+        (inst_set_voice inst i (rungler_voice_c (inst_voice_params inst i))))
+      inst)))
