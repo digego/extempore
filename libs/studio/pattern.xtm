@@ -86,10 +86,14 @@
 
 (define pattern?
   (lambda (x)
+    "True if x is a pattern, as opposed to the quoted list which ->pattern would turn
+     into one."
     (and (pair? x) (eq? (car x) '*pattern*) (procedure? (cdr x)))))
 
 (define query
   (lambda (pat from end)
+    "The events of a pattern between cycle from and cycle end, as a list of vectors
+     (whole-begin whole-end part-begin part-end value): (query (sound '(bd sd)) 0 1)."
     ((cdr (->pattern pat)) from end)))
 
 ;; the pieces of the span from from to end which fall in each cycle, as a
@@ -116,6 +120,7 @@
 
 (define pure
   (lambda (value)
+    "A pattern which has value as its one event in every cycle: (pure 'bd)."
     (studio:cycle-pattern
      (lambda (b e cycle)
        (list (studio:hap cycle (+ cycle 1) b e value))))))
@@ -133,20 +138,30 @@
 
 (define fmap
   (lambda (f pat)
+    "Apply the function f to the value of every event of a pattern: (fmap (lambda (x)
+     (* x 2)) pat)."
     (let ((p (->pattern pat)))
       (studio:make-pattern
        (lambda (from end)
          (map (lambda (h) (studio:hap-with-value h (f (studio:hap-value h))))
               (query p from end)))))))
 
-;; A function which transforms a pattern can be called without the pattern,
-;; and then returns a function waiting for it: (fast 2) is "play it twice as
-;; fast". That's what lets (every 4 (fast 2)) read the way it does.
 (define-macro (define-transform name-and-args . body)
-  (let ((name (car name-and-args))
-        (args (cdr name-and-args)))
+  "Define a function which transforms a pattern: (define-transform (name arg ...)
+   body ...), where the body sees the pattern as pat. The function can be called
+   without the pattern, and then returns a function of the pattern: (fast 2) is a
+   function which plays a pattern twice as fast, which is what lets (every 4 (fast
+   2)) read as it does. A string at the start of the body is the function's
+   docstring."
+  (let* ((name (car name-and-args))
+         (args (cdr name-and-args))
+         (doc (if (and (pair? body) (string? (car body)) (pair? (cdr body)))
+                  (list (car body))
+                  '()))
+         (body (if (pair? doc) (cdr body) body)))
     `(define ,name
        (lambda (,@args . maybe-pattern)
+         ,@doc
          (if (null? maybe-pattern)
              (lambda (pat) (,name ,@args pat))
              (let ((pat (->pattern (car maybe-pattern))))
@@ -191,14 +206,16 @@
 
 (define stack
   (lambda pats
+    "Play the patterns at the same time: (stack '(c3 e3) '(g3 ~))."
     (let ((ps (map ->pattern pats)))
       (studio:make-pattern
        (lambda (from end)
          (apply append (map (lambda (p) (query p from end)) ps)))))))
 
-;; one pattern per cycle, in turn
 (define slowcat
   (lambda pats
+    "Play one pattern per cycle, in turn: (slowcat '(a b) '(c d)) plays a b, then c
+     d, then a b again."
     (let* ((ps (list->vector (map ->pattern pats)))
            (n (vector-length ps)))
       (if (= n 0)
@@ -212,6 +229,8 @@
                     (query p (- b offset) (- e offset))))))))))
 
 (define-transform (fast factor)
+  "Play the pattern factor times as fast, so (fast 2 pat) fits two cycles into one. A
+   factor of 0 or less gives silence. The factor can be a pattern of numbers."
   (studio:with-number
     'fast factor
     (lambda (factor)
@@ -223,14 +242,17 @@
                   (query pat (* from factor) (* end factor)))))))))
 
 (define-transform (slow factor)
+  "Play the pattern factor times as slowly, so (slow 2 pat) takes two cycles for each
+   one. The factor can be a pattern of numbers."
   (studio:with-number
     'slow factor
     (lambda (factor)
       (if (<= factor 0) silence (fast (/ 1 factor) pat)))))
 
-;; all of the patterns in one cycle, one after the other
 (define fastcat
   (lambda pats
+    "Play all of the patterns in one cycle, one after the other: (fastcat 'a 'b 'c)
+     is three steps."
     (if (null? pats)
         silence
         (fast (length pats) (apply slowcat pats)))))
@@ -239,6 +261,8 @@
 (define seq fastcat)
 
 (define-transform (late amount)
+  "Shift the pattern later by amount cycles: (late 1/4 pat). The amount can be a
+   pattern of numbers."
   (studio:with-number
     'late amount
     (lambda (amount)
@@ -248,6 +272,8 @@
               (query pat (- from amount) (- end amount))))))))
 
 (define-transform (early amount)
+  "Shift the pattern earlier by amount cycles: (early 1/4 pat). The amount can be a
+   pattern of numbers."
   (studio:with-number 'early amount (lambda (amount) (late (- amount) pat))))
 
 ;; squeeze each cycle of a pattern into the part of the cycle from start to end
@@ -270,10 +296,11 @@
                                (+ cycle (/ (- qb lo) width))
                                (+ cycle (/ (- qe lo) width))))))))))))
 
-;; like fastcat, but each pattern has a weight which says how much of the
-;; cycle it gets: (timecat '(3 . a) '(1 . b))
 (define timecat
   (lambda weighted
+    "Like fastcat, but each pattern is a pair of a weight and a pattern, and gets a
+     share of the cycle in proportion to its weight: (timecat '(3 . a) '(1 . b))
+     gives a three quarters of the cycle."
     (let ((total (apply + (map car weighted))))
       (if (<= total 0)
           silence
@@ -285,12 +312,13 @@
                         end
                         (cons (studio:compress start end (->pattern (cdr (car ws)))) acc)))))))))
 
-;; Take the structure (the timing) from the first pattern and values from the
-;; rest. Each of the others is either a pattern, whose value at the start of
-;; each event is merged into the event, or a function, which transforms the
-;; pattern so far. This is what d1 and friends do with their arguments.
 (define with
   (lambda (pat . others)
+    "Take the timing from the first pattern and values from the rest. Each of the
+     others is either a pattern, whose value at the start of each event is merged
+     into the event, or a function, which transforms the pattern so far: (with (note
+     '(c3 e3)) (sound 'bass) (fast 2)). This is what d1 and the others do with their
+     arguments."
     (let loop ((p (->pattern pat)) (others others))
       (cond ((null? others) p)
             ((and (procedure? (car others)) (not (pattern? (car others))))
@@ -336,6 +364,7 @@
         (->pattern (f pat)))))
 
 (define-transform (rev)
+  "Reverse each cycle of the pattern."
   (studio:cycle-pattern
    (lambda (b e cycle)
      (let ((mirror (lambda (t) (- (+ cycle cycle 1) t))))
@@ -347,32 +376,42 @@
                           (studio:hap-value h)))
             (query pat (mirror e) (mirror b)))))))
 
-;; use (f pat) in the cycles where (test cycle) is true
 (define-transform (when-cycle test f)
+  "Apply f to the pattern in the cycles where (test cycle) is true: (when-cycle
+   (lambda (c) (> c 7)) (fast 2) pat). The function f can be a pattern, which is
+   merged in as with does."
   (let ((transformed (studio:transform f pat)))
     (studio:cycle-pattern
      (lambda (b e cycle)
        (query (if (test cycle) transformed pat) b e)))))
 
 (define-transform (every n f)
+  "Apply f to the pattern every nth cycle, starting with cycle 0: (every 4 (fast 2)
+   pat). The number n can be a pattern of numbers."
   (studio:with-number
     'every n
     (lambda (n) (when-cycle (lambda (cycle) (= 0 (modulo cycle n))) f pat))))
 
-;; like every, but from the cycle numbered `offset` in each group of n
 (define-transform (every-from n offset f)
+  "Like every, but apply f in the cycle numbered offset of each group of n cycles:
+   (every-from 4 1 rev pat) reverses cycles 1, 5, 9 and so on."
   (when-cycle (lambda (cycle) (= offset (modulo cycle n))) f pat))
 
 (define-transform (superimpose f)
+  "Layer the pattern with a copy of it transformed by f: (superimpose (fast 2) pat)."
   (stack pat (studio:transform f pat)))
 
 (define-transform (off amount f)
+  "Layer the pattern with a copy of it, shifted later by amount cycles and
+   transformed by f: (off 1/8 (vel 0.3) pat) adds an echo at velocity 0.3. The amount
+   can be a pattern of numbers."
   (studio:with-number
     'off amount
     (lambda (amount) (stack pat (studio:transform f (late amount pat))))))
 
-;; repeat each event n times in its own span
 (define-transform (ply n)
+  "Repeat each event n times within its own span: (ply 2 pat). The number n can be a
+   pattern of numbers."
   (studio:with-number
     'ply n
     (lambda (n)
@@ -399,8 +438,10 @@
                                                acc))))))))
                      (query pat from end))))))))
 
-;; `count` copies of the pattern, each `time` later and `feedback` times as loud
 (define-transform (echo count time feedback)
+  "Play count copies of the pattern, each time cycles later than the one before and
+   feedback times as loud (a note's velocity is 0.75 if it has none): (echo 3 1/8 0.5
+   pat)."
   (apply stack
          (let loop ((i 0) (acc '()))
            (if (>= i count)
@@ -412,10 +453,13 @@
                            acc))))))
 
 (define-transform (palindrome)
+  "Play the pattern forwards in one cycle and backwards in the next."
   (slowcat pat (rev pat)))
 
-;; start one step later each cycle, for a pattern of n steps
 (define-transform (iter n)
+  "Start the pattern one step later each cycle, for a pattern of n steps: (iter 4
+   pat) turns a four-step pattern round by a step per cycle. The number n can be a
+   pattern of numbers."
   (studio:with-number
     'iter n
     (lambda (n)
@@ -425,8 +469,9 @@
                    (reverse acc)
                    (loop (+ i 1) (cons (early (/ i n) pat) acc))))))))
 
-;; apply f only to the part of each cycle from start to end (0 to 1)
 (define-transform (within start end f)
+  "Apply f only to the part of each cycle from start to end (each 0.0 to 1.0):
+   (within 0 1/2 (fast 2) pat)."
   (let ((transformed (studio:transform f pat))
         (in? (lambda (h)
                (let* ((t (or (studio:hap-whole-begin h) (studio:hap-part-begin h)))
@@ -437,18 +482,21 @@
        (append (cl:remove-if in? (query pat b e))
                (cl:remove-if-not in? (query transformed b e)))))))
 
-;; apply f as if the pattern were n times slower: (inside 2 rev) reverses each half
 (define-transform (inside n f)
+  "Apply f as if the pattern were n times slower: (inside 2 rev pat) reverses each
+   half of the cycle."
   (fast n (studio:transform f (slow n pat))))
 
-;; delay every second step of n per cycle by `amount` of a step
 (define-transform (swing amount n)
+  "Delay every second step, of n steps per cycle, by amount of a step: (swing 1/3 4
+   pat). The amount can be a pattern of numbers."
   (studio:with-number
     'swing amount
     (lambda (amount) (inside n (within 1/2 1 (late (* 1/2 amount))) pat))))
 
-;; repeat the first `fraction` of each cycle
 (define-transform (linger fraction)
+  "Repeat the first fraction of each cycle to fill it: (linger 1/4 pat) loops the
+   first quarter."
   (if (<= fraction 0)
       pat
       (studio:cycle-pattern
@@ -471,16 +519,18 @@
                            (let ((next (min e (+ cycle (* fraction (+ 1 (floor (/ (- t cycle) fraction))))))))
                              (loop next (cons (list t next) acc)))))))))))
 
-;; split each cycle into n parts and apply f to one part per cycle, in turn
 (define-transform (chunk n f)
+  "Split each cycle into n parts and apply f to one part per cycle, in turn: (chunk 4
+   (fast 2) pat)."
   (apply slowcat
          (let loop ((i 0) (acc '()))
            (if (>= i n)
                (reverse acc)
                (loop (+ i 1) (cons (within (/ i n) (/ (+ i 1) n) f pat) acc))))))
 
-;; sample a continuous pattern n times per cycle
 (define-transform (segment n)
+  "Sample a continuous pattern (a signal such as sine) n times per cycle: (segment 4
+   sine). The number n can be a pattern of numbers."
   (studio:with-number 'segment n (lambda (n) (studio:merge (fast n (pure #t)) pat))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -511,11 +561,11 @@
         (let ((k (modulo n (length lst))))
           (append (list-tail lst k) (list-head lst k))))))
 
-;; (euclid 3 8 pat) plays pat on 3 of 8 steps, spread evenly. An optional
-;; fourth number rotates the rhythm: (euclid 3 8 2 pat). Each of the numbers
-;; can be a pattern: (euclid '(<3 5>) 8 pat).
 (define euclid
   (lambda (hits steps . more)
+    "Play pat on hits of steps, spread as evenly as possible: (euclid 3 8 pat). An
+     optional number before pat rotates the rhythm: (euclid 3 8 2 pat). Each number
+     can be a pattern of numbers: (euclid '(<3 5>) 8 pat)."
     (cond ((null? more)
            (lambda (pat) (euclid hits steps 0 pat)))
           ;; a third number with nothing after it is the rotation
@@ -537,14 +587,16 @@
                                 (map (lambda (hit) (if hit pat silence))
                                      (studio:rotate (studio:bjorklund hits steps) rotation))))))))))))))
 
-;; keep the timing of the true events in `bools`, with values from pat
 (define-transform (struct bools)
+  "Keep the timing of the true events in bools, with values from pat: (struct '(t ~ t
+   t) (sound 'bd)). Anything but f and 0 is true."
   (let ((b (->pattern bools)))
     (studio:merge-right (studio:filter-values (lambda (v) (and v (not (eq? v 'f)) (not (eqv? v 0)))) b)
                         pat)))
 
-;; silence pat wherever `bools` is false
 (define-transform (mask bools)
+  "Silence the pattern wherever bools is false (f or 0) or has a rest: (mask '(1 0 1
+   1) pat)."
   (let ((b (->pattern bools)))
     (studio:make-pattern
      (lambda (from end)
@@ -593,8 +645,9 @@
     (set! *studio:random-seed* (+ *studio:random-seed* 1))
     *studio:random-seed*))
 
-;; drop events at random, each with the given probability
 (define-transform (degrade-by probability)
+  "Drop events at random, each with the given probability (0.0 to 1.0): (degrade-by
+   0.3 pat). The probability can be a pattern of numbers."
   (let ((seed (studio:next-seed)))
     (studio:with-number
       'degrade-by probability
@@ -608,10 +661,12 @@
             (query pat from end))))))))
 
 (define-transform (degrade)
+  "Drop half of the events at random."
   (degrade-by 0.5 pat))
 
-;; apply f to events at random, each with the given probability
 (define-transform (sometimes-by probability f)
+  "Apply f to events at random, each with the given probability (0.0 to 1.0):
+   (sometimes-by 0.3 (add (note 12)) pat)."
   (let ((seed (studio:next-seed)))
     (studio:with-number
       'sometimes-by probability
@@ -626,12 +681,22 @@
                   (studio:make-pattern
                    (lambda (from end) (cl:remove-if-not chosen? (query pat from end)))))))))))
 
-(define-transform (sometimes f) (sometimes-by 0.5 f pat))
-(define-transform (often f) (sometimes-by 0.75 f pat))
-(define-transform (rarely f) (sometimes-by 0.25 f pat))
+(define-transform (sometimes f)
+  "Apply f to about half of the events, chosen at random: (sometimes (add (note 12))
+   pat)."
+  (sometimes-by 0.5 f pat))
+(define-transform (often f)
+  "Apply f to about three quarters of the events, chosen at random: (often (add (note
+   12)) pat)."
+  (sometimes-by 0.75 f pat))
+(define-transform (rarely f)
+  "Apply f to about a quarter of the events, chosen at random: (rarely (add (note
+   12)) pat)."
+  (sometimes-by 0.25 f pat))
 
-;; apply f to whole cycles at random
 (define-transform (some-cycles-by probability f)
+  "Apply f to whole cycles at random, each with the given probability (0.0 to 1.0):
+   (some-cycles-by 0.25 rev pat)."
   (let ((seed (studio:next-seed)))
     (when-cycle (lambda (cycle) (< (studio:random-at cycle seed) probability)) f pat)))
 
@@ -666,20 +731,22 @@
             (b (studio:random-at (+ c 1) 7)))
        (+ a (* smooth (- b a)))))))
 
-;; a random whole number from 0 up to (but not including) n
 (define irand
   (lambda (n)
+    "A random whole number from 0 up to, but not including, n, as a signal: (segment
+     4 (irand 8))."
     (fmap (lambda (x) (floor (* x n))) rand)))
 
-;; a random choice from a list, as a signal: (segment 4 (choose '(c3 e3 g3)))
 (define choose
   (lambda (choices)
+    "A random choice from a list, as a signal: (segment 4 (choose '(c3 e3 g3)))."
     (let ((v (list->vector choices)))
       (fmap (lambda (x) (vector-ref v (min (- (vector-length v) 1) (floor (* x (vector-length v))))))
             rand))))
 
-;; stretch a 0-to-1 pattern to run between lo and hi: (between 200 2000 sine)
 (define-transform (between lo hi)
+  "Stretch a pattern which runs from 0.0 to 1.0, such as a signal, to run from lo to
+   hi: (between 200 2000 sine)."
   (fmap (lambda (x) (if (number? x) (+ lo (* x (- hi lo))) x)) pat))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -828,9 +895,10 @@
             ((null? (cdr steps)) (cdr (car steps)))
             (else (apply timecat steps))))))
 
-;; turn the notation for a sequence into a pattern
 (define mini
   (lambda (x)
+    "Turn the quoted-list notation for a sequence into a pattern: (mini '(bd*2 <sd
+     cp>)). A pattern is returned as it is."
     (cond ((pattern? x) x)
           ((list? x) (studio:sequence x))
           (else (studio:sequence (list x))))))
@@ -877,42 +945,80 @@
                              x))))))))))
 
 (define sound (studio:control 'sound studio:identity))
+(index:describe 'sound '(pattern)
+                "which track plays each event, or which sound of a track's instrument (a drum in a
+                 kit): (sound '(bd sd))")
+(index:arguments 'sound '("studio:sounds"))
 (define note (studio:control 'note studio:note-number))
+(index:describe 'note '(pattern)
+                "the pitch of each note, as a MIDI number or a name such as c3, eb4 or fs2 (c4 is
+                 middle C, sharps are # or s, flats b or f): (note '(c3 e3 g3))")
 (define n note)
-;; how hard the note is played, 0.0 to 1.0
+(index:describe 'n '(pattern)
+                "the pitch of each note, as a MIDI number or a name such as c3, eb4 or fs2 (c4 is
+                 middle C, sharps are # or s, flats b or f): (n '(c3 e3 g3))")
 (define vel (studio:control 'vel studio:identity))
-;; the note's length as a fraction of its step: more than 1 overlaps the next
+(index:describe 'vel '(pattern) "how hard each note is played, 0.0 to 1.0 (0.75 if not set)")
 (define legato (studio:control 'legato studio:identity))
-;; the note's length in seconds, whatever the tempo
+(index:describe 'legato '(pattern)
+                "each note's length as a fraction of its step, 0.9 if not set: more than 1 overlaps
+                 the next note")
 (define dur (studio:control 'dur studio:identity))
-;; move the note later by this many seconds
+(index:describe 'dur '(pattern) "each note's length in seconds, whatever the tempo")
 (define nudge (studio:control 'nudge studio:identity))
+(index:describe 'nudge '(pattern) "move each note later by this many seconds")
 
-;; Any parameter of the track's instrument or mixer strip: (param 'cutoff 800).
-;; An instrument's parameter is the note's own: it goes to the voice which
-;; plays the note, and the notes already sounding keep theirs.
 (define param
   (lambda (name x)
+    "Any parameter of the track's instrument or mixer strip, by name: (param 'cutoff
+     800). An instrument's parameter is the note's own: it goes to the voice which
+     plays the note, and the notes already sounding keep theirs. The value can be a
+     pattern."
     ((studio:control name studio:identity) x)))
+(index:arguments 'param '("studio:params"))
 
-;; each note's own level and place, on top of the track's
 (define gain (studio:control 'gain studio:identity))
+(index:describe 'gain '(pattern) "each note's own level, on top of the track's: 1.0 is unity")
 (define pan (studio:control 'pan studio:identity))
-;; the rest of the mixer strip, which is one for the whole track
+(index:describe 'pan '(pattern)
+                "each note's own place in the stereo field, on top of the track's: 0.0 left, 0.5
+                 centre, 1.0 right")
 (define reverb (studio:control 'reverb studio:identity))
+(index:describe 'reverb '(pattern)
+                "the track's reverb send level (one setting for the whole track)")
 (define delay (studio:control 'delay studio:identity))
+(index:describe 'delay '(pattern) "the track's delay send level (one setting for the whole track)")
 (define lpf (studio:control 'lpf studio:identity))
+(index:describe 'lpf '(pattern)
+                "the track's lowpass cutoff in Hz, 20000 is off (one setting for the whole track)")
 (define hpf (studio:control 'hpf studio:identity))
+(index:describe 'hpf '(pattern)
+                "the track's highpass cutoff in Hz, 20 is off (one setting for the whole track)")
 (define lpq (studio:control 'lpq studio:identity))
+(index:describe 'lpq '(pattern)
+                "the resonance of the track's filters, 0.0 to 1.0 (one setting for the whole track)")
 (define shape (studio:control 'shape studio:identity))
+(index:describe 'shape '(pattern)
+                "the track's saturation, 0.0 to 1.0 (one setting for the whole track)")
 (define crush (studio:control 'crush studio:identity))
+(index:describe 'crush '(pattern)
+                "bit crusher on the track: the bit depth, 16 (mild) down to 1, 0 is off (one setting
+                 for the whole track)")
 (define coarse (studio:control 'coarse studio:identity))
+(index:describe 'coarse '(pattern)
+                "sample-rate reducer on the track: keeps one sample in this many, 1 is off (one
+                 setting for the whole track)")
 (define fold (studio:control 'fold studio:identity))
+(index:describe 'fold '(pattern)
+                "wavefolder on the track, 0.0 to 1.0 (one setting for the whole track)")
 (define ringmod (studio:control 'ringmod studio:identity))
+(index:describe 'ringmod '(pattern)
+                "ring modulator depth on the track, 0.0 to 1.0 (one setting for the whole track)")
 (define ringf (studio:control 'ringf studio:identity))
+(index:describe 'ringf '(pattern)
+                "the track's ring modulator frequency in Hz (one setting for the whole track)")
 
-;; combine the numbers in two patterns, keeping the structure of the second:
-;; (add (note 12) pat) is pat an octave up
+;; the function which add, sub and mul are made from, given the operation
 (define studio:combine
   (lambda (op)
     (lambda (amount . maybe-pattern)
@@ -950,8 +1056,17 @@
           (else a))))
 
 (define add (studio:combine +))
+(index:describe 'add '(amount . maybe-pattern)
+                "add the numbers in amount to those in a pattern, keeping the pattern's structure:
+                 (add (note 12) pat) is pat an octave up")
 (define sub (studio:combine -))
+(index:describe 'sub '(amount . maybe-pattern)
+                "subtract the numbers in amount from those in a pattern, keeping the pattern's
+                 structure: (sub (note 12) pat) is pat an octave down")
 (define mul (studio:combine *))
+(index:describe 'mul '(amount . maybe-pattern)
+                "multiply the numbers in a pattern by those in amount, keeping the pattern's
+                 structure: (mul (vel 0.5) pat) halves the velocities")
 
 (define studio:scale-control
   (lambda (name factor pat)
@@ -983,11 +1098,12 @@
     (major9 0 4 7 11 14) (minor9 0 3 7 10 14) (dom9 0 4 7 10 14)
     (six 0 4 7 9) (minor6 0 3 7 9) (five 0 7)))
 
-;; turn scale degrees into notes: (scale 'c3 'minor '(0 2 4 7)) or, counting
-;; semitones from 0, (scale 'minor '(0 2 4 7)). Degree 0 is the root, and
-;; degrees past the top of the scale carry on into the next octave.
 (define scale
   (lambda (first . more)
+    "Turn scale degrees into notes: (scale 'c3 'minor '(0 2 4 7)), where degree 0 is
+     the root. Without a root the notes count in semitones from 0: (scale 'minor '(0
+     2 4 7)). Degrees past the top of the scale carry on into the next octave. The
+     scales include major, minor, dorian, pentatonic and blues."
     (let* ((rooted? (and (pair? more) (assoc (car more) *studio:scales*)))
            (root (if rooted? (studio:note-number first) 0))
            (name (if rooted? (car more) first))
@@ -1007,9 +1123,10 @@
                            d))
                      (car rest))))))))
 
-;; turn each root note into a chord: (chord 'minor7 '(c3 f3))
 (define chord
   (lambda (name . maybe-pattern)
+    "Turn each root note into a chord: (chord 'minor7 '(c3 f3)). The chords include
+     major, minor, dim, sus4, major7, minor7 and dom7."
     (let ((intervals (assoc name *studio:chords*)))
       (cond ((not intervals) (studio:error "there is no chord called" name) silence)
             ((null? maybe-pattern) (lambda (pat) (chord name pat)))
@@ -1020,9 +1137,9 @@
                              (fmap (lambda (root) (if (number? root) (+ root interval) root)) roots))
                            (cdr intervals)))))))))
 
-;; play the notes which sound together one after another, n to each chord
-;; (going back to the bottom when they run out)
 (define-transform (arp n)
+  "Play the notes which sound together one after another, n to each chord, going back
+   to the bottom when they run out: (arp 4 (note (chord 'minor7 '(c3 f3))))."
   (studio:make-pattern
    (lambda (from end)
      (let* ((haps (cl:remove-if-not studio:hap-whole-begin (query pat from end)))
@@ -1054,10 +1171,10 @@
                                          acc)))))))
                    starts))))))
 
-;; Spread the notes of each chord out in time, as a strummed guitar does:
-;; each note starts `seconds` after the one below it. A negative time strums
-;; downwards in pitch, from the top note.
 (define-transform (strum seconds)
+  "Spread the notes of each chord out in time, as a strummed guitar does: each note
+   starts seconds after the one below it. A negative time strums downwards in pitch,
+   from the top note: (strum 0.03 pat)."
   (studio:make-pattern
    (lambda (from end)
      (let ((haps (query pat from end)))
@@ -1246,9 +1363,7 @@
     (+ *studio:clock-time*
        (* *studio:frames-per-second* (/ (- (studio:exact cycle) *studio:clock-cycle*) *studio:cps*)))))
 
-;; The echo's time in beats (four to the cycle), which follows the tempo:
-;; (delay-beats 3/4) is a dotted eighth note. (master 'delay-time ...) sets
-;; it in seconds, and stops it following.
+;; the echo's time in beats (see delay-beats), or #f when it is set in seconds
 (define *studio:delay-beats* #f)
 
 (define studio:set-delay-time
@@ -1259,13 +1374,16 @@
 
 (define delay-beats
   (lambda (beats)
+    "Set the echo's time in beats, four to the cycle, so that it follows the tempo:
+     (delay-beats 3/4) is a dotted eighth note. (master 'delay-time ...) sets it in
+     seconds, and stops it following."
     (set! *studio:delay-beats* (if (and (number? beats) (> beats 0)) beats #f))
     (studio:set-delay-time)
     beats))
 
-;; set (or with no argument, get) the tempo in cycles per second
 (define cps
   (lambda args
+    "Set the tempo in cycles per second, or with no argument return it: (cps 0.6)."
     (if (and (pair? args) (number? (car args)) (> (car args) 0))
         (begin
           ;; the new tempo takes over from the last cycle which was queued
@@ -1277,9 +1395,10 @@
           (studio:set-delay-time)))
     *studio:cps*))
 
-;; the tempo in beats per minute, at four beats to the cycle
 (define bpm
   (lambda args
+    "Set the tempo in beats per minute, at four beats to the cycle, or with no
+     argument return it: (bpm 132)."
     (if (pair? args) (cps (/ (studio:exact (car args)) 240)))
     (* 240 *studio:cps*)))
 
@@ -1355,10 +1474,10 @@
     (set! *studio:clock-running* #f)
     #t))
 
-;; play a pattern under a name, replacing whatever had that name. The
-;; arguments are combined as `with` does.
 (define play-pattern
   (lambda (name . pats)
+    "Play a pattern under a name, replacing whatever had that name. The patterns are
+     combined as with does: (play-pattern 'bass (note '(c2 g2)) (sound 'bass))."
     (let ((pat (if (null? pats) silence (apply with pats))))
       ;; try it before letting it loose
       (query pat 0 1)
@@ -1371,6 +1490,7 @@
 
 (define stop-pattern
   (lambda (name)
+    "Stop the pattern playing under a name: (stop-pattern 'bass)."
     (set! *studio:patterns*
           (cl:remove-if (lambda (entry) (eq? (car entry) name)) *studio:patterns*))
     name))
@@ -1383,41 +1503,44 @@
 (define d6 (lambda pats (apply play-pattern 'd6 pats)))
 (define d7 (lambda pats (apply play-pattern 'd7 pats)))
 (define d8 (lambda pats (apply play-pattern 'd8 pats)))
+(for-each (lambda (slot)
+            (index:describe slot 'patterns
+                            "Play the patterns given in this slot, replacing what was there: (d1
+                             (sound '(bd sd)) (vel 0.8)). They are combined as with does."))
+          '(d1 d2 d3 d4 d5 d6 d7 d8))
 
-;; stop every pattern, and release every note
 (define hush
   (lambda ()
+    "stop every pattern, and release every note"
     (set! *studio:patterns* '())
     (studio:all-off)
     #t))
 
-;; play one cycle of a pattern, once, starting now
 (define once
   (lambda pats
+    "Play one cycle of a pattern, once, starting now: (once (sound '(bd sd))). The
+     arguments are combined as with does."
     (let* ((pat (apply with pats))
            (start (studio_now))
            (frames-per-cycle (/ *studio:frames-per-second* *studio:cps*)))
       (studio:play-span pat 0 1 (lambda (cycle) (+ start (* cycle frames-per-cycle))))
       #t)))
 
-;; In a score (see api.xtm), play a pattern from one cycle to another:
-;;
-;;   (score-begin)
-;;   (track 'drums 'kit808)
-;;   (score-pattern 0 8 (sound '(bd*2 sd)))
-;;   (score-end)
 (define score-pattern
   (lambda (from to . pats)
+    "In a score, play a pattern from cycle from to cycle to: (score-pattern 0 8
+     (sound '(bd*2 sd))) between (score-begin) and (score-end). The patterns after to
+     are combined as with does."
     (let ((pat (apply with pats))
           (frames-per-cycle (/ *studio:frames-per-second* *studio:cps*)))
       (studio:play-span pat (studio:exact from) (studio:exact to)
                         (lambda (cycle) (+ *studio:score-start* (* cycle frames-per-cycle))))
       #t)))
 
-;; the events of a pattern's first cycle (or the cycles from from to end), for
-;; seeing what a pattern does
 (define show
   (lambda (pat . span)
+    "Print the events of a pattern's first cycle, or of the cycles from from to end,
+     to see what it does: (show pat) or (show pat 0 4)."
     (let ((from (if (pair? span) (car span) 0))
           (end (if (and (pair? span) (pair? (cdr span))) (cadr span) 1)))
       (for-each

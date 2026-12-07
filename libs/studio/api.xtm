@@ -41,6 +41,8 @@
     (set! *studio:instruments*
           (cons (list name doc params presets sounds)
                 (cl:remove-if (lambda (entry) (eq? (car entry) name)) *studio:instruments*)))
+    ;; a track which has this instrument already has its new parameters
+    (studio:publish-tracks)
     name))
 
 (define studio:instrument-info
@@ -182,6 +184,9 @@
 
 (define track
   (lambda (name instrument . preset-name)
+    "Put an instrument on a track called name, loading it if need be: (track 'bass
+     'acid). A preset name starts it from that preset: (track 'bass 'acid 'squelchy).
+     Evaluating the same form again leaves the instrument playing."
     (if (studio:load-instrument instrument)
         (let ((i (or (studio:track-index name) (studio:free-track-index))))
           (cond ((not i)
@@ -193,6 +198,7 @@
                      (begin
                        (studio_set_instrument i (studio:make-instance instrument))
                        (vector-set! *studio:tracks* i (list name instrument))
+                       (studio:publish-tracks)
                        ;; a new track is silent if others are soloed
                        (if (pair? *studio:solo*) (studio:apply-solo))))
                  (if (not (null? preset-name))
@@ -200,8 +206,6 @@
                  name)))
         #f)))
 
-;; Hear only the tracks named: (solo 'drums 'bass). (solo) with no names, or
-;; (unsolo), brings the rest back. A track's own mute still applies.
 (define *studio:solo* '())
 
 (define studio:apply-solo
@@ -215,6 +219,8 @@
 
 (define solo
   (lambda names
+    "Hear only the tracks named: (solo 'drums 'bass). With no names it brings the
+     rest back, as unsolo does. A track's own mute still applies."
     (let ((unknown (cl:remove-if studio:track-index names)))
       (if (pair? unknown)
           (studio:error "there is no track called" (car unknown))
@@ -223,12 +229,15 @@
             (studio:apply-solo)
             names)))))
 
-(define unsolo (lambda () (solo)))
+(define unsolo
+  (lambda ()
+    "Bring back the tracks which solo silenced."
+    (solo)))
 
-;; make a track's instrument afresh. Use this after changing an instrument's
-;; code, so that the track picks up the new version.
 (define reload
   (lambda (name)
+    "Make a track's instrument afresh, so that the track picks up the new version
+     after the instrument's code has changed: (reload 'bass)."
     (let ((i (studio:track-index name)))
       (if (not i)
           (studio:error "there is no track called" name)
@@ -238,17 +247,20 @@
 
 (define untrack
   (lambda (name)
+    "Remove a track and free its slot: (untrack 'bass)."
     (let ((i (studio:track-index name)))
       (if i
           (begin
             (studio_clear_track i)
             ;; the next track to use this slot starts with a clean mixer strip
             (studio_reset_strip i)
-            (vector-set! *studio:tracks* i #f)))
+            (vector-set! *studio:tracks* i #f)
+            (studio:publish-tracks)))
       name)))
 
 (define tracks
   (lambda ()
+    "List the tracks in use, with their slot numbers and instruments."
     (dotimes (i *studio:num-tracks*)
       (if (vector-ref *studio:tracks* i)
           (studio:say i (car (vector-ref *studio:tracks* i)) "--" (cadr (vector-ref *studio:tracks* i)))))
@@ -325,6 +337,9 @@
 
 (define ctl
   (lambda (track-name . params-and-values)
+    "Set parameters of a track's instrument or its mixer strip, now: (ctl 'bass
+     'cutoff 800 'reverb 0.3). Take the track's name, then names and values in pairs.
+     The name master sets the master bus."
     (let loop ((lst params-and-values))
       (if (and (pair? lst) (pair? (cdr lst)))
           (begin
@@ -334,6 +349,9 @@
 
 (define master
   (lambda params-and-values
+    "Set parameters of the master bus, now: (master 'reverb-size 0.8 'delay-feedback
+     0.5). A delay-time in seconds stops the delay following the tempo (see
+     delay-beats)."
     ;; a delay time in seconds stops the delay following the tempo (see
     ;; delay-beats in pattern.xtm)
     (if (and (memq 'delay-time params-and-values) (defined? '*studio:delay-beats*))
@@ -370,6 +388,8 @@
 
 (define preset
   (lambda (track-name preset-name)
+    "Set every parameter of a track's instrument to a preset, starting from the
+     defaults: (preset 'bass 'rubber)."
     (studio:preset-at (studio_now) track-name preset-name)))
 
 (define studio:print-params
@@ -385,6 +405,9 @@
 
 (define params
   (lambda (track-name)
+    "Print a track's parameters with their values and descriptions, its instrument's
+     and then its mixer strip's: (params 'bass). The name master lists the master
+     bus's."
     (if (eq? track-name 'master)
         (studio:print-params 'master *studio:master-params*)
         (let ((instrument (studio:track-instrument track-name)))
@@ -399,6 +422,8 @@
 
 (define presets
   (lambda (name)
+    "The names of an instrument's presets, as a list: (presets 'acid) or, by track
+     name, (presets 'bass)."
     (let ((instrument (or (studio:track-instrument name) name)))
       (if (studio:load-instrument instrument)
           (map car (studio:instrument-presets instrument))
@@ -406,6 +431,8 @@
 
 (define sounds
   (lambda (name)
+    "The names of the sounds of an instrument such as a drum kit, as a list: (sounds
+     'kit808) or, by track name, (sounds 'drums)."
     (let ((instrument (or (studio:track-instrument name) name)))
       (if (studio:load-instrument instrument)
           (map car (studio:instrument-sounds instrument))
@@ -419,10 +446,10 @@
                    (sys:directory-list (string-append (sys:share-dir) "/libs/studio/instruments"))))
              (lambda (a b) (string<? (symbol->string a) (symbol->string b))))))
 
-;; list the instruments in libs/studio/instruments. This reads each file's
-;; description without compiling it, so it's quick.
 (define instruments
   (lambda ()
+    "List the instruments in libs/studio/instruments, each with its description. This
+     reads each file without compiling it, so it is quick."
     (for-each
      (lambda (name)
        (let* ((text (or (sys:slurp-file (string-append (sys:share-dir) "/" (studio:instrument-file name))) ""))
@@ -458,36 +485,35 @@
                          pitch velocity))
           (studio:error "there is no track called" track-name)))))
 
-;; (note-on 'bass 36 0.8 0.5)               pitch, velocity, seconds
-;; (note-on 'bass 36 0.8)                   held until (note-off 'bass 36)
-;; (note-on 'bass 36 0.8 0.5 'cutoff 900)   with parameters of its own
 (define note-on
   (lambda (track-name pitch velocity . more)
+    "Play a note on a track, now: pitch as a MIDI note number, velocity 0.0 to 1.0,
+     and length in seconds: (note-on 'bass 36 0.8 0.5). Without a length the note is
+     held until (note-off 'bass 36). Names and values after that are parameters for
+     this note alone: (note-on 'bass 36 0.8 0.5 'cutoff 900)."
     (if (and (pair? more) (number? (car more)))
         (apply studio:note-at (studio_now) track-name pitch velocity (car more) (cdr more))
         (apply studio:note-at (studio_now) track-name pitch velocity #f more))))
 
-;; release a held note (every voice of the track which is playing the pitch)
 (define note-off
   (lambda (track-name pitch)
+    "Release a held note: every voice of the track which is playing the pitch.
+     (note-off 'bass 36)."
     (let ((i (studio:track-index track-name)))
       (if i
           (studio:send (studio_now) studio:event-note-off i 0 pitch 0.0)
           (studio:error "there is no track called" track-name)))))
 
-;; Play a note from code which runs on Extempore's beat clock (*metro*), where
-;; a variable called `beat` is in scope: a temporal recursion, or the :>
-;; pattern language in libs/core/pattern-language.xtm. It takes what the older
-;; `play` macro takes, with a track's name in place of an instrument: pitch,
-;; velocity (0 to 127) and a length in beats, with an optional offset in beats
-;; first.
-;;
-;;   (:> A 4 0 (play-on 'bass @1 80 dur) '(36 36 39 48))
-;;
 ;; The two pattern languages don't share a session well. That file (and the
 ;; libraries it loads) defines rev, sub, scale, chord, choose and d1 to d8 for
 ;; its own purposes, so whichever is loaded second takes those names.
 (define-macro (play-on . args)
+  "Play a note from code which runs on Extempore's beat clock (*metro*), where a
+   variable called beat is in scope: a temporal recursion, or the :> pattern language
+   in libs/core/pattern-language.xtm. It takes what the older play macro takes, with
+   a track's name in place of an instrument: pitch, velocity (0 to 127) and a length
+   in beats, with an optional offset in beats first: (:> A 4 0 (play-on 'bass @1 80
+   dur) '(36 36 39 48))."
   (let* ((offset? (> (length args) 4))
          (offset (if offset? (car args) 0))
          (rest (if offset? (cdr args) args)))
@@ -505,13 +531,12 @@
 
 (define studio:start
   (lambda ()
+    "Start the studio's audio: (studio:start). Call it once, after loading the
+     studio."
     (dsp:set! studio_dsp)
     (log:emit 'info 'studio "Ready. (instruments) lists what you can put on a track.")
     #t))
 
-;; how is the mix going? Prints each track's level since the last time this
-;; was called, in dB below full scale: its average (RMS) level, which is
-;; roughly how loud it sounds, and its peak. Then the master bus's peak.
 (define studio:db
   (lambda (x)
     (if (< x 0.00001)
@@ -520,6 +545,9 @@
 
 (define levels
   (lambda ()
+    "Print each track's level since the last call, in dB below full scale: its
+     average (RMS) level, which is roughly how loud it sounds, and its peak. Then the
+     master bus's peak."
     (dotimes (i *studio:num-tracks*)
       (if (vector-ref *studio:tracks* i)
           (let ((name (car (vector-ref *studio:tracks* i)))
@@ -559,6 +587,8 @@
 
 (define score-begin
   (lambda ()
+    "Start a score. Nothing plays until (score-end), and the times given to
+     score-note and the others are seconds from this point."
     (studio_hold)
     ;; the score starts a twentieth of a second after the clock does, so that
     ;; nothing at time zero is caught by the clock starting up
@@ -571,23 +601,29 @@
 
 (define score-note
   (lambda (seconds track-name pitch velocity duration . params-and-values)
+    "Queue a note at a time in seconds from the start of the score, with the
+     arguments of note-on after it: (score-note 0.0 'bass 36 0.8 0.2)."
     (apply studio:note-at (studio:score-time seconds) track-name pitch velocity duration
            params-and-values)))
 
 (define score-ctl
   (lambda (seconds track-name param value)
+    "Queue a parameter change at a time in seconds from the start of the score:
+     (score-ctl 1.0 'bass 'cutoff 900)."
     (studio:ctl-at (studio:score-time seconds) track-name param value)))
 
 (define score-preset
   (lambda (seconds track-name preset-name)
+    "Queue a preset at a time in seconds from the start of the score: (score-preset
+     2.0 'bass 'rubber)."
     (studio:preset-at (studio:score-time seconds) track-name preset-name)))
 
-;; print (levels) this many seconds into the score: a way to check a mix
-;; which is being rendered to a file
 (define *studio:score-level-times* '())
 
 (define score-levels
   (lambda (seconds)
+    "Print (levels) this many seconds into the score, which is a way to check a mix
+     being rendered to a file: (score-levels 30)."
     (set! *studio:score-level-times* (cons seconds *studio:score-level-times*))
     #t))
 
@@ -598,6 +634,8 @@
 
 (define score-end
   (lambda ()
+    "End a score and let it play: everything queued since (score-begin) is released,
+     and the studio's audio is started if it was not."
     (studio:start)
     (studio_release)
     (if (> (studio_dropped_event_count) 0)
@@ -609,26 +647,167 @@
     (set! *studio:score-level-times* '())
     #t))
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; what an editor completes ;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The names which the arguments of the functions here take are published as
+;; sets (runtime/index.xtm), for an editor to complete and describe:
+;;
+;;   studio:instruments         every instrument in libs/studio/instruments
+;;   studio:presets/acid        an instrument's presets, loaded or not
+;;   studio:tracks              the tracks
+;;   studio:master              master, which ctl and params take as well
+;;   studio:track-params/bass   a track's parameters: its instrument's, then
+;;                              its mixer strip's (and master's own)
+;;   studio:track-presets/bass  its instrument's presets
+;;   studio:sounds              what (sound ...) can name: a track, or a sound
+;;                              of a track's instrument
+;;   studio:params              what (param ...) can name: a parameter of any
+;;                              track
+;;
+;; The tracks' sets are published again whenever a track is made or removed.
+
+;; a parameter's value as it is shown: to four decimal places at most
+(define studio:shown
+  (lambda (value)
+    (if (number? value)
+        (number->string (/ (round (* 10000.0 value)) 10000.0))
+        (#_format #f "~A" value))))
+
+;; an instrument's parameters (name index default doc) as a set's values
+(define studio:param-values
+  (lambda (params)
+    (map (lambda (p)
+           (list (car p) (string-append "default " (studio:shown (caddr p))) (cadddr p)))
+         params)))
+
+;; presets (name (param value) ...) as a set's values
+(define studio:preset-values-of
+  (lambda (presets)
+    (map (lambda (preset)
+           (list (car preset) #f
+                 (string-join (map (lambda (pv)
+                                     (string-append (symbol->string (car pv)) " " (studio:shown (cadr pv))))
+                                   (cdr preset))
+                              ", ")))
+         presets)))
+
+;; An instrument file's (def-instrument ...) form, read without evaluating
+;; anything, or #f.
+(define studio:read-description
+  (lambda (name)
+    (let* ((text (sys:slurp-file (string-append (sys:share-dir) "/" (studio:instrument-file name))))
+           (at (and text (string-position "(def-instrument" text))))
+      (and at
+           (*s7-catch* #t
+                       (lambda ()
+                         (let* ((port (open-input-string (substring text at (string-length text))))
+                                (form (read port)))
+                           (close-input-port port)
+                           (and (pair? form) (list? form) (> (length form) 2) form)))
+                       (lambda (tag info) #f))))))
+
+;; every instrument there is, and its presets
+(define studio:publish-instruments
+  (lambda ()
+    (let ((described (cl:remove-if not (map studio:read-description (studio:instrument-names)))))
+      (index:publish "studio:instruments"
+                     (map (lambda (form)
+                            (list (cadr form) #f (if (string? (caddr form)) (caddr form) #f)))
+                          described))
+      (for-each (lambda (form)
+                  (let ((presets (assoc 'presets (cdddr form))))
+                    (index:publish (string-append "studio:presets/" (symbol->string (cadr form)))
+                                   (if presets (studio:preset-values-of (cdr presets)) '()))))
+                described))))
+
+;; the tracks whose sets are published
+(define *studio:published-tracks* '())
+
+(define studio:publish-tracks
+  (lambda ()
+    (let* ((slots (cl:remove-if not (vector->list *studio:tracks*)))
+           (set-of (lambda (kind track) (string-append "studio:track-" kind "/" (symbol->string track))))
+           (strip (studio:param-values *studio:strip-params*))
+           ;; SETS (lists of values) as one, without a name twice
+           (union (lambda (sets)
+                    (let loop ((values (apply append sets)) (seen '()) (acc '()))
+                      (cond ((null? values) (reverse acc))
+                            ((member (caar values) seen) (loop (cdr values) seen acc))
+                            (else (loop (cdr values) (cons (caar values) seen) (cons (car values) acc))))))))
+      ;; a track which has gone takes its sets with it
+      (for-each (lambda (track)
+                  (index:publish (set-of "params" track) '())
+                  (index:publish (set-of "presets" track) '()))
+                *studio:published-tracks*)
+      (set! *studio:published-tracks* (map car slots))
+      (index:publish "studio:tracks"
+                     (map (lambda (slot)
+                            (list (car slot) (symbol->string (cadr slot))
+                                  (studio:instrument-doc (cadr slot))))
+                          slots))
+      (for-each (lambda (slot)
+                  (index:publish (set-of "params" (car slot))
+                                 (append (studio:param-values (studio:instrument-params (cadr slot)))
+                                         strip))
+                  (index:publish (set-of "presets" (car slot))
+                                 (studio:preset-values-of (studio:instrument-presets (cadr slot)))))
+                slots)
+      (index:publish "studio:sounds"
+                     (union (cons (map (lambda (slot) (list (car slot) (symbol->string (cadr slot)) #f))
+                                       slots)
+                                  ;; the newest track's sound is the one a
+                                  ;; name plays (studio:resolve-sound)
+                                  (map (lambda (slot)
+                                         (map (lambda (sound)
+                                                (list (car sound)
+                                                      (string-append "on " (symbol->string (car slot)))
+                                                      #f))
+                                              (studio:instrument-sounds (cadr slot))))
+                                       (reverse slots)))))
+      (index:publish "studio:params"
+                     (union (append (map (lambda (slot)
+                                           (studio:param-values (studio:instrument-params (cadr slot))))
+                                         slots)
+                                    (list strip)))))))
+
+(index:publish "studio:master" '((master "the master bus" #f)))
+(index:publish "studio:track-params/master" (studio:param-values *studio:master-params*))
+(studio:publish-instruments)
+(studio:publish-tracks)
+
+(index:arguments 'track '("studio:tracks" "studio:instruments" "studio:presets/{1}"))
+(index:arguments 'untrack '("studio:tracks"))
+(index:arguments 'reload '("studio:tracks"))
+(index:arguments 'solo '() '("studio:tracks"))
+(index:arguments 'ctl '(("studio:tracks" "studio:master")) '("studio:track-params/{0}" #f))
+(index:arguments 'master '() '("studio:track-params/master" #f))
+(index:arguments 'params '(("studio:tracks" "studio:master")))
+(index:arguments 'preset '("studio:tracks" "studio:track-presets/{0}"))
+(index:arguments 'presets '(("studio:tracks" "studio:instruments")))
+(index:arguments 'sounds '(("studio:tracks" "studio:instruments")))
+;; a note's length is optional, so its parameters' names start at either place
+(index:arguments 'note-on '("studio:tracks" #f #f) '("studio:track-params/{0}"))
+(index:arguments 'note-off '("studio:tracks"))
+(index:arguments 'score-note '(#f "studio:tracks" #f #f #f) '("studio:track-params/{1}" #f))
+(index:arguments 'score-ctl '(#f "studio:tracks" "studio:track-params/{1}"))
+(index:arguments 'score-preset '(#f "studio:tracks" "studio:track-presets/{1}"))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; describing instruments ;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; (def-instrument name
-;;   "one line describing it"
-;;   (params (param-name default "what it does") ...)
-;;   (presets (preset-name (param-name value) ...) ...)
-;;   (sounds (sound-name pitch) ...))
-;;
-;; The presets and sounds clauses are optional. For an instrument called acid
-;; with a parameter called cutoff, def-instrument defines
-;;
-;;   (acid_cutoff p)    an xtlang macro: the value of cutoff in the parameter array p
-;;   (acid_nparams)     an xtlang macro: the number of parameters
-;;   (acid_defaults p)  an xtlang function: set every parameter to its default
-;;
-;; and expects the file to go on to define acid_make, an xtlang function of no
-;; arguments which returns a new Inst*.
 (define-macro (def-instrument name doc . clauses)
+  "Describe an instrument, in its file: (def-instrument name \"one line describing
+   it\" (params (param-name default \"what it does\") ...) (presets (preset-name
+   (param-name value) ...) ...) (sounds (sound-name pitch) ...)). The presets and
+   sounds clauses are optional. For an instrument called acid with a parameter called
+   cutoff, it defines the xtlang macro (acid_cutoff p), the value of cutoff in the
+   parameter array p, the macro (acid_nparams), the number of parameters, and the
+   function (acid_defaults p), which sets every parameter to its default. The file
+   goes on to define acid_make, an xtlang function of no arguments which returns a
+   new Inst*."
   (let* ((clause (lambda (key)
                    (let ((c (assoc key clauses)))
                      (if c (cdr c) '()))))

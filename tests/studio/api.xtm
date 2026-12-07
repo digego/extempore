@@ -222,3 +222,64 @@
 (bpm 120)
 (run_studio 0.01)
 (xtmtest-result (studio:param-value 'master 'delay-time) 0.25 "until-the-time-is-set-in-seconds")
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; what an editor completes ;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; the values a cursor in quoted data could complete, as an argument (from 0)
+;; of a call of head with these arguments before it
+(define completed
+  (lambda (head argument . before)
+    (map car (car (index:completions "" (list head argument before #t))))))
+
+(define completes?
+  (lambda (name values)
+    (list? (member name values))))
+
+(track 'ed-bass 'acid)
+(track 'ed-kit 'kit909)
+(xtmtest-result (completes? "ed-bass" (completed "ctl" 0)) #t "ctl-takes-a-track")
+(xtmtest-result (completes? "master" (completed "ctl" 0)) #t "or-master")
+(xtmtest-result (completes? "master" (completed "solo" 0)) #f "which-is-no-track")
+(xtmtest-result (list-head (completed "ctl" 1 "'ed-bass") 3) '("wave" "tune" "cutoff")
+                "then-its-instruments-parameters")
+(xtmtest-result (completes? "reverb" (completed "ctl" 1 "'ed-bass")) #t "and-its-mixer-strips")
+(xtmtest-result (completed "ctl" 3 "'ed-bass" "'cutoff" "800") (completed "ctl" 1 "'ed-bass")
+                "and-again-after-each-value")
+(xtmtest-result (completed "ctl" 2 "'ed-bass" "'cutoff") '() "a-value-is-anything")
+(xtmtest-result (completes? "cutoff" (completed "ctl" 1 "'ed-kit")) #f "a-kit-has-no-cutoff")
+(xtmtest-result (car (completed "ctl" 1 "'master")) "gain" "master-has-its-own-parameters")
+(xtmtest-result (completed "master" 0) (completed "ctl" 1 "'master") "which-master-takes-too")
+(xtmtest-result (completes? "squelchy" (completed "preset" 1 "'ed-bass")) #t "preset-takes-a-preset")
+(xtmtest-result (completes? "cutoff" (completed "note-on" 4 "'ed-bass" "36" "0.8" "0.5")) #t
+                "a-note-takes-parameters")
+(xtmtest-result (completes? "cutoff" (completed "param" 0)) #t "param-takes-any-tracks-parameter")
+(xtmtest-result (completes? "ed-bass" (completed "sound" 0)) #t "sound-takes-a-track")
+(xtmtest-result (completes? "bd" (completed "sound" 0)) #t "or-a-sound-of-a-kit")
+
+;; an instrument and its presets complete before it is loaded
+(xtmtest-result (studio:instrument-info 'flute) #f "the-flute-isnt-loaded")
+(xtmtest-result (completes? "flute" (completed "track" 1 "'wind")) #t "track-takes-an-instrument")
+(xtmtest-result (pair? (completed "track" 2 "'wind" "'flute")) #t "and-one-of-its-presets")
+(xtmtest-result (studio:instrument-info 'flute) #f "and-still-isnt")
+
+(untrack 'ed-bass)
+(xtmtest-result (completes? "ed-bass" (completed "ctl" 0)) #f "a-track-which-is-removed-is-gone")
+(xtmtest-result (completed "ctl" 1 "'ed-bass") '() "with-its-parameters")
+(xtmtest-result (completes? "ed-kit" (completed "ctl" 0)) #t "and-the-others-stay")
+(untrack 'ed-kit)
+
+;; what a hover shows
+(define known
+  (lambda (name key)
+    (let ((entry (assq key (index:lookup name #f))))
+      (and entry (cdr entry)))))
+
+(xtmtest-result (string? (known "ctl" 'doc)) #t "a-function-has-a-docstring")
+(xtmtest-result (known "ctl" 'args) '(track-name . params-and-values) "and-its-arguments")
+(xtmtest-result (string? (known "fast" 'doc)) #t "a-transformation-has-one")
+(xtmtest-result (known "vel" 'args) '(pattern) "a-control-is-described")
+(xtmtest-result (string? (known "d4" 'doc)) #t "and-a-pattern-slot")
+(xtmtest-result (regex:match? (known "ctl" 'file) "libs/studio/api.xtm$") #t
+                "and-all-of-them-have-a-place")

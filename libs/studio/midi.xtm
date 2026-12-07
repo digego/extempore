@@ -49,10 +49,11 @@
         (if input? (midi-in port) (midi-out port))
         port)))
 
-;; (midi-track 'lead "mini")      channel 1
-;; (midi-track 'lead "mini" 3)
 (define midi-track
   (lambda (name port . channel)
+    "Make a track which plays an external MIDI synth: (midi-track 'lead \"mini\" 3).
+     The port is a name (part of an output's name, in any case) or a port, and the
+     channel, 1 to 16, is 1 if left out."
     (let ((out (studio:midi-port port #f)))
       (if (not out)
           #f
@@ -65,10 +66,11 @@
                       name)
                     #f)))))))
 
-;; (midi-controls 'lead '((cutoff 43) (resonance 44))): names for controllers,
-;; in place of any the track had
 (define midi-controls
   (lambda (name controls)
+    "Give a MIDI track's controllers names, in place of any it had: (midi-controls
+     'lead '((cutoff 43) (resonance 44))) lets (ctl 'lead 'cutoff 0.7) set controller
+     43."
     (set! *studio:param-aliases*
           (cons (cons name
                       (map (lambda (c)
@@ -83,12 +85,15 @@
 
 (define midi-offset
   (lambda (name seconds)
+    "Hold a MIDI track's messages back by this many seconds: (midi-offset 'lead
+     0.012)."
     (ctl name 'offset seconds)))
 
-;; (midi-route "keystep" 'keys)     every channel
-;; (midi-route "keystep" 'keys 2)   channel 2
 (define midi-route
   (lambda (port track-name . channel)
+    "Play a track from a MIDI input, on every channel or only the channel given (1 to
+     16): (midi-route \"keystep\" 'keys 2). Routing a port stops any midi-listen on
+     it."
     (let ((in (studio:midi-port port #t))
           (i (studio:track-index track-name)))
       (cond ((not in) #f)
@@ -99,11 +104,12 @@
                  track-name
                  (studio:error "too many MIDI routes are in use")))))))
 
-;; (midi-map "keystep" 74 'keys 'cutoff 200 8000): the controller sets the
-;; track's parameter, from the first value (at 0) to the second (at 127). The
-;; port must be routed (to any track) for its controllers to be read.
 (define midi-map
   (lambda (port controller track-name param lo hi)
+    "Let a MIDI controller set a track's parameter, from the first value (at
+     controller value 0) to the second (at 127): (midi-map \"keystep\" 74 'keys
+     'cutoff 200 8000). The port must be routed, to any track, for its controllers to
+     be read."
     (let ((in (studio:midi-port port #t))
           (i (if (eq? track-name 'master) 0 (studio:track-index track-name)))
           (where (studio:find-param track-name param)))
@@ -114,9 +120,15 @@
              param)
             (else (studio:error "too many MIDI controllers are mapped"))))))
 
-;; stop a port playing anything, and forget its controllers
 (define midi-unroute
   (lambda (port)
+    "stop a port playing anything, and forget its controllers"
     (let ((in (studio:midi-port port #t)))
       (if in (studio_midi_unroute in))
       #t)))
+
+(index:arguments 'midi-track '("studio:tracks"))
+(index:arguments 'midi-controls '("studio:tracks"))
+(index:arguments 'midi-offset '("studio:tracks"))
+(index:arguments 'midi-route '(#f "studio:tracks"))
+(index:arguments 'midi-map '(#f #f ("studio:tracks" "studio:master") "studio:track-params/{2}"))
