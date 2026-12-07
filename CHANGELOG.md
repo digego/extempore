@@ -61,6 +61,16 @@ being typed, through the editor's language server (which asks the editor with
 second performer, or a coding agent, working in the file someone has open.
 `extempore status` lists the editors which are connected.
 
+Some of the older Scheme tools in `libs/core` work again. `close-note-gate`
+releases a note (it scheduled a function which didn't exist), `set_lfo1` to
+`set_lfo4` set an LFO's amplitude and frequency when given two numbers,
+`fixed-chord` takes its optional list of indexes, `pc:from-steps` returns pitch
+classes from 0 to 11 (it wrapped at 7), and `pc:make-chord` returns a smaller
+chord where its range hasn't room for the pitches asked for (it raised an
+error). `set-chord` sets `*root*`, `*chord*` and `*scale*`, which the pattern
+language reads; it used to set `root`, `chord` and `scale`, and so replaced the
+pattern language's `scale` function.
+
 An eval which only logs a warning has worked: `extempore send` exits 0 for it
 (it used to exit 1), and an editor on the language server shows the warning
 beside the value. One which logs an error has failed, as before, and nREPL now
