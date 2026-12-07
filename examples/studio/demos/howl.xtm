@@ -1,0 +1,74 @@
+;;; howl.xtm -- a tour of the howl's presets
+
+;; Evaluate the whole file to hear the feedback loop sing, jump between
+;; harmonics, quarrel with itself and choke, or render it to a file:
+;;
+;;   extras/studio/render examples/studio/demos/howl.xtm /tmp/howl.wav 74
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(track 'howl 'howl)
+(score-ctl 0 'howl 'reverb 0.2)
+
+;; sing: one note, while the filter is moved up by hand, and the tone jumps
+;; from harmonic to harmonic; then it is driven harder
+(score-preset 0.0 'howl 'sing)
+(score-note 0.0 'howl 36 0.8 9.5)
+(score-ctl 1.5 'howl 'cutoff 400.0)
+(score-ctl 2.5 'howl 'cutoff 200.0)
+(score-ctl 3.5 'howl 'cutoff 600.0)
+(score-ctl 4.5 'howl 'cutoff 1300.0)
+(score-ctl 5.5 'howl 'cutoff 2400.0)
+(score-ctl 6.5 'howl 'cutoff 900.0)
+(score-ctl 7.5 'howl 'drive 0.8)
+(score-ctl 8.5 'howl 'drive 1.0)
+
+;; overblow: the filter going up and down by itself, under a chord
+(score-preset 11.0 'howl 'overblow)
+(for-each (lambda (pitch) (score-note 11.0 'howl pitch 0.7 6.0)) '(36 43))
+
+;; hollow, then whistle
+(score-preset 18.5 'howl 'hollow)
+(score-note 18.5 'howl 48 0.8 1.4)
+(score-note 20.0 'howl 43 0.8 1.4)
+(score-preset 22.0 'howl 'whistle)
+(score-note 22.0 'howl 60 0.8 1.4)
+(score-note 23.5 'howl 67 0.8 1.4)
+
+;; wind: only hiss in the loop, too little gain to sing
+(score-preset 25.5 'howl 'wind)
+(for-each (lambda (pitch) (score-note 25.5 'howl pitch 0.8 5.0)) '(36 51))
+
+;; motorboat, breathe and seize: the limiter pulling the loop down, and
+;; letting it back up
+(score-preset 32.5 'howl 'motorboat)
+(score-note 32.5 'howl 36 0.8 3.5)
+(score-preset 36.5 'howl 'breathe)
+(score-note 36.5 'howl 48 0.8 7.0)
+(score-preset 44.5 'howl 'seize)
+(score-note 44.5 'howl 41 0.8 3.0)
+
+;; quarrel and shriek: two loops which can't agree
+(score-preset 48.0 'howl 'quarrel)
+(score-note 48.0 'howl 45 0.8 3.5)
+(score-preset 52.0 'howl 'shriek)
+(score-note 52.0 'howl 57 0.8 3.0)
+
+;; rumble and cathedral: long loops
+(score-preset 55.5 'howl 'rumble)
+(score-note 55.5 'howl 36 0.8 4.0)
+(score-preset 60.0 'howl 'cathedral)
+(score-note 60.0 'howl 48 0.8 6.0)
+
+;; yelp and bark: short ones
+(score-preset 68.0 'howl 'yelp)
+(score-note 68.0 'howl 60 0.8 0.2)
+(score-note 68.5 'howl 67 0.8 0.2)
+(score-note 69.0 'howl 55 0.8 0.4)
+(score-preset 70.0 'howl 'bark)
+(score-note 70.0 'howl 48 0.8 0.25)
+(score-note 70.5 'howl 48 0.8 0.25)
+(score-note 71.0 'howl 41 0.8 1.2)
+
+(score-end)

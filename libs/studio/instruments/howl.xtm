@@ -1,0 +1,203 @@
+;;; howl.xtm -- feedback: a loop with nothing going in, which sings by itself
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; A feedback instrument, in the manner of the "no-input mixer": a mixing
+;; desk with its output plugged into its own input, which has nothing to
+;; play and so plays itself. There is no oscillator. There is a loop: a short
+;; delay, a filter, and an amplifier which turns the level up and then
+;; flattens whatever is too loud. Hiss goes round the loop, and whichever
+;; frequencies come back louder than they left grow until the amplifier
+;; stops them. What is left is a tone, which nobody chose.
+;;
+;; The delay decides which tones are possible, since only a wave which fits
+;; a whole number of times into the loop comes back in step with itself. Its
+;; length follows the note, so the possible tones are the note and its
+;; harmonics (`length` makes the loop longer, and the possible tones lower
+;; and closer together). The filter decides which of those wins: the one
+;; nearest its `cutoff`. Moving the cutoff doesn't slide the pitch. The tone
+;; holds on, then cracks and jumps to the next harmonic, as a flute does
+;; when it is overblown. `sweep` and `sweep-rate` move the cutoff up and
+;; down by themselves. With `q` low the filter hardly chooses, several tones
+;; fight it out, and the result is rough and unstable.
+;;
+;; `drive` is how hard the loop is driven: just enough to sing, or far more,
+;; which squares the tone off and makes it jump sooner. `invert` turns the
+;; signal upside down each time round, so that only a wave which fits a
+;; whole number and a half times comes back in step: an octave lower, hollow,
+;; with odd harmonics only.
+;;
+;; There are two loops, one for each side, and `cross` feeds each one some
+;; of the other. Since they are a few cents apart in length (`detune`) they
+;; can't agree, and they beat, pull each other off their tones and trade
+;; places. `sag` is a slow limiter in the loop, as on a desk with a
+;; compressor across it: when the howl gets loud the gain drops until it
+;; dies, and then comes back, so the tone pulses or motorboats at a rate
+;; `sag-time` sets. `noise` is the hiss which is always going round, and at
+;; low drive it is most of what there is: a breathy, pitched wind.
+;;
+;; A note empties the loops and starts them with a burst of noise, so the
+;; same note does the same thing every time. There are four voices.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-howl)
+(define *xtmlib-studio-howl-loaded* #t)
+
+(sys:load "libs/studio/api.xtm")
+
+(def-instrument howl
+  "feedback: a delay, a filter and an overdriven amplifier in a loop, in the manner of a no-input mixer"
+  (params
+   (drive 0.4 "how hard the loop is driven, 0.0 (it only just rings) to 1.0")
+   (cutoff 900.0 "the centre of the filter in the loop, in Hz: the harmonic nearest it sings")
+   (q 2.0 "how narrow the filter is, 0.5 (several tones at once) to 12.0 (one)")
+   (track 0.0 "how far the cutoff follows the note, 0.0 to 1.0")
+   (sweep 0.0 "how far the cutoff is moved up and down, in octaves")
+   (sweep-rate 0.2 "how often it goes up and down, in Hz")
+   (length 1.0 "the length of the loop, in periods of the note, 0.5 to 16.0")
+   (invert 0.0 "1.0 turns the signal upside down each time round: an octave down, and hollow")
+   (cross 0.2 "how much of each loop goes into the other, 0.0 to 1.0")
+   (detune 8.0 "how far apart the two loops' lengths are, in cents")
+   (sag 0.0 "how far the loop's gain drops when it is loud, 0.0 to 1.0")
+   (sag-time 0.3 "how slowly the gain drops and comes back, in seconds")
+   (noise 0.02 "the hiss in the loop, 0.0 to 1.0")
+   (attack 0.05 "seconds to fade in")
+   (release 0.4 "seconds to fade out after the note ends")
+   (level 0.8 "output level"))
+  (presets
+   (sing)
+   (whistle (cutoff 2600.0) (q 8.0) (drive 0.2) (cross 0.05) (attack 0.2))
+   (overblow (sweep 2.0) (sweep-rate 0.15) (q 5.0) (cutoff 700.0) (drive 0.5))
+   (hollow (invert 1.0) (cutoff 500.0) (q 1.5) (drive 0.6))
+   (wind (drive 0.03) (noise 1.0) (q 6.0) (cutoff 1200.0) (sweep 1.0) (sweep-rate 0.1)
+         (attack 0.5) (release 1.5) (level 2.0))
+   (motorboat (sag 0.9) (sag-time 0.03) (noise 0.15) (drive 0.8) (cutoff 400.0) (q 1.0))
+   (breathe (sag 0.7) (sag-time 0.6) (noise 0.2) (drive 0.5) (cutoff 1400.0) (q 4.0) (cross 0.5))
+   (quarrel (cross 0.9) (detune 45.0) (drive 0.7) (q 0.7) (cutoff 1100.0))
+   (rumble (length 8.0) (cutoff 90.0) (q 1.0) (drive 0.7) (cross 0.4) (attack 0.3))
+   (shriek (cutoff 3500.0) (q 0.6) (drive 1.0) (cross 0.7) (detune 30.0) (sweep 1.5)
+           (sweep-rate 3.0) (level 0.7))
+   (cathedral (length 16.0) (cutoff 500.0) (q 2.0) (drive 0.6) (sweep 1.0) (sweep-rate 0.03)
+              (cross 0.6) (attack 1.0) (release 3.0))
+   (seize (sag 1.0) (sag-time 0.03) (drive 1.0) (q 0.5) (cutoff 2000.0) (cross 0.8)
+          (detune 60.0) (noise 0.2) (level 0.8))
+   (yelp (track 1.0) (cutoff 1046.0) (q 1.2) (drive 1.0) (attack 0.001) (release 0.08)
+         (sweep 1.0) (sweep-rate 4.0))
+   (bark (track 1.0) (cutoff 400.0) (q 0.8) (drive 1.0) (sag 1.0) (sag-time 0.08)
+         (attack 0.001) (release 0.05) (cross 0.5) (detune 25.0))))
+
+;;;;;;;;;;;;;;;
+;; the voice ;;
+;;;;;;;;;;;;;;;
+
+;; frames between one reading of the parameters and the next
+(bind-val HOWL_BLOCK i64 16)
+
+(bind-func howl_voice_c
+  (lambda (p:SAMPLE* index:i64)
+    (let ((longest:SAMPLE (* 0.25 SRf))
+          (da (dl_make (convert (* 0.26 SRf) i64)))
+          (db (dl_make (convert (* 0.26 SRf) i64)))
+          (seed:i64 (+ 1 index))
+          ;; the two filters' coefficients (one set, since they are tuned alike) and states
+          (a1:SAMPLE 0.0) (a2:SAMPLE 0.0) (a3:SAMPLE 0.0) (k:SAMPLE 1.0)
+          (sa1:SAMPLE 0.0) (sa2:SAMPLE 0.0) (sb1:SAMPLE 0.0) (sb2:SAMPLE 0.0)
+          (bp:SAMPLE 0.0) (lp:SAMPLE 0.0)
+          (time_a:SAMPLE 100.0) (time_b:SAMPLE 100.0)
+          (gain:SAMPLE 1.0) (sign:SAMPLE 1.0) (cross:SAMPLE 0.0)
+          (sag:SAMPLE 0.0) (sag_coeff:SAMPLE 0.0) (loud_a:SAMPLE 0.0) (loud_b:SAMPLE 0.0)
+          (slow_a:SAMPLE 0.0) (slow_b:SAMPLE 0.0)
+          (noise:SAMPLE 0.0) (level:SAMPLE 0.0)
+          (lfo:SAMPLE 0.0) (tri:SAMPLE 0.0) (g:SAMPLE 0.0) (x:SAMPLE 0.0)
+          (vel:SAMPLE 0.0) (env:SAMPLE 0.0) (attack_coeff:SAMPLE 0.0) (release_coeff:SAMPLE 0.0)
+          ;; the burst of noise which starts the loops going
+          (kick:SAMPLE 0.0) (kick_mult:SAMPLE (decay_mult 0.02))
+          (dc_l1:SAMPLE 0.0) (dc_l2:SAMPLE 0.0) (dc_r1:SAMPLE 0.0) (dc_r2:SAMPLE 0.0)
+          (dc_k:SAMPLE (dc_coeff 20.0))
+          (out_a:SAMPLE 0.0) (out_b:SAMPLE 0.0) (in_a:SAMPLE 0.0) (in_b:SAMPLE 0.0)
+          (na:SAMPLE 0.0) (nb:SAMPLE 0.0))
+      (lambda (v:Voice* out:SAMPLE*)
+        (if (voice_start? v)
+            (begin
+              (set! vel (voice_vel v))
+              (dl_clear da)
+              (dl_clear db)
+              (set! sa1 0.0) (set! sa2 0.0) (set! sb1 0.0) (set! sb2 0.0)
+              (set! loud_a 0.0) (set! loud_b 0.0) (set! slow_a 0.0) (set! slow_b 0.0)
+              (set! lfo 0.0)
+              (set! seed 22222)
+              (set! kick 1.0)))
+        (if (or (voice_start? v) (= (% (voice_age v) HOWL_BLOCK) 0))
+            (begin
+              ;; the loops' lengths, in frames (less the one the filter adds)
+              (set! x (/ (* SRf (clampf (howl_length p) 0.5 16.0)) (voice_freq v)))
+              (set! time_a (clampf (- (* x (semitones (* 0.005 (howl_detune p)))) 1.0) 2.0 longest))
+              (set! time_b (clampf (- (* x (semitones (* -0.005 (howl_detune p)))) 1.0) 2.0 longest))
+              ;; the cutoff, which a triangle wave moves up and down
+              (set! lfo (wrap01 (+ lfo (/ (* (convert HOWL_BLOCK SAMPLE) (howl_sweep_rate p)) SRf))))
+              (set! tri (- 1.0 (* 4.0 (fabs (- lfo 0.5)))))
+              (set! x (* (howl_cutoff p)
+                         (pow (/ (voice_freq v) 261.6256) (clampf (howl_track p) 0.0 1.0))
+                         (pow 2.0 (* (howl_sweep p) tri))))
+              (set! g (svf_g (clampf x 20.0 (* 0.3 SRf)) SRf))
+              (set! k (/ 1.0 (clampf (howl_q p) 0.5 12.0)))
+              (set! a1 (/ 1.0 (+ 1.0 (* g (+ g k)))))
+              (set! a2 (* g a1))
+              (set! a3 (* g a2))
+              ;; a drive of 0.0 is just under what it takes to sing
+              (set! x (clampf (howl_drive p) 0.0 1.0))
+              (set! gain (+ 0.97 (* 7.0 x x) (* 0.5 x)))
+              (set! sign (if (> (howl_invert p) 0.5) -1.0 1.0))
+              (set! cross (* 0.5 (clampf (howl_cross p) 0.0 1.0)))
+              (set! sag (* 40.0 (clampf (howl_sag p) 0.0 1.0)))
+              (set! sag_coeff (smoothing_coeff (clampf (howl_sag_time p) 0.005 10.0)))
+              (set! noise (* (howl_noise p) (howl_noise p)))
+              (set! attack_coeff (smoothing_coeff (howl_attack p)))
+              (set! release_coeff (smoothing_coeff (howl_release p)))
+              (set! level (* 0.38 (howl_level p)))))
+        (set! env (+ env (* (if (> (voice_gate v) 0.5) attack_coeff release_coeff)
+                            (- (voice_gate v) env))))
+        (set! out_a (dl_readc da time_a))
+        (set! out_b (dl_readc db time_b))
+        ;; each loop hears itself and some of the other, through its filter
+        (set! in_a (+ out_a (* cross (- out_b out_a))))
+        (set! in_b (+ out_b (* cross (- out_a out_b))))
+        ;; (with the hiss, and the burst which starts a note)
+        (set! na (noise_white seed))
+        (set! nb (noise_white seed))
+        (set! kick (* kick kick_mult))
+        (set! in_a (+ in_a (* (+ noise kick) na)))
+        (set! in_b (+ in_b (* (+ noise kick) nb)))
+        (svf_tick in_a sa1 sa2 a1 a2 a3 bp lp)
+        (set! in_a (* k bp))
+        (svf_tick in_b sb1 sb2 a1 a2 a3 bp lp)
+        (set! in_b (* k bp))
+        ;; How loud each has been lately, which turns its gain down. The
+        ;; measure is smoothed twice over, so it is late: by the time the gain
+        ;; drops the loop is already too loud, and by the time it comes back
+        ;; the loop has died. That is what makes it pulse and not just settle.
+        (set! loud_a (+ loud_a (* sag_coeff (- (fabs out_a) loud_a))))
+        (set! loud_b (+ loud_b (* sag_coeff (- (fabs out_b) loud_b))))
+        (set! slow_a (+ slow_a (* sag_coeff (- loud_a slow_a))))
+        (set! slow_b (+ slow_b (* sag_coeff (- loud_b slow_b))))
+        (dl_write da (tanh_fast (/ (* sign gain in_a) (+ 1.0 (* sag slow_a)))))
+        (dl_write db (tanh_fast (/ (* sign gain in_b) (+ 1.0 (* sag slow_b)))))
+        (set! out_a (dc_block dc_l1 dc_l2 dc_k out_a))
+        (set! out_b (dc_block dc_r1 dc_r2 dc_k out_b))
+        (frame_add_stereo out (* vel level env out_a) (* vel level env out_b))
+        (if (and (< (voice_gate v) 0.5) (< env 0.0002))
+            (voice_done v))
+        void))))
+
+(bind-func howl_make
+  (lambda ()
+    (let ((inst (inst_make "howl" 4 (howl_nparams)))
+          (i:i64 0))
+      (howl_defaults (inst_params inst))
+      (dotimes (i 4)
+        (inst_set_voice inst i (howl_voice_c (inst_voice_params inst i) i)))
+      inst)))
