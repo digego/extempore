@@ -8,11 +8,14 @@
 #include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -123,14 +126,42 @@ std::string pathFromUri(std::string_view Uri) {
     return path;
 }
 
+// /home/me/a song.xtm -> file:///home/me/a%20song.xtm (and C:\x -> file:///C:/x)
+std::string uriFromPath(std::string_view Path) {
+    std::string uri = "file://";
+    if (!Path.starts_with('/')) {
+        uri += '/';  // a Windows path starts with its drive
+    }
+    for (const char c : Path) {
+        const auto byte = static_cast<unsigned char>(c);
+        if (c == '\\') {
+            uri += '/';
+        } else if (std::isalnum(byte) || std::string_view("/-._~:").contains(c)) {
+            uri += c;
+        } else {
+            static const char* const hex = "0123456789ABCDEF";
+            uri += '%';
+            uri += hex[byte >> 4];
+            uri += hex[byte & 15];
+        }
+    }
+    return uri;
+}
+
 // True if the two paths name one file.
 bool sameFile(const std::string& A, const std::string& B) {
     std::error_code ec;
     if (std::filesystem::equivalent(A, B, ec) && !ec) {
         return true;
     }
-    return std::filesystem::path(A).lexically_normal() ==
-           std::filesystem::path(B).lexically_normal();
+    // a file which isn't there (a buffer never saved) is the same file if the
+    // two paths come to the same thing: the extempore gives a path in full
+    const auto whole = [](const std::string& Path) {
+        std::error_code failed;
+        const auto resolved = std::filesystem::weakly_canonical(Path, failed);
+        return failed ? std::filesystem::path(Path).lexically_normal() : resolved;
+    };
+    return whole(A) == whole(B);
 }
 
 // Text to add at the end of a buffer: a blank line after what is there, and a
@@ -382,8 +413,14 @@ class Server {
             respond(Id, codeActions(Params));
         } else if (Method == "textDocument/completion") {
             respond(Id, completion(Params, Lock));
+        } else if (Method == "completionItem/resolve") {
+            respond(Id, resolve(Params, Lock));
         } else if (Method == "textDocument/hover") {
             respond(Id, hover(Params, Lock));
+        } else if (Method == "textDocument/signatureHelp") {
+            respond(Id, signatureHelp(Params, Lock));
+        } else if (Method == "textDocument/definition") {
+            respond(Id, definition(Params, Lock));
         } else if (Method == "workspace/executeCommand") {
             if (!executeCommand(Id, Params)) {
                 respond(Id, nullptr);
@@ -490,8 +527,13 @@ class Server {
                  {"documentFormattingProvider", true},
                  {"documentRangeFormattingProvider", true},
                  {"codeActionProvider", true},
-                 {"completionProvider", json::Object{}},
+                 // a quote starts a value which an argument may have a set of
+                 {"completionProvider",
+                  json::Object{{"triggerCharacters", json::Array{"'"}}, {"resolveProvider", true}}},
                  {"hoverProvider", true},
+                 {"signatureHelpProvider",
+                  json::Object{{"triggerCharacters", json::Array{"(", " "}}}},
+                 {"definitionProvider", true},
                  {"executeCommandProvider",
                   json::Object{{"commands", json::Array{"extempore.eval", "extempore.evalBuffer",
                                                         "extempore.interrupt"}}}},
@@ -503,14 +545,30 @@ class Server {
     // --- what a parser can say
 
     json::Object range(const Document& Doc, std::size_t Begin, std::size_t End) const {
-        const Position begin = positionAt(Doc.text, Begin, m_utf8);
-        const Position end = positionAt(Doc.text, End, m_utf8);
+        return rangeIn(Doc.text, Begin, End);
+    }
+
+    json::Object rangeIn(std::string_view Text, std::size_t Begin, std::size_t End) const {
+        const Position begin = positionAt(Text, Begin, m_utf8);
+        const Position end = positionAt(Text, End, m_utf8);
         return json::Object{
             {"start", json::Object{{"line", std::int64_t(begin.line)},
                                    {"character", std::int64_t(begin.character)}}},
             {"end", json::Object{{"line", std::int64_t(end.line)},
                                  {"character", std::int64_t(end.character)}}},
         };
+    }
+
+    // Which of these a definition is: a function, a variable, a type or a
+    // type's alias.
+    static int definitionKind(std::string_view Text, const forms::Definition& Of, int Function,
+                              int Variable, int Type, int Alias) {
+        if (Of.head == "bind-func" || Of.head.starts_with("define-macro") ||
+            Of.head == "bind-macro" || Of.head.starts_with("bind-lib") || Of.head == "bind-poly" ||
+            Text.substr(Of.nameOffset - 1, 1) == "(") {
+            return Function;
+        }
+        return Of.head == "bind-type" ? Type : Of.head == "bind-alias" ? Alias : Variable;
     }
 
     json::Value symbols(const std::string& Uri) {
@@ -522,17 +580,7 @@ class Server {
         const Document& doc = found->second;
         for (const auto& definition : forms::definitions(doc.text)) {
             // 12 function, 13 variable, 23 struct, 5 class (a type alias)
-            int kind = 13;
-            if (definition.head == "bind-func" || definition.head.starts_with("define-macro") ||
-                definition.head == "bind-macro" || definition.head.starts_with("bind-lib") ||
-                definition.head == "bind-poly" ||
-                doc.text.substr(definition.nameOffset - 1, 1) == "(") {
-                kind = 12;
-            } else if (definition.head == "bind-type") {
-                kind = 23;
-            } else if (definition.head == "bind-alias") {
-                kind = 5;
-            }
+            const int kind = definitionKind(doc.text, definition, 12, 13, 23, 5);
             result.push_back(json::Object{
                 {"name", json::fixUTF8(std::string(definition.name))},
                 {"detail", std::string(definition.head)},
@@ -709,49 +757,243 @@ class Server {
         return {begin, end};
     }
 
+    // The call the cursor at Offset is in, as a completions or lookup request
+    // takes it.
+    static void addCall(bencode::Dict& Message, std::string_view Text, std::size_t Offset) {
+        const auto call = forms::callAt(Text, Offset);
+        if (!call || call->head.empty()) {
+            return;
+        }
+        Message["extempore/head"] = bencode::Value(call->head);
+        Message["extempore/arg"] = bencode::Value(std::int64_t(call->argument));
+        bencode::List before;
+        for (const auto argument : call->before) {
+            before.emplace_back(argument);
+        }
+        Message["extempore/before"] = bencode::Value(std::move(before));
+        if (call->quoted) {
+            Message["extempore/quoted"] = bencode::Value(1);
+        }
+    }
+
+    // What the extempore knows of a name (the info of a lookup), and the name
+    // it knows it by: osc:[double,double]* is osc with its type, and sys:load
+    // is one name, so the whole of it is asked for first. With a Text and an
+    // Offset, the name is where that cursor is.
+    struct Known {
+        std::string name;
+        bencode::Dict info;
+        std::string field(const char* Key) const {
+            return std::string(bencode::findString(info, Key));
+        }
+    };
+    std::optional<Known> lookup(const std::string& Uri, std::string Name,
+                                std::unique_lock<std::mutex>& Lock, std::string_view Text = {},
+                                std::size_t Offset = 0) {
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            bencode::Dict message{{"op", bencode::Value("lookup")}, {"sym", bencode::Value(Name)}};
+            if (!Text.empty()) {
+                addCall(message, Text, Offset);
+            }
+            auto reply = ask(Uri, std::move(message), Lock);
+            const bencode::Value* info = reply ? bencode::find(*reply, "info") : nullptr;
+            if (info && info->isDict()) {
+                return Known{std::move(Name), info->dict};
+            }
+            const auto colon = Name.find(':');
+            if (!reply || colon == std::string::npos || colon == 0) {
+                break;
+            }
+            Name.erase(colon);
+        }
+        return std::nullopt;
+    }
+
+    // (name arg ...) for a function, and the name alone for anything else
+    static std::string signature(const Known& Of) {
+        const std::string args = Of.field("arglists-str");
+        if (args.size() > 2) {
+            return "(" + Of.name + " " + args.substr(1);
+        }
+        return args == "()" ? "(" + Of.name + ")" : Of.name;
+    }
+
+    // What is shown of a name: how it is called and its type (or for a value
+    // an argument can take, its detail), what kind of thing it is, and its
+    // documentation.
+    static std::string described(const Known& Of) {
+        std::string text = "```extempore\n" + signature(Of);
+        const std::string type = Of.field("extempore/type");
+        if (const std::string& note = type.empty() ? Of.field("extempore/detail") : type;
+            !note.empty()) {
+            text += "  ; " + note;
+        }
+        text += "\n```";
+        if (const std::string kind = Of.field("extempore/kind"); !kind.empty() && kind != "value") {
+            text += "\n\n" + kind;
+        }
+        if (const std::string doc = Of.field("doc"); !doc.empty()) {
+            text += "\n\n" + doc;
+        }
+        return text;
+    }
+
+    static json::Object markdown(const std::string& Text) {
+        return json::Object{{"kind", "markdown"}, {"value", json::fixUTF8(Text)}};
+    }
+
+    // Completions come in the order they are sent: the values the argument at
+    // the cursor can take, then the names bound around the cursor and the
+    // buffer's own definitions (which need no extempore), then everything the
+    // extempore has defined.
     json::Value completion(const json::Object& Params, std::unique_lock<std::mutex>& Lock) {
         json::Array items;
+        bool more = false;
+        const auto result = [&] {
+            return json::Object{{"isIncomplete", more}, {"items", std::move(items)}};
+        };
         const std::string uri = uriOf(Params);
         const auto found = m_documents.find(uri);
         if (found == m_documents.end()) {
-            return items;
+            return result();
         }
+        // a copy: the document can change while the extempore is asked
+        const std::string text = found->second.text;
         const std::size_t cursor = offsetIn(found->second, Params.getObject("position"));
-        const auto [begin, end] = symbolAt(found->second.text, cursor, false);
-        const std::string prefix = found->second.text.substr(begin, end - begin);
+        const auto [begin, end] = symbolAt(text, cursor, false);
+        const std::string prefix = text.substr(begin, end - begin);
+        const auto call = forms::callAt(text, cursor);
+        const bool quoted = call && call->quoted;
+        if (prefix.empty() && !call) {
+            return result();
+        }
         // what is replaced is said outright: editors differ over where a word
         // with a colon or a star in it begins
         const json::Object replaced = range(found->second, begin, end);
-        if (prefix.empty()) {
-            return items;
-        }
-        const auto reply = ask(uri,
-                               bencode::Dict{{"op", bencode::Value("completions")},
-                                             {"prefix", bencode::Value(prefix)}},
-                               Lock);
-        const bencode::Value* candidates = reply ? bencode::find(*reply, "completions") : nullptr;
-        if (!candidates || !candidates->isList()) {
-            return items;
-        }
-        for (const auto& candidate : candidates->list) {
-            if (!candidate.isDict()) {
-                continue;
+        std::vector<std::string> seen;
+        const auto add = [&](const std::string& Name, int Kind, const std::string& Insert,
+                             const std::string& Detail) -> json::Object* {
+            if (std::ranges::find(seen, Name) != seen.end()) {
+                return nullptr;
             }
-            const std::string name(bencode::findString(candidate.dict, "candidate"));
-            const auto type = bencode::findString(candidate.dict, "type");
-            // 3 function, 14 keyword, 7 class, 6 variable
-            const int kind = type == "function"                            ? 3
-                             : (type == "macro" || type == "special-form") ? 14
-                             : type == "class"                             ? 7
-                                                                           : 6;
-            items.push_back(json::Object{
-                {"label", json::fixUTF8(name)},
-                {"kind", kind},
-                {"textEdit",
-                 json::Object{{"range", json::Object(replaced)}, {"newText", json::fixUTF8(name)}}},
-            });
+            seen.push_back(Name);
+            // an editor sorts by this, which keeps the order they come in
+            std::string order = std::to_string(items.size());
+            order.insert(0, 6 - std::min<std::size_t>(order.size(), 6), '0');
+            json::Object item{
+                {"label", json::fixUTF8(Name)},
+                {"kind", Kind},
+                {"sortText", std::move(order)},
+                {"filterText", json::fixUTF8(Name)},
+                {"textEdit", json::Object{{"range", json::Object(replaced)},
+                                          {"newText", json::fixUTF8(Insert)}}},
+            };
+            if (!Detail.empty()) {
+                item["detail"] = json::fixUTF8(Detail);
+            }
+            items.push_back(std::move(item));
+            return items.back().getAsObject();
+        };
+
+        bencode::Dict message{{"op", bencode::Value("completions")},
+                              {"prefix", bencode::Value(prefix)}};
+        addCall(message, text, cursor);
+        const auto reply = ask(uri, std::move(message), Lock);
+        const bencode::Value* candidates = reply ? bencode::find(*reply, "completions") : nullptr;
+        static const bencode::List none;
+        const bencode::List& sent = candidates && candidates->isList() ? candidates->list : none;
+        if (const bencode::Value* flag =
+                reply ? bencode::find(*reply, "extempore/more") : nullptr) {
+            more = flag->isInteger() && flag->integer == 1;
         }
-        return items;
+        // a name the extempore has defined is described when it is the one
+        // chosen (resolve): its arguments, type and documentation
+        const auto describedLater = [&](json::Object& Item, const std::string& Name) {
+            Item["data"] = json::Object{{"uri", uri}, {"name", json::fixUTF8(Name)}};
+        };
+        const auto each = [&](bool Values) {
+            for (const auto& candidate : sent) {
+                if (!candidate.isDict()) {
+                    continue;
+                }
+                const std::string name(bencode::findString(candidate.dict, "candidate"));
+                const auto type = bencode::findString(candidate.dict, "type");
+                if ((type == "value") != Values) {
+                    continue;
+                }
+                // 3 function, 14 keyword, 7 class, 20 enum member, 6 variable
+                const int kind = type == "function"                            ? 3
+                                 : (type == "macro" || type == "special-form") ? 14
+                                 : type == "class"                             ? 7
+                                 : Values                                      ? 20
+                                                                               : 6;
+                // a value is a symbol, which needs its quote
+                json::Object* item =
+                    add(name, kind, Values && !quoted ? "'" + name : name,
+                        std::string(bencode::findString(candidate.dict, "extempore/detail")));
+                if (!item) {
+                    continue;
+                }
+                if (const auto doc = bencode::findString(candidate.dict, "doc"); !doc.empty()) {
+                    (*item)["documentation"] = json::fixUTF8(doc);
+                } else if (!Values) {
+                    describedLater(*item, name);
+                }
+            }
+        };
+        each(true);
+        if (!prefix.empty() && !quoted) {
+            for (const auto local : forms::localsAt(text, begin)) {
+                if (local.starts_with(prefix)) {
+                    add(std::string(local), 6, std::string(local), "local");
+                }
+            }
+            for (const auto& defined : forms::definitions(text)) {
+                // not the name being typed
+                if (!defined.name.starts_with(prefix) || defined.nameOffset == begin) {
+                    continue;
+                }
+                const std::string name(defined.name);
+                json::Object* item = add(name, definitionKind(text, defined, 3, 6, 7, 7), name,
+                                         std::string(defined.head));
+                const bool evaluated = std::ranges::any_of(sent, [&](const auto& Candidate) {
+                    return Candidate.isDict() &&
+                           bencode::findString(Candidate.dict, "candidate") == defined.name;
+                });
+                if (item && evaluated) {
+                    describedLater(*item, name);
+                }
+            }
+        }
+        each(false);
+        return result();
+    }
+
+    // The completion item which is chosen, with how the name is called and
+    // its documentation.
+    json::Value resolve(const json::Object& Item, std::unique_lock<std::mutex>& Lock) {
+        json::Object item(Item);
+        const json::Object* data = Item.getObject("data");
+        const auto uri = data ? data->getString("uri") : std::nullopt;
+        const auto name = data ? data->getString("name") : std::nullopt;
+        if (!uri || !name) {
+            return item;
+        }
+        if (const auto known = lookup(uri->str(), name->str(), Lock)) {
+            std::string detail = signature(*known);
+            if (const std::string type = known->field("extempore/type"); !type.empty()) {
+                detail += "  ; " + type;
+            }
+            item["detail"] = json::fixUTF8(detail);
+            std::string text = known->field("extempore/kind");
+            if (const std::string doc = known->field("doc"); !doc.empty()) {
+                text += (text.empty() ? "" : "\n\n") + doc;
+            }
+            if (!text.empty()) {
+                item["documentation"] = markdown(text);
+            }
+        }
+        return item;
     }
 
     json::Value hover(const json::Object& Params, std::unique_lock<std::mutex>& Lock) {
@@ -760,56 +1002,148 @@ class Server {
         if (found == m_documents.end()) {
             return nullptr;
         }
+        const std::string text = found->second.text;
         const std::size_t cursor = offsetIn(found->second, Params.getObject("position"));
-        const auto [begin, end] = symbolAt(found->second.text, cursor, true);
+        const auto [begin, end] = symbolAt(text, cursor, true);
         if (end == begin) {
             return nullptr;
         }
-        const json::Object where = range(found->second, begin, end);
-        std::string name = found->second.text.substr(begin, end - begin);
-        // osc:[double,double]* is osc with its type; sys:load is one name. Ask
-        // for the whole of it first.
-        for (int attempt = 0; attempt < 2; ++attempt) {
-            const auto reply = ask(
-                uri, bencode::Dict{{"op", bencode::Value("lookup")}, {"sym", bencode::Value(name)}},
-                Lock);
-            const bencode::Value* info = reply ? bencode::find(*reply, "info") : nullptr;
-            if (info && info->isDict()) {
-                const auto field = [&](const char* Key) {
-                    return std::string(bencode::findString(info->dict, Key));
-                };
-                const std::string args = field("arglists-str");
-                std::string text = "```extempore\n";
-                if (args.size() > 2) {
-                    text += "(" + name + " " + args.substr(1);
-                } else if (args == "()") {
-                    text += "(" + name + ")";
-                } else {
-                    text += name;
-                }
-                if (const std::string type = field("extempore/type"); !type.empty()) {
-                    text += "  ; " + type;
-                }
-                text += "\n```";
-                if (const std::string kind = field("extempore/kind"); !kind.empty()) {
-                    text += "\n\n" + kind;
-                }
-                if (const std::string doc = field("doc"); !doc.empty()) {
-                    text += "\n\n" + doc;
-                }
-                return json::Object{
-                    {"contents",
-                     json::Object{{"kind", "markdown"}, {"value", json::fixUTF8(text)}}},
-                    {"range", json::Object(where)},
-                };
-            }
-            const auto colon = name.find(':');
-            if (!reply || colon == std::string::npos || colon == 0) {
-                break;
-            }
-            name.erase(colon);
+        json::Object where = range(found->second, begin, end);
+        const auto known = lookup(uri, text.substr(begin, end - begin), Lock, text, begin);
+        if (!known) {
+            return nullptr;
         }
-        return nullptr;
+        return json::Object{{"contents", markdown(described(*known))}, {"range", std::move(where)}};
+    }
+
+    // How the function whose call the cursor is in is called, with the
+    // argument the cursor is in marked.
+    json::Value signatureHelp(const json::Object& Params, std::unique_lock<std::mutex>& Lock) {
+        const std::string uri = uriOf(Params);
+        const auto found = m_documents.find(uri);
+        if (found == m_documents.end()) {
+            return nullptr;
+        }
+        const std::string text = found->second.text;
+        const auto call =
+            forms::callAt(text, offsetIn(found->second, Params.getObject("position")));
+        if (!call || call->head.empty()) {
+            return nullptr;
+        }
+        const std::size_t argument = call->argument;
+        const auto known = lookup(uri, std::string(call->head), Lock);
+        if (!known || known->field("arglists-str").empty()) {
+            return nullptr;
+        }
+        const std::string label = signature(*known);
+        // each argument's place in the label, which starts "(name "; the one
+        // after a dot takes every argument from there on
+        json::Array parameters;
+        bool rest = false;
+        const std::size_t close = label.size() - 1;
+        std::size_t i = std::min(known->name.size() + 1, close);
+        while (i < close) {
+            if (label[i] == ' ') {
+                ++i;
+                continue;
+            }
+            const std::size_t start = i;
+            for (int depth = 0; i < close && (depth > 0 || label[i] != ' '); ++i) {
+                depth += label[i] == '(' ? 1 : label[i] == ')' ? -1 : 0;
+            }
+            if (label.substr(start, i - start) == ".") {
+                rest = true;
+                continue;
+            }
+            const auto unit = [&](std::size_t Offset) {
+                return std::int64_t(positionAt(label, Offset, false).character);
+            };
+            parameters.push_back(json::Object{{"label", json::Array{unit(start), unit(i)}}});
+        }
+        if (parameters.empty()) {
+            rest = false;
+        }
+        const auto active =
+            std::int64_t(rest ? std::min(argument, parameters.size() - 1) : argument);
+        json::Object shown{{"label", json::fixUTF8(label)},
+                           {"parameters", std::move(parameters)},
+                           {"activeParameter", active}};
+        std::string about = known->field("extempore/type");
+        if (const std::string doc = known->field("doc"); !doc.empty()) {
+            about += (about.empty() ? "" : "\n\n") + doc;
+        }
+        if (!about.empty()) {
+            shown["documentation"] = markdown(about);
+        }
+        return json::Object{{"signatures", json::Array{std::move(shown)}},
+                            {"activeSignature", 0},
+                            {"activeParameter", active}};
+    }
+
+    // Where a name is defined: in this buffer if it is defined here, or else
+    // in the file the extempore had it from. The file is read for the place:
+    // it may have been edited since it was loaded, and the line the extempore
+    // gives is for a file which no longer has the definition.
+    json::Value definition(const json::Object& Params, std::unique_lock<std::mutex>& Lock) {
+        const std::string uri = uriOf(Params);
+        const auto found = m_documents.find(uri);
+        if (found == m_documents.end()) {
+            return nullptr;
+        }
+        const std::string text = found->second.text;
+        const std::size_t cursor = offsetIn(found->second, Params.getObject("position"));
+        const auto [begin, end] = symbolAt(text, cursor, true);
+        if (end == begin) {
+            return nullptr;
+        }
+        const std::string name = text.substr(begin, end - begin);
+        // the place of Name's definition in Text
+        const auto placeIn = [&](std::string_view Text,
+                                 std::string_view Name) -> std::optional<json::Object> {
+            for (const auto& defined : forms::definitions(Text)) {
+                if (defined.name == Name) {
+                    return rangeIn(Text, defined.nameOffset,
+                                   defined.nameOffset + defined.name.size());
+                }
+            }
+            return std::nullopt;
+        };
+        const auto location = [](const std::string& Uri, json::Object Range) {
+            return json::Object{{"uri", Uri}, {"range", std::move(Range)}};
+        };
+        for (const std::string_view here :
+             {std::string_view(name), std::string_view(name).substr(0, name.find(':'))}) {
+            if (auto place = placeIn(text, here)) {
+                return location(uri, std::move(*place));
+            }
+        }
+        const auto known = lookup(uri, name, Lock);
+        if (!known) {
+            return nullptr;
+        }
+        const std::string file = known->field("file");
+        if (file.empty()) {
+            return nullptr;
+        }
+        const bencode::Value* line = bencode::find(known->info, "line");
+        const std::int64_t at =
+            line && line->isInteger() ? std::max<std::int64_t>(line->integer, 1) : 1;
+        json::Object fallback{
+            {"start", json::Object{{"line", at - 1}, {"character", 0}}},
+            {"end", json::Object{{"line", at - 1}, {"character", 0}}},
+        };
+        const auto open = std::ranges::find_if(m_documents, [&](const auto& Entry) {
+            return sameFile(pathFromUri(Entry.first), file);
+        });
+        if (open != m_documents.end()) {
+            auto place = placeIn(open->second.text, known->name);
+            return location(open->first, place ? std::move(*place) : std::move(fallback));
+        }
+        std::ifstream in(file, std::ios::binary);
+        const std::string contents{std::istreambuf_iterator<char>(in),
+                                   std::istreambuf_iterator<char>()};
+        auto place = placeIn(contents, known->name);
+        return location(uriFromPath(file), place ? std::move(*place) : std::move(fallback));
     }
 
     // --- diagnostics

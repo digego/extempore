@@ -13,6 +13,8 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "nrepl"))
 from harness import BIN, Extempore, _free  # noqa: E402
@@ -166,6 +168,17 @@ class Editor:
             result = {"applied": True}
         self._send({"id": asked["id"], "result": result})
 
+    def at_cursor(self, method: str, text: str, uri: str = URI, timeout: float = 30):
+        """Changes the buffer to text, less the | in it, and makes the request
+        with the cursor where the | was."""
+        before, _, after = text.partition("|")
+        self.change(before + after, uri)
+        line = before.count("\n")
+        position = {"line": line, "character": len(before) - (before.rfind("\n") + 1)}
+        return self.request(
+            method, {"textDocument": {"uri": uri}, "position": position}, timeout
+        )
+
     def save(self, uri: str = URI) -> None:
         self.notify("textDocument/didSave", {"textDocument": {"uri": uri}})
 
@@ -265,7 +278,14 @@ class WithoutExtempore(unittest.TestCase):
         self.assertTrue(caps["hoverProvider"])
         self.assertTrue(caps["documentFormattingProvider"])
         self.assertTrue(caps["documentRangeFormattingProvider"])
-        self.assertIn("completionProvider", caps)
+        self.assertEqual(
+            caps["completionProvider"],
+            {"triggerCharacters": ["'"], "resolveProvider": True},
+        )
+        self.assertEqual(
+            caps["signatureHelpProvider"], {"triggerCharacters": ["(", " "]}
+        )
+        self.assertTrue(caps["definitionProvider"])
         utf8 = Editor(utf8=True)
         self.addCleanup(utf8.stop)
         self.assertEqual(utf8.capabilities["positionEncoding"], "utf-8")
@@ -409,9 +429,64 @@ class WithoutExtempore(unittest.TestCase):
     def test_completion_and_hover_have_nothing_to_say(self) -> None:
         self.editor.open("(bind-fu\n")
         where = {"textDocument": {"uri": URI}, "position": {"line": 0, "character": 8}}
-        self.assertEqual(self.editor.request("textDocument/completion", where), [])
+        self.assertEqual(
+            self.editor.request("textDocument/completion", where),
+            {"isIncomplete": False, "items": []},
+        )
         self.assertIsNone(self.editor.request("textDocument/hover", where))
+        self.assertIsNone(self.editor.request("textDocument/signatureHelp", where))
+        self.assertIsNone(self.editor.request("textDocument/definition", where))
         self.editor.no_notification("window/showMessage")  # and no complaint about it
+
+    def test_the_buffers_own_names_complete(self) -> None:
+        self.editor.open("")
+        found = self.editor.at_cursor(
+            "textDocument/completion",
+            "(define tempo-now 120)\n"
+            "(bind-func tempo_scale (lambda (x:double) x))\n"
+            "(define (play tempo-arg)\n"
+            "  (let ((tempo-here 1) (other 2))\n"
+            "    (+ tem|)))\n",
+        )
+        self.assertFalse(found["isIncomplete"])
+        # what is bound around the cursor, innermost first, then the definitions
+        self.assertEqual(
+            [(i["label"], i["kind"], i["detail"]) for i in found["items"]],
+            [
+                ("tempo-here", 6, "local"),
+                ("tempo-arg", 6, "local"),
+                ("tempo-now", 6, "define"),
+                ("tempo_scale", 3, "bind-func"),
+            ],
+        )
+        # they come in that order, whatever the editor sorts by
+        self.assertEqual(
+            [i["sortText"] for i in found["items"]],
+            sorted(i["sortText"] for i in found["items"]),
+        )
+        # nothing is bound inside quoted data, and a name doesn't complete itself
+        for text in ("(define tempo 1)\n(play '(tem|))\n", "(define tem|)\n"):
+            self.assertEqual(
+                self.editor.at_cursor("textDocument/completion", text)["items"], []
+            )
+
+    def test_definition_in_the_buffer(self) -> None:
+        self.editor.open("")
+        found = self.editor.at_cursor(
+            "textDocument/definition",
+            "(define tempo 120)\n(bind-func osc:[double,double]* (lambda (x) x))\n"
+            "(+ tempo (os|c 1.0))\n",
+        )
+        self.assertEqual(
+            found,
+            {
+                "uri": URI,
+                "range": {
+                    "start": {"line": 1, "character": 11},
+                    "end": {"line": 1, "character": 14},
+                },
+            },
+        )
 
     def test_unknown_requests_get_an_error(self) -> None:
         with self.assertRaises(RuntimeError):
@@ -617,10 +692,12 @@ class WithExtempore(unittest.TestCase):
         )
         self.editor.message()
         self.editor.change("(define lsp-complete-one 1)\n(+ 1 lsp-compl\n")
-        items = self.editor.request(
+        found = self.editor.request(
             "textDocument/completion",
             {"textDocument": {"uri": URI}, "position": {"line": 1, "character": 14}},
         )
+        self.assertFalse(found["isIncomplete"])
+        items = found["items"]
         self.assertEqual(
             [(i["label"], i["kind"]) for i in items],
             [("lsp-complete-one", 6), ("lsp-complete-two", 3)],
@@ -637,19 +714,217 @@ class WithExtempore(unittest.TestCase):
             },
         )
         # xtlang's own names complete too
-        self.editor.change("(bind-fu\n")
-        items = self.editor.request(
-            "textDocument/completion",
-            {"textDocument": {"uri": URI}, "position": {"line": 0, "character": 8}},
-        )
+        items = self.editor.at_cursor("textDocument/completion", "(bind-fu|\n")["items"]
         self.assertIn(("bind-func", 14), [(i["label"], i["kind"]) for i in items])
+        # more than are sent: the editor asks again as more is typed
+        self.assertTrue(
+            self.editor.at_cursor("textDocument/completion", "(x|\n")["isIncomplete"]
+        )
+
+    def test_a_chosen_completion_is_described(self) -> None:
+        self.open(
+            '(define (lsp-resolve-fn beat dur) "plays a beat" beat)\n'
+            '(bind-func lsp_resolve_xt "halves it" (lambda (x:double) (/ x 2.0)))\n'
+        )
+        self.editor.request(
+            "workspace/executeCommand",
+            {"command": "extempore.evalBuffer", "arguments": [{"uri": URI}]},
+        )
+        self.assertEqual(self.editor.message(timeout=120)[0], INFO)
+
+        def chosen(text: str) -> dict:
+            (item,) = self.editor.at_cursor("textDocument/completion", text)["items"]
+            self.assertNotIn("documentation", item)
+            return self.editor.request("completionItem/resolve", item)
+
+        item = chosen("(lsp-resolve-|\n")
+        self.assertEqual(item["label"], "lsp-resolve-fn")
+        self.assertEqual(item["detail"], "(lsp-resolve-fn beat dur)")
+        self.assertEqual(
+            item["documentation"],
+            {"kind": "markdown", "value": "scheme closure\n\nplays a beat"},
+        )
+        item = chosen("(lsp_resolve_|\n")
+        self.assertEqual(item["detail"], "(lsp_resolve_xt x)  ; [double,double]*")
+        self.assertIn("halves it", item["documentation"]["value"])
+
+    # A library says which values an argument takes (runtime/index.xtm).
+    VALUES = """
+        (index:publish "lsp:tracks" '((bass "acid" "a bassline synth") (drums "kit909")))
+        (index:publish "lsp:params/bass" '((cutoff "default 400.0" "filter cutoff in Hz") res))
+        (index:arguments 'lsp-ctl '("lsp:tracks") '("lsp:params/{0}" #f))
+        (define (lsp-ctl track . params-and-values) "sets parameters of a track" track)
+        (define lsp-quiet 1)"""
+
+    def declare_values(self) -> None:
+        with self.xtm.client() as c:
+            c.request(op="eval", code=self.VALUES)
+        self.open("")
+
+    def test_completion_of_an_arguments_values(self) -> None:
+        self.declare_values()
+
+        def completions(text: str) -> list[tuple]:
+            found = self.editor.at_cursor("textDocument/completion", text)
+            return [
+                (
+                    i["label"],
+                    i["kind"],
+                    i["textEdit"]["newText"],
+                    i.get("detail"),
+                    i.get("documentation"),
+                )
+                for i in found["items"]
+            ]
+
+        # after a quote (which an editor asks at), every value, in their order
+        self.assertEqual(
+            completions("(lsp-ctl '|"),
+            [
+                ("bass", 20, "bass", "acid", "a bassline synth"),
+                ("drums", 20, "drums", "kit909", None),
+            ],
+        )
+        # the second argument's values depend on the first
+        self.assertEqual(
+            completions("(lsp-ctl 'bass 'c|"),
+            [("cutoff", 20, "cutoff", "default 400.0", "filter cutoff in Hz")],
+        )
+        self.assertEqual(completions("(lsp-ctl 'drums '|"), [])
+        # and every other argument after it is a parameter's name
+        self.assertEqual(
+            [c[0] for c in completions("(lsp-ctl 'bass 'cutoff 800 '|")],
+            ["cutoff", "res"],
+        )
+        # a value which isn't quoted yet is given its quote, and since an
+        # argument can be an expression, what is defined follows the values
+        found = completions("(lsp-ctl 'bass re|")
+        self.assertEqual(found[0][:3], ("res", 20, "'res"))
+        self.assertIn(("reverse", 3, "reverse", None, None), found[1:])
+        # in quoted data the values are all there is
+        self.assertEqual([c[0] for c in completions("(lsp-ctl 'bass 're|")], ["res"])
+        # an argument which takes any value completes names as anywhere else
+        self.assertEqual(
+            [c[0] for c in completions("(lsp-ctl 'bass 'cutoff lsp-qu|")], ["lsp-quiet"]
+        )
+        # a list of values is still that argument
+        self.assertEqual([c[0] for c in completions("(lsp-ctl '(ba|")], ["bass"])
+
+    def test_hover_on_an_arguments_value(self) -> None:
+        self.declare_values()
+        shown = self.editor.at_cursor(
+            "textDocument/hover", "(lsp-ctl 'bass 'cut|off 800)"
+        )
+        self.assertEqual(
+            shown["contents"]["value"],
+            "```extempore\ncutoff  ; default 400.0\n```\n\nfilter cutoff in Hz",
+        )
+        # a symbol which isn't quoted is a name like any other
+        self.assertIsNone(
+            self.editor.at_cursor("textDocument/hover", "(lsp-ctl 'bass cut|off)")
+        )
+
+    def test_signature_help(self) -> None:
+        self.declare_values()
+
+        def signature(text: str):
+            return self.editor.at_cursor("textDocument/signatureHelp", text)
+
+        shown = signature("(lsp-ctl |")
+        self.assertEqual(shown["activeSignature"], 0)
+        (only,) = shown["signatures"]
+        self.assertEqual(only["label"], "(lsp-ctl track . params-and-values)")
+        self.assertEqual(only["parameters"], [{"label": [9, 14]}, {"label": [17, 34]}])
+        self.assertEqual(only["documentation"]["value"], "sets parameters of a track")
+        self.assertEqual(shown["activeParameter"], 0)
+        # the argument after the dot takes all the rest
+        self.assertEqual(signature("(lsp-ctl 'bass 'cu|")["activeParameter"], 1)
+        self.assertEqual(
+            signature("(lsp-ctl 'bass 'cutoff 800 '|")["activeParameter"], 1
+        )
+        # inside an argument which is data, it is still that call
+        self.assertEqual(signature("(lsp-ctl '(a b |")["activeParameter"], 0)
+        # the innermost call is the one shown, with an xtlang function's type
+        self.editor.change("(bind-func lsp_sig (lambda (a:i64 b:i64) (+ a b)))")
+        self.editor.eval_at(0, 0)
+        self.assertEqual(self.editor.message(timeout=120)[0], INFO)
+        shown = signature("(lsp-ctl 'bass 'cutoff (lsp_sig 1 |")
+        self.assertEqual(shown["signatures"][0]["label"], "(lsp_sig a b)")
+        self.assertEqual(
+            shown["signatures"][0]["documentation"]["value"], "[i64,i64,i64]*"
+        )
+        self.assertEqual(shown["activeParameter"], 1)
+        # nothing to show: a name in the head, a variable, an unknown function
+        for text in (
+            "(lsp-ct|",
+            "(lsp-quiet |",
+            "(lsp-no-such-function |",
+            "lsp-ctl |",
+        ):
+            self.assertIsNone(signature(text))
+
+    def test_definition_in_a_loaded_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp).resolve() / "lsp lib.xtm"
+            path.write_text(
+                ";; a library\n(define lsp-lib-tempo 120)\n\n"
+                "(define (lsp-lib-play beat)\n  beat)\n"
+            )
+            with self.xtm.client() as c:
+                c.request(op="eval", code=f'(sys:load "{path.as_posix()}")')
+            self.open("")
+
+            def definition(text: str):
+                return self.editor.at_cursor("textDocument/definition", text)
+
+            found = definition("(lsp-lib-pl|ay 1)")
+            self.assertTrue(found["uri"].startswith("file:///"))
+            self.assertTrue(found["uri"].endswith("/lsp%20lib.xtm"))
+            self.assertTrue(
+                os.path.samefile(url2pathname(urlparse(found["uri"]).path), path)
+            )
+            self.assertEqual(
+                found["range"],
+                {
+                    "start": {"line": 3, "character": 9},
+                    "end": {"line": 3, "character": 21},
+                },
+            )
+            # the file is read for the place, which an edit since has moved
+            path.write_text(";; a library\n\n\n\n(define lsp-lib-tempo 120)\n")
+            self.assertEqual(definition("lsp-lib-tem|po")["range"]["start"]["line"], 4)
+            # a definition which has gone from it is where it was
+            self.assertEqual(
+                definition("(lsp-lib-pl|ay 1)")["range"]["start"],
+                {"line": 3, "character": 0},
+            )
+        # one of the runtime's own
+        found = definition("(sys:lo|ad 1)")
+        self.assertTrue(found["uri"].endswith("/runtime/scheme.xtm"))
+        self.assertIsNone(definition("(lsp-no-such-|function 1)"))
+        self.assertIsNone(definition("(ca|r 1)"))  # made in C: there is no file
+
+    def test_definition_of_what_a_buffer_evaluated(self) -> None:
+        self.open("(define lsp-here 1)\n\n(define (lsp-there x) x)\n")
+        self.editor.eval_at(2, 3)
+        self.editor.message()
+        # another buffer goes to this one, though it is no file on disk
+        other = "file:///tmp/extempore-lsp-test/other.xtm"
+        self.editor.open("", other)
+        found = self.editor.at_cursor(
+            "textDocument/definition", "(lsp-the|re 1)", other
+        )
+        self.assertEqual(found["uri"], URI)
+        self.assertEqual(found["range"]["start"], {"line": 2, "character": 9})
+
+    HOVER = (
+        '(bind-func lsp_hover_fn "halves its argument"\n'
+        "  (lambda (x:double) (/ x 2.0)))\n(lsp_hover_fn 3.0)\n"
+        "(bind-func lsp_hover_typed:[i64,i64]* (lambda (n) (+ n 1)))\n"
+    )
 
     def test_hover(self) -> None:
-        self.open(
-            '(bind-func lsp_hover_fn "halves its argument"\n'
-            "  (lambda (x:double) (/ x 2.0)))\n(lsp_hover_fn 3.0)\n"
-            "(bind-func lsp_hover_typed:[i64,i64]* (lambda (n) (+ n 1)))\n"
-        )
+        self.open(self.HOVER)
         self.editor.request(
             "workspace/executeCommand",
             {"command": "extempore.evalBuffer", "arguments": [{"uri": URI}]},
@@ -674,6 +949,20 @@ class WithExtempore(unittest.TestCase):
         text = shown["contents"]["value"]
         self.assertIn("(lsp_hover_fn x)  ; [double,double]*", text)
         self.assertIn("halves its argument", text)
+        # a Scheme function's docstring, less the indentation of its place
+        self.editor.change(
+            '(define (lsp-hover-scm a . rest)\n  "Adds things up.\n   And so on."\n  a)'
+        )
+        self.editor.eval_at(0, 0)
+        self.editor.message()
+        self.assertEqual(
+            self.editor.at_cursor("textDocument/hover", "(lsp-hover-s|cm 1)")[
+                "contents"
+            ]["value"],
+            "```extempore\n(lsp-hover-scm a . rest)\n```\n\nscheme closure"
+            "\n\nAdds things up.\nAnd so on.",
+        )
+        self.editor.change(self.HOVER)
         # a name with its type annotation is looked up by the name
         self.assertIn(
             "(lsp_hover_typed n)  ; [i64,i64]*", hover(3, 15)["contents"]["value"]
