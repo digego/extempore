@@ -729,3 +729,142 @@ amplitude `amp') through a saturator, once it has settled"
       ok)))
 
 (xtmtest-result (test_oversat_level) 1 "oversampled-saturator-level-and-bypass")
+
+;;;;;;;;;;;;;;;;;;
+;; digital dirt ;;
+;;;;;;;;;;;;;;;;;;
+
+;; three bits is four steps either side of silence: nine levels from -1.0 to
+;; 1.0, and nothing rounded by more than half a step
+(bind-func test_crush
+  (lambda ()
+    (let ((ok:i64 1) (steps:SAMPLE (bitcrush_steps 3.0)) (i:i64 0)
+          (x:SAMPLE 0.0) (y:SAMPLE 0.0) (silence:SAMPLE 0.0)
+          (levels:i64 0) (worst:SAMPLE 0.0) (last:SAMPLE -2.0))
+      (set! ok (* ok (test_near "steps for three bits" (convert steps double) 4.0 0.0001)))
+      (dotimes (i 2001)
+        (set! x (- (/ (convert i SAMPLE) 1000.0) 1.0))
+        (set! y (bitcrush x steps))
+        (if (> (fabs (- y x)) worst) (set! worst (fabs (- y x))))
+        (if (<> y last) (begin (set! levels (+ levels 1)) (set! last y))))
+      (set! ok (* ok (test_near "levels at three bits" (convert levels double) 9.0 0.0)))
+      (set! ok (* ok (test_near "the most a sample is rounded by" (convert worst double) 0.125 0.001)))
+      (set! y (bitcrush silence steps))
+      (set! ok (* ok (test_near "silence, crushed" (convert y double) 0.0 0.0)))
+      ok)))
+
+(xtmtest-result (test_crush) 1 "crush-rounds-to-the-levels-of-its-bit-depth")
+
+;; at a quarter of the sample rate a new sample is taken every fourth frame,
+;; and it is the input as it was on that frame
+(bind-func test_decimate
+  (lambda ()
+    (let ((phase:SAMPLE 0.0) (held:SAMPLE 0.0) (rate:SAMPLE 0.25) (i:i64 0)
+          (x:SAMPLE 0.0) (y:SAMPLE 0.0) (last:SAMPLE 0.0)
+          (changes:i64 0) (wrong:i64 0) (passed:i64 0))
+      (dotimes (i 400)
+        (set! x (convert (+ i 1) SAMPLE))
+        (set! y (decimate phase held rate x))
+        (if (<> y last)
+            (begin
+              (set! changes (+ changes 1))
+              (if (<> y x) (set! wrong (+ wrong 1)))
+              (set! last y))))
+      ;; at the full rate every frame gets through
+      (set! rate 1.0)
+      (dotimes (i 100)
+        (set! x (convert (+ i 1) SAMPLE))
+        (if (= (decimate phase held rate x) x) (set! passed (+ passed 1))))
+      (* (test_near "new samples in 400 frames" (convert changes double) 100.0 0.0)
+         (test_near "samples which aren't the input" (convert wrong double) 0.0 0.0)
+         (test_near "frames passed at the full rate" (convert passed double) 100.0 0.0)))))
+
+(xtmtest-result (test_decimate) 1 "decimate-holds-each-sample")
+
+(bind-func test_fold_at
+  (lambda (x:SAMPLE sine:i1)
+    (convert (if sine (fold_sine x) (fold_tri x)) double)))
+
+(bind-func test_folds
+  (lambda ()
+    (* (test_near "fold_tri 0.5" (test_fold_at 0.5 #f) 0.5 0.00001)
+       (test_near "fold_tri 1.5" (test_fold_at 1.5 #f) 0.5 0.00001)
+       (test_near "fold_tri 2.5" (test_fold_at 2.5 #f) -0.5 0.00001)
+       (test_near "fold_tri 3.0" (test_fold_at 3.0 #f) -1.0 0.00001)
+       (test_near "fold_tri 5.0" (test_fold_at 5.0 #f) 1.0 0.00001)
+       (test_near "fold_tri -1.5" (test_fold_at -1.5 #f) -0.5 0.00001)
+       (test_near "fold_sine 1.0" (test_fold_at 1.0 #t) 1.0 0.00001)
+       (test_near "fold_sine 2.0" (test_fold_at 2.0 #t) 0.0 0.00001)
+       (test_near "fold_sine -3.0" (test_fold_at -3.0 #t) 1.0 0.00001))))
+
+(xtmtest-result (test_folds) 1 "the-folders-turn-a-signal-back")
+
+(bind-func test_fold_render
+  "fill test_buf with n frames of a sine wave (k0 cycles in n frames) through
+the folder, naive or four times oversampled, once it has settled"
+  (lambda (oversampled:i1 n:i64 k0:i64 gain:SAMPLE)
+    (let ((s (os_make)) (i:i64 0) (x:SAMPLE 0.0) (y:SAMPLE 0.0)
+          (w:double (/ (* 6.283185307179586 (convert k0 double)) (convert n double))))
+      (dotimes (i (* 2 n))
+        (set! x (convert (sin (* w (convert i double))) SAMPLE))
+        (set! y (if oversampled (overfold4 s x gain 1.0) (fold_tri (* gain x))))
+        (if (>= i n) (pset! test_buf (- i n) y)))
+      void)))
+
+;; A sine wave at 331 cycles in 8192 frames (1.9 kHz at 48 kHz) folded three
+;; times over: its harmonics run on up past half the sample rate, and what is
+;; found between them is those which have folded back.
+(bind-func test_overfold
+  (lambda ()
+    (let ((ok:i64 1) (s (os_make)) (naive:double 0.0) (four:double 0.0)
+          (i:i64 0) (x:SAMPLE 0.0) (y:SAMPLE 0.0) (same:i64 1)
+          (peak:double 0.0) (biggest_step:double 0.0) (last:SAMPLE 0.0))
+      (test_fold_render #f 8192 331 4.0)
+      (set! naive (test_alias_db 8192 331))
+      (test_fold_render #t 8192 331 4.0)
+      (set! four (test_alias_db 8192 331))
+      (printf "    aliasing of a 1.9 kHz sine folded three times: naive %.1f dB, 4x %.1f dB\n" naive four)
+      (set! ok (* ok (if (< four (- naive 12.0)) 1 0)))
+      ;; however hard it's pushed, what comes out stays near full scale (a
+      ;; little under: the downsampling filter rounds the folds' corners off)
+      (dotimes (i 8192)
+        (if (> (fabs (convert (pref test_buf i) double)) peak)
+            (set! peak (fabs (convert (pref test_buf i) double)))))
+      (set! ok (* ok (test_near "peak of a folded full-scale sine" peak 0.95 0.2)))
+      ;; a gain of 1.0 folds nothing, and the signal is passed through untouched
+      (dotimes (i 1000)
+        (set! x (convert (sin (* 0.05 (convert i double))) SAMPLE))
+        (if (<> (overfold4 s x 1.0 1.0) x) (set! same 0)))
+      (set! ok (* ok same))
+      ;; turning the folder on and off doesn't click, and five milliseconds
+      ;; after it goes the signal is untouched again
+      (dotimes (i 6000)
+        (set! x (* 0.5 (convert (sin (* 0.05 (convert i double))) SAMPLE)))
+        (set! y (overfold4 s x (if (and (>= i 1000) (< i 3000)) 3.0 1.0) 1.0))
+        (if (> (fabs (convert (- y last) double)) biggest_step)
+            (set! biggest_step (fabs (convert (- y last) double))))
+        (set! last y)
+        (if (and (> i 3500) (<> y x)) (set! same 0)))
+      (set! ok (* ok same))
+      (set! ok (* ok (test_near "biggest step while switching" biggest_step 0.08 0.08)))
+      ok)))
+
+(xtmtest-result (test_overfold) 1 "oversampled-folder-reduces-aliasing-and-bypasses")
+
+;; a signal of 1.0 through the ring modulator is the carrier itself: at full
+;; depth a sine wave which averages nothing, and at none the signal untouched
+(bind-func test_ringmod
+  (lambda ()
+    (let ((phase:SAMPLE 0.0) (inc:SAMPLE 0.01) (one:SAMPLE 1.0) (i:i64 0)
+          (y:SAMPLE 0.0) (sum:double 0.0) (sq:double 0.0) (dry:double 0.0))
+      (dotimes (i 1000)
+        (set! y (ringmod phase inc 1.0 one))
+        (set! sum (+ sum (convert y double)))
+        (set! sq (+ sq (convert (* y y) double))))
+      (dotimes (i 1000)
+        (set! dry (+ dry (convert (ringmod phase inc 0.0 one) double))))
+      (* (test_near "mean of the carrier" (/ sum 1000.0) 0.0 0.01)
+         (test_near "rms of the carrier" (sqrt (/ sq 1000.0)) 0.7071 0.01)
+         (test_near "mean with no depth" (/ dry 1000.0) 1.0 0.00001)))))
+
+(xtmtest-result (test_ringmod) 1 "ring-modulator-multiplies-by-its-carrier")

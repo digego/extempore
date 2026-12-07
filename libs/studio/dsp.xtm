@@ -21,6 +21,8 @@
 ;;                      blep_tri,
 ;;                      sine_at sine_wrap, noise_white
 ;;   oversampling       os_up2 os_down2 os_up4 os_down4, oversat2 oversat4
+;;   digital dirt       bitcrush_steps bitcrush, decimate, fold_tri fold_sine
+;;                      overfold4, ringmod
 ;;   Fourier transform  fft_twiddles fft_radix2
 ;;
 ;; What each block costs matters as much as what it does, because a voice
@@ -1025,6 +1027,135 @@ and enough for a gentle drive or a signal without much top end"
     (let ((s (os_make)))
       (lambda (x:SAMPLE drive:SAMPLE)
         (oversat4 s x drive)))))
+
+;;;;;;;;;;;;;;;;;;
+;; digital dirt ;;
+;;;;;;;;;;;;;;;;;;
+
+;; The blocks above take trouble to keep a digital signal clean. These ones
+;; break it on purpose, in the ways early digital hardware did, and in the way
+;; a wavefolder does.
+;;
+;; A converter with few bits can only put out so many levels, and a signal
+;; rounded to the nearest of them gains a rough noise which follows it: that
+;; is bit crushing. Eight bits is the grain of an early sampler, four is a
+;; staircase, and one is a square wave.
+;;
+;; A converter which runs slowly holds each sample until the next is due,
+;; which is a staircase in time: that is decimation, or sample-rate
+;; reduction. Nothing filters the signal first, so whatever is above half the
+;; new rate folds back down as aliasing, unrelated to the note. Both effects
+;; are harsher on a bright signal than a dull one, and both are tamed by a
+;; lowpass filter after them.
+
+(bind-func static bitcrush_steps
+  "what bitcrush needs for a depth of `bits' bits (which needn't be a whole
+number): the number of levels between silence and full scale"
+  (lambda (bits:SAMPLE)
+    (pow 2.0 (- (if (< bits 1.0) 1.0 (if (> bits 24.0) 24.0 bits)) 1.0))))
+
+(bind-macro
+  "x rounded to the nearest of the levels a converter of so many bits has.
+steps is from bitcrush_steps. Silence stays silent."
+  (bitcrush x steps)
+  `(let ((crush_n:SAMPLE ,steps)
+         (crush_y:SAMPLE (/ (floor (+ 0.5 (* ,x crush_n))) crush_n)))
+     crush_y))
+
+(bind-macro
+  "one frame of a sample-and-hold which takes a new sample of x only so often:
+sample-rate reduction. phase and held are its state (variables), and rate is
+the new sample rate as a fraction of the real one (1.0 and up: every frame)."
+  (decimate phase held rate x)
+  `(begin
+     (set! ,phase (+ ,phase ,rate))
+     (if (>= ,phase 1.0)
+         (begin
+           (set! ,phase (- ,phase (floor ,phase)))
+           (set! ,held ,x)))
+     ,held))
+
+;; A wavefolder turns a waveform back on itself when it passes a threshold:
+;; what would have gone above 1.0 comes back down by as much, and if that
+;; takes it below -1.0 it turns again. A sine wave pushed into one grows new
+;; peaks inside each of its own, and its harmonics climb as the gain into the
+;; folder does, without the level changing: a brighter, more metallic kind of
+;; distortion than a saturator's. Folding at a sharp corner (fold_tri) is the
+;; buzzier of the two here; folding through a sine curve (fold_sine) is the
+;; rounder, and is what the folders of west coast synthesisers do.
+;;
+;; Like any waveshaper a folder aliases, and more than most: run it
+;; oversampled (overfold4) unless the aliasing is wanted.
+
+(bind-macro
+  "x folded back into -1.0..1.0 at sharp corners, however far out it is.
+Between -1.0 and 1.0 it is left alone."
+  (fold_tri x)
+  `(let ((fold_t:SAMPLE (* 0.25 (+ ,x 1.0)))
+         (fold_u:SAMPLE (- fold_t (floor fold_t)))
+         (fold_y:SAMPLE (- 1.0 (* 4.0 (fabs (- fold_u 0.5))))))
+     fold_y))
+
+(bind-macro
+  "x folded back into -1.0..1.0 through a sine curve: sin(pi x / 2), which
+peaks where x is 1.0 and comes back down beyond it"
+  (fold_sine x)
+  `(sine_wrap (* 0.25 ,x)))
+
+(bind-func static overfold4
+  "fold x (see fold_tri) at four times the sample rate. s is from os_make.
+
+@param gain - the gain into the folder: 1.0 and below is off (and nearly
+free), since a signal within -1.0..1.0 has nothing to fold. Like oversat4, it
+fades itself in and out over five milliseconds as the gain passes 1.0.
+@param trim - the gain out of it: what comes out of the folder is as loud as
+full scale however quiet x was, so a quiet signal needs turning back down"
+  (lambda (s:SAMPLE* x:SAMPLE gain:SAMPLE trim:SAMPLE)
+    (let ((mix:SAMPLE (pref s 16))
+          (on:i1 (> gain 1.001))
+          (g:SAMPLE 0.0)
+          (y:SAMPLE 0.0))
+      (if (and (not on) (<= mix 0.0))
+          x
+          (begin
+            (if on
+                (begin
+                  (pset! s 17 gain)
+                  (pset! s 18 trim)
+                  (set! mix (+ mix (pref s 19)))
+                  (if (> mix 1.0) (set! mix 1.0))
+                  void)
+                (begin
+                  (set! mix (- mix (pref s 19)))
+                  (if (< mix 0.0) (set! mix 0.0))
+                  void))
+            (set! g (pref s 17))
+            (os_up4 s x)
+            (pset! s 0 (fold_tri (* g (pref s 0))))
+            (pset! s 1 (fold_tri (* g (pref s 1))))
+            (pset! s 2 (fold_tri (* g (pref s 2))))
+            (pset! s 3 (fold_tri (* g (pref s 3))))
+            (set! y (* (pref s 18) (os_down4 s)))
+            (if (<= mix 0.0) (os_clear s))
+            (pset! s 16 mix)
+            (+ x (* mix (- y x))))))))
+
+;; A ring modulator multiplies a signal by a sine wave (the carrier). Each
+;; frequency in the signal is replaced by two, one above it and one below, by
+;; the carrier's frequency. Since those are sums and differences where the
+;; signal's own harmonics are multiples, the result is clangorous and
+;; bell-like, and a slow carrier is a tremolo.
+
+(bind-macro
+  "one frame of a ring modulator: x times a sine wave, mixed with x by depth
+(0.0 is x alone, 1.0 all ring). phase is the carrier's phase, a variable which
+this moves on by inc (its frequency over the sample rate)."
+  (ringmod phase inc depth x)
+  `(begin
+     (set! ,phase (+ ,phase ,inc))
+     (if (>= ,phase 1.0) (set! ,phase (- ,phase 1.0)))
+     (let ((ring_x:SAMPLE ,x))
+       (+ ring_x (* ,depth (- (* ring_x (sine_at ,phase)) ring_x))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; the fast Fourier transform ;;
