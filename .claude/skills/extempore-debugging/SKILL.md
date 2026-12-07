@@ -2,8 +2,9 @@
 name: extempore-debugging
 description:
   Debugging and development guide for Extempore. Use when debugging JIT
-  compilation issues, understanding symbol tracking, or testing compilation in
-  different modes (batch, eval, interactive).
+  compilation issues, understanding symbol tracking, testing compilation in
+  different modes (batch, eval, interactive), or writing a libs/studio
+  instrument.
 ---
 
 # Extempore debugging skill
@@ -291,6 +292,22 @@ in `extras/cmake/tests.cmake`. They run under `exec` using `sys:load-then-quit`.
 do not exercise the audio callback path. An example can pass as a test but fail
 interactively if the issue is audio-specific (e.g. `dsp:set!` registration,
 hot-swap). To test with audio enabled, use a session `-e` instead of `exec`.
+
+## Writing a studio instrument
+
+`libs/studio/README.md` has the instrument interface, the xtlang traps and the
+offline render tools. Read it first. In addition:
+
+- `cond` used as an expression which returns literals fails to type. `set!` a
+  typed variable inside `if`s instead.
+- Any macro which returns a float (`noise_white`, say), and not only
+  `clamp`/`min`/`max`, can fail with "conflicting double with float" inside a
+  comparison or arithmetic with literals. Assign it to a typed variable first.
+- A new instrument needs a demo at `examples/studio/demos/NAME.xtm` and its name
+  in `_studio_demos` in `extras/cmake/tests.cmake` (then `cmake -S . -B build`).
+  The test renders the demo's first 3 seconds and fails if they are silent.
+- `extras/studio/levels.py` gives each preset 3 seconds, so a preset with a slow
+  attack reads quieter than it plays.
 
 ## Capturing audio output to a file (headless/SSH/CI)
 
