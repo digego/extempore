@@ -522,6 +522,7 @@
                      ,(cadr rest)
                      (/ ,(caddr rest) 127.0)
                      (/ (*metro* 'dur ,(cadddr rest)) *studio:samplerate*))))
+(index:describe 'play-on '(track pitch velocity beats) #f)
 
 (define studio:all-off
   (lambda ()
@@ -790,6 +791,7 @@
 ;; a note's length is optional, so its parameters' names start at either place
 (index:arguments 'note-on '("studio:tracks" #f #f) '("studio:track-params/{0}"))
 (index:arguments 'note-off '("studio:tracks"))
+(index:arguments 'play-on '("studio:tracks"))
 (index:arguments 'score-note '(#f "studio:tracks" #f #f #f) '("studio:track-params/{1}" #f))
 (index:arguments 'score-ctl '(#f "studio:tracks" "studio:track-params/{1}"))
 (index:arguments 'score-preset '(#f "studio:tracks" "studio:track-presets/{1}"))
