@@ -29,17 +29,22 @@
 ;;;;;;;;;;;;;;;;;;;
 
 ;; a track's mixer parameters
-(bind-val STRIP_GAIN i64 0)   ;; linear gain (1.0 is unity)
-(bind-val STRIP_PAN i64 1)    ;; 0.0 left, 0.5 centre, 1.0 right
-(bind-val STRIP_REVERB i64 2) ;; reverb send level
-(bind-val STRIP_DELAY i64 3)  ;; delay send level
-(bind-val STRIP_LPF i64 4)    ;; lowpass cutoff in Hz (20000 and up: off)
-(bind-val STRIP_HPF i64 5)    ;; highpass cutoff in Hz (20 and below: off)
-(bind-val STRIP_LPQ i64 6)    ;; resonance of both filters, 0.0 to 1.0
-(bind-val STRIP_SHAPE i64 7)  ;; saturation amount, 0.0 to 1.0
-(bind-val STRIP_MUTE i64 8)   ;; 1.0 mutes the track
-(bind-val STRIP_SOLO i64 9)   ;; 1.0 silences the track while others are soloed
-(bind-val STRIP_NPARAMS i64 10)
+(bind-val STRIP_GAIN i64 0)     ;; linear gain (1.0 is unity)
+(bind-val STRIP_PAN i64 1)      ;; 0.0 left, 0.5 centre, 1.0 right
+(bind-val STRIP_REVERB i64 2)   ;; reverb send level
+(bind-val STRIP_DELAY i64 3)    ;; delay send level
+(bind-val STRIP_LPF i64 4)      ;; lowpass cutoff in Hz (20000 and up: off)
+(bind-val STRIP_HPF i64 5)      ;; highpass cutoff in Hz (20 and below: off)
+(bind-val STRIP_LPQ i64 6)      ;; resonance of both filters, 0.0 to 1.0
+(bind-val STRIP_SHAPE i64 7)    ;; saturation amount, 0.0 to 1.0
+(bind-val STRIP_MUTE i64 8)     ;; 1.0 mutes the track
+(bind-val STRIP_SOLO i64 9)     ;; 1.0 silences the track while others are soloed
+(bind-val STRIP_CRUSH i64 10)   ;; bit depth, 1.0 to 16.0 (0.0: off)
+(bind-val STRIP_COARSE i64 11)  ;; keep one sample in this many (1.0 and below: off)
+(bind-val STRIP_FOLD i64 12)    ;; wavefolder amount, 0.0 to 1.0
+(bind-val STRIP_RINGMOD i64 13) ;; ring modulation depth, 0.0 to 1.0
+(bind-val STRIP_RINGF i64 14)   ;; the ring modulator's frequency in Hz
+(bind-val STRIP_NPARAMS i64 15)
 
 (bind-func static strip_defaults
   (lambda (p:SAMPLE*)
@@ -53,10 +58,20 @@
     (pset! p STRIP_SHAPE 0.0)
     (pset! p STRIP_MUTE 0.0)
     (pset! p STRIP_SOLO 0.0)
+    (pset! p STRIP_CRUSH 0.0)
+    (pset! p STRIP_COARSE 1.0)
+    (pset! p STRIP_FOLD 0.0)
+    (pset! p STRIP_RINGMOD 0.0)
+    (pset! p STRIP_RINGF 440.0)
     void))
 
 (bind-func strip_c
-  "a channel strip: highpass, lowpass, drive, gain and pan, in that order.
+  "a channel strip: ring modulator, wavefolder, bit crusher, sample-rate
+reducer, highpass, lowpass, drive, gain and pan, in that order.
+
+The digital dirt comes first, so that the filters can take the edge off it and
+the drive can thicken what is left. Each of the four is off until its
+parameter is set, and costs a comparison while it is.
 
 The returned closure processes the stereo frame in place, reading its settings
 from the parameter array p (see the STRIP_ constants)."
@@ -64,6 +79,13 @@ from the parameter array p (see the STRIP_ constants)."
     (let ((smooth (smoothing_coeff 0.005))
           (sat_l (os_make))
           (sat_r (os_make))
+          (fold_l (os_make))
+          (fold_r (os_make))
+          (fold:SAMPLE 0.0)
+          (ring_phase:SAMPLE 0.0) (ring_depth:SAMPLE 0.0)
+          (old_bits:SAMPLE -1.0) (steps:SAMPLE 1.0)
+          (coarse:SAMPLE 1.0) (coarse_phase:SAMPLE 0.0)
+          (held_l:SAMPLE 0.0) (held_r:SAMPLE 0.0)
           (gain_l 0.7071) (gain_r 0.7071)
           ;; lowpass and highpass are state variable filters, one per channel
           (lp_g 0.0) (lp_a1 0.0) (lp_a2 0.0)
@@ -74,10 +96,53 @@ from the parameter array p (see the STRIP_ constants)."
           (old_lpf -1.0) (old_hpf -1.0) (old_res -1.0)
           (v1 0.0) (v2 0.0)
           (l 0.0) (r 0.0)
-          (target 0.0) (pre 0.0))
+          (target 0.0) (pre 0.0) (trim 0.0))
       (lambda (frame:SAMPLE* p:SAMPLE*)
         (set! l (pref frame 0))
         (set! r (pref frame 1))
+        ;; the ring modulator: one carrier for both sides
+        (set! ring_depth (pref p STRIP_RINGMOD))
+        (if (> ring_depth 0.001)
+            (begin
+              (if (> ring_depth 1.0) (set! ring_depth 1.0))
+              (set! pre (/ (clamp (pref p STRIP_RINGF) 0.0 (* 0.45 SRf)) SRf))
+              (set! l (ringmod ring_phase pre ring_depth l))
+              (set! r (+ r (* ring_depth (- (* r (sine_at ring_phase)) r))))))
+        ;; The wavefolder, at four times the sample rate (see overfold4 in
+        ;; dsp.xtm). The gain into it doubles for every fifth of the
+        ;; parameter, up to 32, and what comes out is turned down by as much
+        ;; as far as -12 dB, which is where a note is meant to peak: so the
+        ;; first 0.4 brings the folding threshold down to that level, and the
+        ;; rest folds a note over and over without making it louder. It runs
+        ;; on for a moment after it's turned off, while it fades itself out.
+        (set! fold (pref p STRIP_FOLD))
+        (if (or (> fold 0.001) (> (pref fold_l 16) 0.0))
+            (begin
+              (set! pre (pow 2.0 (* 5.0 (clamp fold 0.0 1.0))))
+              (set! trim (if (> pre 4.0) 0.25 (/ 1.0 pre)))
+              (set! l (overfold4 fold_l l pre trim))
+              (set! r (overfold4 fold_r r pre trim))))
+        ;; the bit crusher
+        (if (> (pref p STRIP_CRUSH) 0.5)
+            (begin
+              (if (<> (pref p STRIP_CRUSH) old_bits)
+                  (begin
+                    (set! old_bits (pref p STRIP_CRUSH))
+                    (set! steps (bitcrush_steps old_bits))))
+              (set! l (bitcrush l steps))
+              (set! r (bitcrush r steps))))
+        ;; the sample-rate reducer: both sides take their new sample together
+        (set! coarse (pref p STRIP_COARSE))
+        (if (> coarse 1.001)
+            (begin
+              (set! coarse_phase (+ coarse_phase (/ 1.0 coarse)))
+              (if (>= coarse_phase 1.0)
+                  (begin
+                    (set! coarse_phase (- coarse_phase 1.0))
+                    (set! held_l l)
+                    (set! held_r r)))
+              (set! l held_l)
+              (set! r held_r)))
         ;; recalculate the filter coefficients only when a setting changes
         (if (or (<> (pref p STRIP_LPF) old_lpf)
                 (<> (pref p STRIP_HPF) old_hpf)

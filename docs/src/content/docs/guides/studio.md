@@ -122,6 +122,23 @@ Every track has a mixer strip with the same parameters, whatever its instrument.
 (ctl 'keys 'reverb 0.4 'pan 0.3)
 ```
 
+Four more parameters dirty a track up. They come before the filters, so `lpf`
+takes the edge off them, and all four are off until they're set.
+
+| parameter | what it does                                                               |
+| --------- | -------------------------------------------------------------------------- |
+| `crush`   | bit crusher: the bit depth, from 16 (mild) down to 1 (0 is off)            |
+| `coarse`  | sample-rate reducer: keeps one sample in this many (1 is off)              |
+| `fold`    | wavefolder, 0.0 to 1.0: the signal turns back on itself, bright and brassy |
+| `ringmod` | ring modulator depth, 0.0 to 1.0                                           |
+| `ringf`   | the ring modulator's frequency in Hz: low is a tremolo, high a clang       |
+
+```extempore
+(ctl 'drums 'crush 6 'coarse 4 'lpf 6000)
+(ctl 'bass 'fold 0.6)
+(ctl 'keys 'ringmod 0.7 'ringf 313)
+```
+
 There is one reverb and one delay, shared by all the tracks, and the master bus
 has a compressor which glues the mix together. Their settings are parameters of
 `master`.
@@ -207,12 +224,13 @@ Anything about the note or its track can be patterned.
 | `gain` `pan`                               | the note's own level and place, on top of the track's   |
 | `(param 'name ...)`                        | any parameter of the track's instrument, for that note  |
 | `reverb` `delay` `lpf` `hpf` `lpq` `shape` | the rest of the track's mixer strip                     |
+| `crush` `coarse` `fold` `ringmod` `ringf`  | and its dirt                                            |
 
 `gain`, `pan` and an instrument's parameters belong to the note: they go to the
 voice which plays it, and the notes already sounding keep their own. So
 `(pan sine)` on a kit's hi-hats leaves the kick in the middle, and each note of
-a chord can have its own filter cutoff. The strip's filters, sends and `shape`
-are one for the whole track. `ctl` still sets a parameter for every voice at
+a chord can have its own filter cutoff. The strip's filters, sends, `shape` and
+dirt are one for the whole track. `ctl` still sets a parameter for every voice at
 once, and `note-on` takes parameters for its one note:
 `(note-on 'bass 36 0.8 0.5 'cutoff 900 'pan 0.2)`.
 

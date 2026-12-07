@@ -127,6 +127,18 @@
 (xtmtest-result (studio:find-note-param 'bass 'lpf) (studio:find-param 'bass 'lpf) "the-strip's-filter-is-the-track's")
 (run_studio 2.0)
 
+;; the strip's dirt is set like the rest of it, by ctl or by a pattern
+(ctl 'bass 'crush 4 'coarse 3)
+(run_studio 0.05)
+(xtmtest-result (studio:param-value 'bass 'crush) 4.0 "ctl-sets-the-strip's-crush")
+(xtmtest-result (studio:param-value 'bass 'coarse) 3.0 "and-its-coarse")
+(once (note '(c2 c3)) (sound 'bass) (fold 0.5) (ringmod 0.3) (ringf 200) (crush 0) (coarse 1))
+(xtmtest-result (> (run_studio 0.6) 0.01) #t "a-pattern-with-fold-and-ringmod-plays")
+(xtmtest-result (studio:param-value 'bass 'fold) 0.5 "its-fold-reaches-the-strip")
+(xtmtest-result (studio:param-value 'bass 'ringf) 200.0 "and-so-does-its-ring-modulator's-frequency")
+(ctl 'bass 'fold 0 'ringmod 0)
+(run_studio 2.0)
+
 ;; note-on can carry parameters, and can hold a note until its note-off
 (note-on 'bass 36 0.8 0.1 'cutoff 450)
 (run_studio 0.3)

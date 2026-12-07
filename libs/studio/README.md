@@ -80,8 +80,9 @@ defaults.
 - `(beep_nparams)`: the number of parameters.
 - `(beep_defaults p)`: sets every parameter to its default.
 
-The names `gain`, `pan`, `reverb`, `delay`, `lpf`, `hpf`, `lpq`, `shape` and
-`mute` belong to every track's mixer strip, so an instrument can't use them.
+The names `gain`, `pan`, `reverb`, `delay`, `lpf`, `hpf`, `lpq`, `shape`,
+`mute`, `crush`, `coarse`, `fold`, `ringmod` and `ringf` belong to every track's
+mixer strip, so an instrument can't use them.
 
 ### 2. Write a voice
 
@@ -221,8 +222,8 @@ Useful constants and functions: `SRf` (sample rate), `SPI`, `STWOPI`,
 Before writing a filter, envelope or oscillator of your own, look in `dsp.xtm`:
 it has state-variable and ladder filters, one-pole filters and a DC blocker, an
 ADSR, band-limited saw, pulse and triangle oscillators, a sine table, noise, a
-fast tanh, delay lines with linear and cubic reads, an oversampled saturator and
-an FFT. Each comes in the form which is cheapest for its usual place: a macro or
+fast tanh, delay lines with linear and cubic reads, an oversampled saturator, a
+bit crusher, a sample-rate reducer, wavefolders, a ring modulator and an FFT. Each comes in the form which is cheapest for its usual place: a macro or
 a plain function over a small state array for a voice's inner loop, and a
 closure where convenience matters more.
 

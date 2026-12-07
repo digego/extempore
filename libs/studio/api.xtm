@@ -95,7 +95,13 @@
     (hpf 5 20.0 "highpass cutoff in Hz (20: off)")
     (lpq 6 0.0 "resonance of the track's filters, 0.0 to 1.0")
     (shape 7 0.0 "saturation, 0.0 to 1.0")
-    (mute 8 0.0 "1.0 mutes the track")))
+    (mute 8 0.0 "1.0 mutes the track")
+    ;; (9 is the solo flag, which solo sets)
+    (crush 10 0.0 "bit crusher: bit depth, 16.0 (mild) down to 1.0 (0.0: off)")
+    (coarse 11 1.0 "sample-rate reducer: keep one sample in this many (1.0: off)")
+    (fold 12 0.0 "wavefolder, 0.0 to 1.0")
+    (ringmod 13 0.0 "ring modulation depth, 0.0 to 1.0")
+    (ringf 14 440.0 "the ring modulator's frequency in Hz")))
 
 ;; the master bus parameters, in the order of the MASTER_ constants
 (define *studio:master-params*
@@ -298,7 +304,7 @@
 ;; Where a parameter which comes with a note goes. An instrument's parameter
 ;; goes to the voice which plays the note, and so do gain and pan: each note
 ;; has its own, on top of the track's. The rest of the mixer strip (the
-;; filters, the sends, shape and mute) is one for the whole track.
+;; filters, the sends, the dirt and mute) is one for the whole track.
 (define studio:find-note-param
   (lambda (track-name param)
     (cond ((eq? param 'gain) (list studio:event-note-param studio:note-gain))

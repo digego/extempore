@@ -105,3 +105,110 @@
 (xtmtest-result (test_strip_level 0.0 0.0) 500 "a-strip-passes-its-input-at-unity")
 (xtmtest-result (test_strip_level 1.0 0.0) 0 "a-muted-strip-is-silent")
 (xtmtest-result (test_strip_level 0.0 1.0) 0 "so-is-one-which-isn't-soloed-when-others-are")
+
+;; The strip's dirt: the ring modulator, wavefolder, bit crusher and
+;; sample-rate reducer, which come before its filters.
+
+(bind-val strip_buf SAMPLE* (halloc 4096))
+
+(bind-func test_strip_dirt
+  "fill strip_buf with 4096 frames of the left side of a strip which has one
+parameter set, once it has settled. The input is a sine wave of amplitude
+`amp' (or, at a frequency of 0.0, a steady `amp')."
+  (lambda (param:i64 value:SAMPLE param2:i64 value2:SAMPLE amp:SAMPLE freq:double)
+    (let ((strip (strip_c))
+          (p:SAMPLE* (alloc STRIP_NPARAMS))
+          (frame:SAMPLE* (alloc 2))
+          (x:SAMPLE 0.0)
+          (i:i64 0))
+      (strip_defaults p)
+      (pset! p param value)
+      (pset! p param2 value2)
+      (dotimes (i 24096)
+        (set! x (if (> freq 0.0)
+                    (* amp (convert (sin (* 6.283185307179586 freq (convert i double))) SAMPLE))
+                    amp))
+        (pfill! frame x x)
+        (strip frame p)
+        (if (>= i 20000) (pset! strip_buf (- i 20000) (pref frame 0))))
+      void)))
+
+(bind-func test_strip_peak
+  (lambda ()
+    (let ((i:i64 0) (peak:SAMPLE 0.0))
+      (dotimes (i 4096)
+        (if (> (fabs (pref strip_buf i)) peak) (set! peak (fabs (pref strip_buf i)))))
+      (convert peak double))))
+
+(bind-func test_strip_rms
+  (lambda ()
+    (let ((i:i64 0) (sq:double 0.0))
+      (dotimes (i 4096)
+        (set! sq (+ sq (convert (* (pref strip_buf i) (pref strip_buf i)) double))))
+      (sqrt (/ sq 4096.0)))))
+
+(bind-func test_strip_check
+  (lambda (name:i8* x:double low:double high:double)
+    (if (and (>= x low) (<= x high))
+        1
+        (begin (printf "    %s: %f (expected %f to %f)\n" name x low high) 0))))
+
+;; two bits is two steps either side of silence, so everything which comes
+;; out is a multiple of a half
+(bind-func test_strip_crush
+  (lambda ()
+    (let ((i:i64 0) (off:double 0.0) (worst:double 0.0) (y:double 0.0))
+      (test_strip_dirt STRIP_CRUSH 2.0 STRIP_CRUSH 2.0 0.9 0.01)
+      (dotimes (i 4096)
+        (set! y (* 2.0 (convert (pref strip_buf i) double)))
+        (set! off (fabs (- y (floor (+ y 0.5)))))
+        (if (> off worst) (set! worst off)))
+      (* (test_strip_check "furthest from a level at two bits" worst 0.0 0.001)
+         (test_strip_check "peak at two bits" (test_strip_peak) 0.99 1.01)))))
+
+(xtmtest-result (test_strip_crush) 1 "a-strip's-crush-leaves-only-its-levels")
+
+;; kept one sample in four, the signal changes on every fourth frame only
+(bind-func test_strip_coarse
+  (lambda ()
+    (let ((i:i64 0) (changes:i64 0))
+      (test_strip_dirt STRIP_COARSE 4.0 STRIP_COARSE 4.0 0.5 0.0137)
+      (dotimes (i 4095)
+        (if (<> (pref strip_buf i) (pref strip_buf (+ i 1))) (set! changes (+ changes 1))))
+      (test_strip_check "changes in 4096 frames, one sample in four" (convert changes double) 1020.0 1024.0))))
+
+(xtmtest-result (test_strip_coarse) 1 "a-strip's-coarse-holds-each-sample")
+
+;; A note at the level notes are meant to peak at (-12 dB). A little fold
+;; leaves it alone, since it doesn't reach the threshold; a lot folds it many
+;; times over (so it is no longer the sine wave which went in) at about the
+;; level it had.
+(bind-func test_strip_fold
+  (lambda ()
+    (let ((ok:i64 1) (clean:double 0.0))
+      (test_strip_dirt STRIP_FOLD 0.0 STRIP_FOLD 0.0 0.25 0.01)
+      (set! clean (test_strip_rms))
+      (test_strip_dirt STRIP_FOLD 0.2 STRIP_FOLD 0.2 0.25 0.01)
+      (set! ok (* ok (test_strip_check "level under the threshold, against clean" (/ (test_strip_rms) clean) 0.98 1.02)))
+      (test_strip_dirt STRIP_FOLD 1.0 STRIP_FOLD 1.0 0.25 0.01)
+      (set! ok (* ok (test_strip_check "peak, folded hard" (test_strip_peak) 0.2 0.32)))
+      (set! ok (* ok (test_strip_check "level folded hard, against clean" (/ (test_strip_rms) clean) 0.6 1.1)))
+      ok)))
+
+(xtmtest-result (test_strip_fold) 1 "a-strip's-fold-holds-a-note's-level")
+
+;; a steady signal through the ring modulator comes out as the carrier: a
+;; sine wave of that height, 0.707 of it in rms; at half depth half of the
+;; steady signal is left under it
+(bind-func test_strip_ring
+  (lambda ()
+    (let ((ok:i64 1) (i:i64 0) (sum:double 0.0))
+      (test_strip_dirt STRIP_RINGMOD 1.0 STRIP_RINGF 1000.0 0.5 0.0)
+      (set! ok (* ok (test_strip_check "rms of the carrier" (test_strip_rms) 0.34 0.365)))
+      (set! ok (* ok (test_strip_check "its peak" (test_strip_peak) 0.49 0.51)))
+      (test_strip_dirt STRIP_RINGMOD 0.5 STRIP_RINGF 1000.0 0.5 0.0)
+      (dotimes (i 4096) (set! sum (+ sum (convert (pref strip_buf i) double))))
+      (set! ok (* ok (test_strip_check "what is left at half depth" (/ sum 4096.0) 0.24 0.26)))
+      ok)))
+
+(xtmtest-result (test_strip_ring) 1 "a-strip's-ring-modulator-multiplies-by-its-carrier")
