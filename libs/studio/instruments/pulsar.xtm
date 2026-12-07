@@ -1,0 +1,239 @@
+;;; pulsar.xtm -- pulsar synthesis: a train of tiny bursts, from rhythm up to tone
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; Pulsar synthesis, which Curtis Roads worked out in the 1990s from the
+;; sound of early electronic music's pulse generators. A pulsar is a short
+;; burst of a waveform (the pulsaret) followed by silence, and the
+;; instrument is a train of them, one after another.
+;;
+;; Two rates describe a train. One is how many pulsars there are a second.
+;; Below about twenty a second they are heard one at a time, as a rhythm of
+;; clicks and blips; above that they fuse into a tone at that pitch. The
+;; other is the frequency of the wave inside each burst (the `formant`),
+;; which is heard as the pitch of each blip in a rhythm, and as a resonance
+;; in a tone, like the vowel in a sung note. Rhythm, pitch and timbre are one
+;; continuum here, and a train which slides from one end to the other
+;; (`sweep`) is the technique's signature.
+;;
+;; With `rate` at 0.0 the note's pitch is the pulsar rate, and `formant` is
+;; how far above the note the resonance sits, in semitones. With `rate` set,
+;; that is the number of pulsars a second whatever the note, and the note
+;; (plus `formant`) is the pitch of each one: a rhythm which plays tunes.
+;; `track` at 0.0 holds the formant still, where middle C would put it,
+;; whatever the note.
+;;
+;; A pulsaret is `cycles` cycles of a sine wave, in an envelope (`window`): a
+;; smooth bump; a sharp start which dies away, like something struck; that
+;; one backwards; or no envelope at all, which clicks at both ends. If the
+;; next pulsar is due before this one has finished, it is cut off. There can
+;; be up to three formants in each pulsar (`formants`), each `stack`
+;; semitones above the one before.
+;;
+;; Not every pulsar need sound. `mask-on` and `mask-off` let that many
+;; through and then silence that many, in turn, which makes a slower rhythm
+;; out of a fast one (and, in a tone, a lower pitch under it). `chance` is
+;; the likelihood that each one sounds at all. `jitter` makes the gaps
+;; uneven, `scatter` gives every pulsar a formant of its own within that
+;; many semitones, and `spread` throws each one to a different place between
+;; the speakers. All of this is random, but it is the same every time a note
+;; is played, since each note starts from the random numbers `seed` picks.
+;;
+;; The train is made at twice the sample rate. There are six voices.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-pulsar)
+(define *xtmlib-studio-pulsar-loaded* #t)
+
+(sys:load "libs/studio/api.xtm")
+
+(def-instrument pulsar
+  "pulsar synthesis: a train of short bursts, a rhythm when slow and a tone with a formant when fast"
+  (params
+   (rate 0.0 "pulsars a second; at 0.0 the note's pitch is the rate, otherwise it is each pulsar's pitch")
+   (formant 19.0 "the frequency of the wave in each pulsar, in semitones above the note")
+   (track 1.0 "how far the formant follows the note: 1.0 all the way, 0.0 fixed where middle C puts it")
+   (cycles 2.0 "cycles of the wave in each pulsar, 1 to 32")
+   (window 0.0 "each pulsar's envelope: 0.0 a smooth bump, 1.0 struck, 2.0 backwards, 3.0 none")
+   (formants 1.0 "how many formants each pulsar has, 1 to 3")
+   (stack 7.0 "semitones from each formant to the next")
+   (sweep 0.0 "where the pulsar rate starts, in semitones from where it ends up")
+   (sweep-time 1.0 "seconds the rate takes to get most of the way there")
+   (mask-on 1.0 "how many pulsars sound in a row")
+   (mask-off 0.0 "how many are then left out")
+   (chance 1.0 "the likelihood that each pulsar sounds, 0.0 to 1.0")
+   (jitter 0.0 "how uneven the gaps between pulsars are, 0.0 to 1.0")
+   (scatter 0.0 "how far each pulsar's formant can land from where it should, in semitones")
+   (seed 1.0 "which random numbers a note uses")
+   (spread 0.3 "how far the pulsars are thrown between the speakers, 0.0 to 1.0")
+   (attack 0.005 "seconds to fade in")
+   (decay 0.3 "seconds to fall to the sustain level")
+   (sustain 1.0 "the level a held note settles at, 0.0 to 1.0")
+   (release 0.1 "seconds to fade out after the note ends")
+   (level 0.8 "output level"))
+  (presets
+   (buzz)
+   (vowel (formant 17.0) (track 0.0) (formants 3.0) (stack 9.0) (cycles 3.0) (attack 0.05)
+          (release 0.3))
+   (reed (formant 12.0) (cycles 1.0) (window 1.0) (jitter 0.03) (level 1.5))
+   (glassy (formant 43.0) (cycles 8.0) (formants 2.0) (stack 5.0) (release 0.6) (level 0.6))
+   (ticker (rate 8.0) (formant 24.0) (cycles 1.0) (window 1.0) (spread 1.0) (level 1.2))
+   (blips (rate 6.0) (formant 12.0) (cycles 12.0) (spread 0.6) (level 0.7))
+   (burst (rate 16.0) (formant 12.0) (cycles 4.0) (mask-on 3.0) (mask-off 2.0) (window 1.0))
+   (morse (rate 12.0) (formant 24.0) (cycles 24.0) (window 3.0) (chance 0.5) (spread 0.0)
+          (level 0.8))
+   (sparks (rate 7.0) (formant 36.0) (cycles 1.0) (chance 0.4) (jitter 1.0) (scatter 24.0)
+           (spread 1.0))
+   (gravel (rate 45.0) (formant 7.0) (cycles 2.0) (chance 0.7) (jitter 1.0) (scatter 12.0)
+           (window 1.0) (spread 0.8))
+   (motor (rate 30.0) (formant 0.0) (cycles 3.0) (mask-on 4.0) (mask-off 1.0) (formants 2.0)
+          (stack 12.0) (window 2.0) (level 1.3))
+   (rise (sweep -72.0) (sweep-time 1.5) (formant 24.0) (cycles 3.0) (spread 1.0) (level 0.65))
+   (fall (rate 4.0) (sweep 72.0) (sweep-time 0.8) (formant 12.0) (cycles 2.0) (window 1.0)
+         (spread 0.7))
+   (zip (sweep 60.0) (sweep-time 0.06) (formant 31.0) (cycles 2.0) (sustain 0.0) (decay 0.35)
+        (release 0.1) (level 1.3))
+   (stumble (rate 9.0) (formant 5.0) (cycles 6.0) (window 1.0) (mask-on 5.0) (mask-off 3.0)
+            (jitter 0.35) (scatter 7.0) (formants 2.0) (stack 19.0) (spread 0.9) (level 0.7))
+   (choir (formant 24.0) (track 0.0) (formants 3.0) (stack 7.0) (cycles 4.0) (jitter 0.08)
+          (scatter 0.3) (attack 0.4) (release 1.2) (spread 0.8) (level 0.65))))
+
+;;;;;;;;;;;;;;;
+;; the voice ;;
+;;;;;;;;;;;;;;;
+
+;; frames between one reading of the parameters and the next
+(bind-val PULSAR_BLOCK i64 16)
+
+(bind-func static pulsar_envelope
+  "the pulsaret's envelope at u, from 0.0 (its start) to 1.0 (its end)"
+  (lambda (shape:i64 u:SAMPLE)
+    (let ((y:SAMPLE 1.0) (v:SAMPLE (- 1.0 u)))
+      (if (= shape 0) (set! y (- 0.5 (* 0.5 (sine_wrap (+ u 0.25))))))
+      ;; (a start over the first fiftieth, so that it doesn't click)
+      (if (= shape 1) (set! y (* v v v (if (< u 0.02) (* 50.0 u) 1.0))))
+      (if (= shape 2) (set! y (* u u u (if (< v 0.02) (* 50.0 v) 1.0))))
+      y)))
+
+(bind-func pulsar_voice_c
+  (lambda (p:SAMPLE*)
+    (let ((env (adsr_env_c 1))
+          (os_l (os_make))
+          (os_r (os_make))
+          (dc_l1:SAMPLE 0.0) (dc_l2:SAMPLE 0.0) (dc_r1:SAMPLE 0.0) (dc_r2:SAMPLE 0.0)
+          (dc_k:SAMPLE (dc_coeff 12.0))
+          (seed:i64 1)
+          ;; where the train is in its cycle, and how far that moves each
+          ;; half frame (for this gap, and without the jitter)
+          (phase:SAMPLE 1.0) (inc:SAMPLE 0.0) (step:SAMPLE 0.0)
+          ;; half frames since this pulsar began, and which one it is
+          (since:SAMPLE 0.0) (count:i64 0) (sounding:i1 #f)
+          ;; each formant's frequency (in cycles a half frame) and its
+          ;; share of the left and the right, for this pulsar
+          (freqs:SAMPLE* (zalloc 3)) (lefts:SAMPLE* (zalloc 3)) (rights:SAMPLE* (zalloc 3))
+          (formant:SAMPLE 0.0) (stack:SAMPLE 1.0) (cycles:SAMPLE 2.0) (shape:i64 0) (n:i64 1)
+          (on:i64 1) (off:i64 0) (chance:SAMPLE 1.0) (jitter:SAMPLE 0.0) (scatter:SAMPLE 0.0)
+          (spread:SAMPLE 0.0) (level:SAMPLE 0.0) (norm:SAMPLE 1.0)
+          (vel:SAMPLE 0.0) (held:SAMPLE 0.0) (amp:SAMPLE 0.0)
+          (note:SAMPLE 0.0) (age:SAMPLE 0.0)
+          (i:i64 0) (j:i64 0) (r:SAMPLE 0.0) (place:SAMPLE 0.0) (turns:SAMPLE 0.0)
+          (x:SAMPLE 0.0) (l:SAMPLE 0.0) (r_out:SAMPLE 0.0))
+      (lambda (v:Voice* out:SAMPLE*)
+        (if (voice_start? v)
+            (begin
+              (set! vel (voice_vel v))
+              (set! seed (& (+ 2463534242 (* 7919 (convert (fabs (pulsar_seed p)) i64))) 4294967295))
+              (set! phase 1.0)
+              (set! count -1)
+              (os_clear os_l)
+              (os_clear os_r)))
+        (if (or (voice_start? v) (= (% (voice_age v) PULSAR_BLOCK) 0))
+            (begin
+              (set! note (voice_freq v))
+              (set! age (/ (convert (voice_age v) SAMPLE) SRf))
+              ;; the rate, on its way from where the sweep starts it
+              (set! x (if (> (pulsar_rate p) 0.0) (pulsar_rate p) note))
+              (set! x (* x (semitones (* (pulsar_sweep p)
+                                         (exp (/ (- 0.0 age) (clampf (pulsar_sweep_time p) 0.001 60.0)))))))
+              (set! inc (/ (clampf x 0.05 (* 0.25 SRf)) (* 2.0 SRf)))
+              ;; the formant: from the note, or from middle C, or between
+              (set! x (* 261.6256 (pow (/ note 261.6256) (clampf (pulsar_track p) 0.0 1.0))))
+              (set! formant (/ (* x (semitones (pulsar_formant p))) (* 2.0 SRf)))
+              (set! stack (semitones (pulsar_stack p)))
+              (set! cycles (clampf (pulsar_cycles p) 1.0 32.0))
+              (set! shape (convert (clampf (+ 0.5 (pulsar_window p)) 0.0 3.0) i64))
+              (set! n (convert (clampf (+ 0.5 (pulsar_formants p)) 1.0 3.0) i64))
+              (set! on (convert (clampf (+ 0.5 (pulsar_mask_on p)) 1.0 64.0) i64))
+              (set! off (convert (clampf (+ 0.5 (pulsar_mask_off p)) 0.0 64.0) i64))
+              (set! chance (pulsar_chance p))
+              (set! jitter (clampf (pulsar_jitter p) 0.0 1.0))
+              (set! scatter (pulsar_scatter p))
+              (set! spread (clampf (pulsar_spread p) 0.0 1.0))
+              (set! norm (/ 1.0 (sqrt (convert n SAMPLE))))
+              (set! level (* 0.5 (pulsar_level p)))))
+        (set! held (env (voice_start? v) (voice_gate v) (pulsar_attack p) (pulsar_decay p)
+                        (pulsar_sustain p) (pulsar_release p)))
+        (set! amp (* vel level held))
+        (dotimes (j 2)
+          (set! phase (+ phase step))
+          (set! since (+ since 1.0))
+          (if (>= phase 1.0)
+              ;; the next pulsar: whether it sounds, how long until the one
+              ;; after, and where its formants are
+              (begin
+                (set! phase (- phase 1.0))
+                (if (> phase 1.0) (set! phase 0.0))
+                (set! since 0.0)
+                (set! count (+ count 1))
+                (set! r (noise_white seed))
+                (set! sounding (and (< (% count (+ on off)) on)
+                                    (< (+ 0.5 (* 0.5 r)) chance)))
+                (set! r (noise_white seed))
+                (set! step (* inc (pow 2.0 (* 1.5 jitter r))))
+                (set! r (noise_white seed))
+                (set! place r)
+                (dotimes (i 3)
+                  (set! r (noise_white seed))
+                  (pset! freqs i (clampf (* formant (pow stack (convert i SAMPLE))
+                                            (semitones (* scatter r)))
+                                         0.00001 0.23))
+                  ;; the formants a little apart, round wherever this pulsar is
+                  (set! x (clampf (+ 0.5 (* 0.5 spread
+                                            (+ place (* 0.4 (- (convert i SAMPLE)
+                                                               (* 0.5 (convert (- n 1) SAMPLE)))))))
+                                  0.0 1.0))
+                  (pset! lefts i (sqrt (- 1.0 x)))
+                  (pset! rights i (sqrt x)))))
+          (set! l 0.0)
+          (set! r_out 0.0)
+          (if sounding
+              (dotimes (i n)
+                (set! turns (* since (pref freqs i)))
+                (if (< turns cycles)
+                    (begin
+                      (set! x (* (sine_wrap turns) (pulsar_envelope shape (/ turns cycles))))
+                      (set! l (+ l (* x (pref lefts i))))
+                      (set! r_out (+ r_out (* x (pref rights i))))))))
+          (pset! os_l j (* norm l))
+          (pset! os_r j (* norm r_out)))
+        (set! l (os_down2 os_l))
+        (set! r_out (os_down2 os_r))
+        (set! l (dc_block dc_l1 dc_l2 dc_k l))
+        (set! r_out (dc_block dc_r1 dc_r2 dc_k r_out))
+        (frame_add_stereo out (* amp l) (* amp r_out))
+        (if (and (< (voice_gate v) 0.5) (< held 0.0002))
+            (voice_done v))
+        void))))
+
+(bind-func pulsar_make
+  (lambda ()
+    (let ((inst (inst_make "pulsar" 6 (pulsar_nparams)))
+          (i:i64 0))
+      (pulsar_defaults (inst_params inst))
+      (dotimes (i 6)
+        (inst_set_voice inst i (pulsar_voice_c (inst_voice_params inst i))))
+      inst)))

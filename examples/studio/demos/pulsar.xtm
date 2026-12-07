@@ -1,0 +1,77 @@
+;;; pulsar.xtm -- a tour of the pulsar's presets
+
+;; Evaluate the whole file to hear the train of pulsars as a tone, as a
+;; rhythm, and on its way between the two, or render it to a file:
+;;
+;;   extras/studio/render examples/studio/demos/pulsar.xtm /tmp/pulsar.wav 66
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(track 'pul 'pulsar)
+(score-ctl 0 'pul 'reverb 0.12)
+
+;; buzz: a tone, whose formant is then moved up through it, and whose
+;; pulsars are then thinned out by the mask
+(score-preset 0.0 'pul 'buzz)
+(score-note 0.0 'pul 36 0.8 7.5)
+(score-ctl 1.5 'pul 'formant 26.0)
+(score-ctl 2.5 'pul 'formant 33.0)
+(score-ctl 3.5 'pul 'formant 43.0)
+(score-ctl 4.5 'pul 'mask-off 1.0)
+(score-ctl 5.5 'pul 'mask-off 3.0)
+(score-ctl 6.5 'pul 'chance 0.5)
+
+;; vowel and choir: formants which stay where they are while the notes move
+(score-preset 8.5 'pul 'vowel)
+(score-note 8.5 'pul 43 0.8 1.4)
+(score-note 10.0 'pul 48 0.8 1.4)
+(score-note 11.5 'pul 36 0.8 1.4)
+(score-preset 13.5 'pul 'choir)
+(for-each (lambda (pitch) (score-note 13.5 'pul pitch 0.7 3.0)) '(36 43 51))
+
+;; rise: clicks which speed up until they are a note
+(score-preset 18.5 'pul 'rise)
+(score-note 18.5 'pul 45 0.8 4.0)
+
+;; fall: a note which slows down until it is clicks
+(score-preset 23.5 'pul 'fall)
+(score-note 23.5 'pul 57 0.8 4.0)
+
+;; ticker, blips and burst: the rate is fixed, so the notes are a tune
+(score-preset 28.5 'pul 'ticker)
+(score-note 28.5 'pul 60 0.8 1.9)
+(score-note 30.5 'pul 67 0.8 1.9)
+(score-preset 32.5 'pul 'blips)
+(score-note 32.5 'pul 60 0.8 0.9)
+(score-note 33.5 'pul 63 0.8 0.9)
+(score-note 34.5 'pul 55 0.8 0.9)
+(score-note 35.5 'pul 58 0.8 0.9)
+(score-preset 36.5 'pul 'burst)
+(score-note 36.5 'pul 48 0.8 1.9)
+(score-note 38.5 'pul 51 0.8 1.9)
+
+;; morse, sparks and gravel: left to chance
+(score-preset 40.5 'pul 'morse)
+(score-note 40.5 'pul 60 0.8 2.5)
+(score-preset 43.5 'pul 'sparks)
+(score-note 43.5 'pul 60 0.8 3.0)
+(score-preset 47.0 'pul 'gravel)
+(score-note 47.0 'pul 43 0.8 2.5)
+
+;; stumble: a mask of five and three against a jittery nine a second; then
+;; the same with other random numbers
+(score-preset 50.0 'pul 'stumble)
+(score-note 50.0 'pul 48 0.8 3.5)
+(score-note 54.0 'pul 48 0.8 3.5 'seed 4.0)
+
+;; zip: a drum
+(score-preset 58.0 'pul 'zip)
+(let loop ((beat 0))
+  (if (< beat 16)
+      (begin
+        (score-note (+ 58.0 (* beat 0.25)) 'pul (list-ref '(36 36 48 31) (modulo beat 4)) 0.8 0.1
+                    'formant (list-ref '(31.0 19.0 43.0 12.0) (modulo beat 4)))
+        (loop (+ beat 1)))))
+
+(score-end)
