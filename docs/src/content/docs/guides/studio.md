@@ -79,6 +79,7 @@ Synthesised, needing nothing but Extempore:
 | `howl`      | feedback: a delay, a filter and a saturator in a loop, with no input |
 | `risset`    | the Shepard-Risset glissando, which rises or falls for ever          |
 | `swarm`     | granular synthesis: clouds of tiny grains, from rain to a drone      |
+| `clatter`   | shakers, chimes and dropped things, as many small collisions         |
 | `chip`      | chiptune leads, arpeggios and basses in the style of 8-bit consoles  |
 | `anvil`     | a drum synth: six oscillators and noise through a wavefolder         |
 | `kit808`    | a synthesised drum machine in the style of the TR-808                |

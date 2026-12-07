@@ -1,0 +1,236 @@
+;;; clatter.xtm -- things which rattle and bounce: shakers, chimes and dropped objects
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; Percussion made of many small collisions, on the plan of Perry Cook's
+;; PhISEM models of maracas, sleigh bells and bamboo chimes. Such an
+;; instrument is a lot of small things (beans, bells, coins) which knock
+;; into each other and into whatever holds them, and nobody could work out
+;; every collision. The model does the statistics. A shake puts energy in,
+;; which then drains away. While there is any, collisions happen at random
+;; moments, more often the more things there are, and each one is a tiny
+;; burst of noise, as loud as the energy that is left. The bursts go through
+;; a few resonances, which are the sound of the gourd, the bell or the
+;; glass.
+;;
+;; `objects` is how many things there are: one or two is separate knocks,
+;; thirty is a rattle, hundreds is a hiss. `settle` is how long they take to
+;; come to rest, and `click` how long each collision's burst lasts. The
+;; resonances are at the note's pitch (moved by `tune`, so that a preset can
+;; sound right at middle C) and above it: `modes` of them, each `ratio`
+;; times the frequency of the one before, ringing for longer the higher `q`
+;; is. `wobble` knocks a resonance off its pitch at each collision, which is
+;; the difference between one bell hit thirty times and thirty bells.
+;;
+;; `hold` keeps the shaking going for as long as the note is held, where
+;; otherwise a note is one shake and its length makes no difference.
+;;
+;; With `bounce` set, the thing is dropped instead of shaken: it hits, and
+;; hits again that many seconds later, and then again and again, each gap
+;; and each hit `restitution` times the one before, until the bounces run
+;; together. Every bounce shakes the objects again, so with `objects` at 0.0
+;; it is a ball, and with thirty it is a box of bolts.
+;;
+;; The collisions are random, but each note starts from the random numbers
+;; `seed` picks, so a hit sounds the same every time. There are six voices.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-clatter)
+(define *xtmlib-studio-clatter-loaded* #t)
+
+(sys:load "libs/studio/api.xtm")
+
+(def-instrument clatter
+  "things which rattle and bounce: shakers, bells, chimes and dropped objects, as many small collisions"
+  (params
+   (objects 25.0 "how many things are rattling, 0.0 to 500 (about twenty collisions a second each)")
+   (settle 0.4 "seconds the rattling takes to die down")
+   (click 0.003 "how long each collision's burst of noise lasts, in seconds")
+   (tune 0.0 "where the lowest resonance is, in semitones from the note")
+   (modes 1.0 "how many resonances there are, 1 to 5")
+   (ratio 1.5 "each resonance's frequency, as a multiple of the one below")
+   (q 8.0 "how long the resonances ring, 0.5 (a thud) to 500 (a bell)")
+   (wobble 0.0 "how far each collision knocks a resonance off its pitch, 0.0 to 1.0")
+   (hold 0.0 "1.0 keeps the shaking going for as long as the note is held")
+   (bounce 0.0 "0.0 is a shake; otherwise a drop, and this is the seconds from the first bounce to the second")
+   (restitution 0.8 "each bounce's gap and loudness, as a fraction of the one before, 0.1 to 0.97")
+   (seed 1.0 "which random numbers a note uses")
+   (spread 0.6 "how far the collisions are thrown between the speakers, 0.0 to 1.0")
+   (level 0.8 "output level"))
+  (presets
+   (maraca (tune 43.0) (level 1.4))
+   (cabasa (objects 120.0) (settle 0.15) (click 0.001) (tune 53.0) (q 3.0) (level 1.7))
+   (sleigh (objects 32.0) (settle 1.2) (click 0.008) (tune 39.0) (modes 5.0) (ratio 1.4)
+           (q 60.0) (wobble 0.03) (level 0.55))
+   (tambourine (objects 32.0) (settle 0.5) (click 0.004) (tune 37.6) (modes 3.0) (ratio 1.9)
+               (q 30.0) (wobble 0.05))
+   (bamboo (objects 1.25) (settle 1.5) (click 0.015) (tune 37.0) (modes 3.0) (ratio 1.2)
+           (q 150.0) (wobble 0.2) (level 1.6))
+   (keys (objects 8.0) (settle 0.6) (click 0.002) (tune 42.0) (modes 5.0) (ratio 1.37)
+         (q 120.0) (wobble 0.1) (level 1.1))
+   (chimes (objects 2.0) (settle 2.5) (click 0.002) (tune 36.0) (modes 5.0) (ratio 1.47)
+           (q 300.0) (wobble 0.3) (spread 1.0) (level 1.8))
+   (ice (objects 6.0) (settle 1.0) (click 0.001) (tune 43.0) (modes 4.0) (ratio 1.61)
+        (q 200.0) (wobble 0.5) (spread 1.0) (level 2.0))
+   (sticks (objects 3.0) (settle 0.5) (click 0.001) (tune 19.0) (modes 2.0) (ratio 2.3)
+           (q 15.0) (wobble 0.4) (level 2.5))
+   (gravel (objects 200.0) (settle 0.3) (click 0.004) (tune 12.0) (modes 2.0) (ratio 2.1)
+           (q 1.5) (level 0.5))
+   (rainstick (hold 1.0) (objects 60.0) (settle 1.5) (click 0.002) (tune 36.0) (modes 3.0) (ratio 1.5)
+              (q 20.0) (wobble 0.3) (spread 1.0) (level 0.65))
+   (chains (hold 1.0) (objects 12.0) (settle 0.6) (click 0.004) (tune 24.0) (modes 5.0)
+           (ratio 1.31) (q 40.0) (wobble 0.25) (level 0.55))
+   (shiver (hold 1.0) (objects 150.0) (settle 0.1) (click 0.001) (tune 40.0) (modes 2.0)
+           (ratio 1.8) (q 12.0) (level 0.5))
+   (ball (bounce 0.35) (restitution 0.82) (objects 0.0) (click 0.002) (modes 2.0) (ratio 2.76)
+         (q 25.0) (level 1.1))
+   (marbles (bounce 0.22) (restitution 0.75) (objects 3.0) (settle 0.15) (click 0.001)
+            (tune 31.0) (modes 3.0) (ratio 1.7) (q 80.0) (wobble 0.1) (level 2.1))
+   (crate (bounce 0.3) (restitution 0.55) (objects 40.0) (settle 0.25) (click 0.006)
+          (tune -5.0) (modes 4.0) (ratio 1.7) (q 4.0) (level 0.4))
+   (bolts (bounce 0.18) (restitution 0.7) (objects 30.0) (settle 0.3) (click 0.002) (tune 30.0)
+          (modes 5.0) (ratio 1.43) (q 90.0) (wobble 0.3) (spread 1.0) (level 1.2))))
+
+;;;;;;;;;;;;;;;
+;; the voice ;;
+;;;;;;;;;;;;;;;
+
+(bind-val CLATTER_MODES i64 5)
+;; frames between one reading of the parameters and the next
+(bind-val CLATTER_BLOCK i64 16)
+
+(bind-func clatter_voice_c
+  (lambda (p:SAMPLE*)
+    (let ((bank_l (svf_make CLATTER_MODES))
+          (bank_r (svf_make CLATTER_MODES))
+          (freqs:SAMPLE* (zalloc CLATTER_MODES))
+          (seed:i64 1)
+          ;; how hard the things are being shaken, and how loud the bursts
+          ;; of noise on each side are at the moment
+          (energy:SAMPLE 0.0) (burst_l:SAMPLE 0.0) (burst_r:SAMPLE 0.0)
+          (settle_mult:SAMPLE 0.999) (click_mult:SAMPLE 0.99)
+          (chance:SAMPLE 0.0) (hit:SAMPLE 0.0)
+          (n:i64 1) (q:SAMPLE 8.0) (wobble:SAMPLE 0.0) (hold:i1 #f)
+          (spread:SAMPLE 0.0) (level:SAMPLE 0.0)
+          ;; a drop: frames until the next bounce, the gap after it, how
+          ;; hard it will be, and what each bounce keeps of the last
+          (bouncing:i1 #f) (next:SAMPLE 0.0) (gap:SAMPLE 0.0) (drop:SAMPLE 0.0)
+          (keeps:SAMPLE 0.8)
+          (vel:SAMPLE 0.0) (follow:SAMPLE 0.0)
+          (i:i64 0) (r:SAMPLE 0.0) (place:SAMPLE 0.5) (x:SAMPLE 0.0) (f:SAMPLE 0.0)
+          (nl:SAMPLE 0.0) (nr:SAMPLE 0.0) (l:SAMPLE 0.0) (r_out:SAMPLE 0.0) (which:i64 0)
+          (strike:i1 #f))
+      (dotimes (i CLATTER_MODES) (pset! freqs i 1000.0))
+      (lambda (v:Voice* out:SAMPLE*)
+        (set! strike #f)
+        (if (or (voice_start? v) (= (% (voice_age v) CLATTER_BLOCK) 0))
+            (begin
+              (set! n (convert (clampf (+ 0.5 (clatter_modes p)) 1.0 5.0) i64))
+              (set! q (clampf (clatter_q p) 0.5 500.0))
+              (set! wobble (clampf (clatter_wobble p) 0.0 1.0))
+              (set! f (* (voice_freq v) (semitones (clatter_tune p))))
+              (dotimes (i CLATTER_MODES)
+                (pset! freqs i (clampf f 20.0 (* 0.4 SRf)))
+                (set! f (* f (clampf (clatter_ratio p) 1.0 8.0))))
+              ;; resonances which the collisions don't move are set here, so
+              ;; that they follow their parameters
+              (if (or (voice_start? v) (< wobble 0.0001))
+                  (dotimes (i CLATTER_MODES)
+                    (svf_set (pref-ptr bank_l (* SVF_SIZE i)) (pref freqs i) q)
+                    (svf_set (pref-ptr bank_r (* SVF_SIZE i)) (pref freqs i) q)))
+              (set! chance (/ (* 20.0 (clampf (clatter_objects p) 0.0 500.0)) SRf))
+              (set! settle_mult (decay_mult (clampf (clatter_settle p) 0.01 30.0)))
+              (set! click_mult (decay_mult (clampf (clatter_click p) 0.0003 0.5)))
+              ;; A collision is quieter the more of them overlap, and louder
+              ;; the narrower the resonances, which let less of it through.
+              (set! x (sqrt (/ (* SRf q) (* SPI (pref freqs 0)))))
+              (set! hit (/ (clampf x 1.0 40.0)
+                           (sqrt (* (convert n SAMPLE)
+                                    (+ 1.0 (* 20.0 (clatter_objects p) (clatter_click p)))))))
+              (set! hold (> (clatter_hold p) 0.5))
+              (set! keeps (clampf (clatter_restitution p) 0.1 0.97))
+              (set! spread (clampf (clatter_spread p) 0.0 1.0))
+              (set! level (* 0.45 (clatter_level p)))))
+        (if (voice_start? v)
+            (begin
+              (set! vel (voice_vel v))
+              (set! seed (& (+ 521288629 (* 7919 (convert (fabs (clatter_seed p)) i64))) 4294967295))
+              (dotimes (i CLATTER_MODES)
+                (svf_clear (pref-ptr bank_l (* SVF_SIZE i)))
+                (svf_clear (pref-ptr bank_r (* SVF_SIZE i))))
+              (set! burst_l 0.0)
+              (set! burst_r 0.0)
+              (set! energy vel)
+              (set! follow 1.0)
+              (set! bouncing (> (clatter_bounce p) 0.0))
+              (set! gap (* SRf (clatter_bounce p)))
+              (set! next 0.0)
+              (set! drop vel)))
+        ;; a drop: each bounce is a hit, and shakes the things again
+        (if bouncing
+            (begin
+              (set! next (- next 1.0))
+              (if (<= next 0.0)
+                  (begin
+                    (set! strike #t)
+                    (set! energy drop)
+                    (set! next gap)
+                    (set! gap (* gap keeps))
+                    (set! drop (* drop keeps))
+                    (if (< gap (* 0.0015 SRf)) (set! bouncing #f))))))
+        (if (and hold (> (voice_gate v) 0.5))
+            (set! energy vel)
+            (set! energy (* energy settle_mult)))
+        (set! r (noise_white seed))
+        (if (or strike (< (+ 0.5 (* 0.5 r)) chance))
+            (begin
+              ;; a collision: a burst of noise somewhere between the
+              ;; speakers, and (with any wobble) a resonance knocked off pitch
+              (set! r (noise_white seed))
+              (set! place (+ 0.5 (* 0.5 spread r)))
+              (set! x (* energy (if strike 2.0 1.0)))
+              (set! burst_l (+ burst_l (* x (sqrt (- 1.0 place)))))
+              (set! burst_r (+ burst_r (* x (sqrt place))))
+              (if (> wobble 0.0001)
+                  (begin
+                    (set! r (noise_white seed))
+                    (set! which (% (convert (* 1000.0 (+ 1.0 r)) i64) n))
+                    (set! r (noise_white seed))
+                    (set! f (* (pref freqs which) (+ 1.0 (* 0.25 wobble r))))
+                    (svf_set (pref-ptr bank_l (* SVF_SIZE which)) f q)
+                    (svf_set (pref-ptr bank_r (* SVF_SIZE which)) f q)))))
+        (set! burst_l (* burst_l click_mult))
+        (set! burst_r (* burst_r click_mult))
+        (set! nl (noise_white seed))
+        (set! nr (noise_white seed))
+        (set! nl (* nl burst_l))
+        (set! nr (* nr burst_r))
+        (set! l 0.0)
+        (set! r_out 0.0)
+        (dotimes (i n)
+          (set! l (+ l (svf_bp (pref-ptr bank_l (* SVF_SIZE i)) nl)))
+          (set! r_out (+ r_out (svf_bp (pref-ptr bank_r (* SVF_SIZE i)) nr))))
+        (set! l (* hit level l))
+        (set! r_out (* hit level r_out))
+        (frame_add_stereo out l r_out)
+        ;; done when it has come to rest and the resonances have rung out
+        (set! follow (* 0.9995 follow))
+        (set! x (+ (fabs l) (fabs r_out)))
+        (if (> x follow) (set! follow x))
+        (if (and (< follow 0.0001) (< energy 0.001) (not bouncing)
+                 (not (and hold (> (voice_gate v) 0.5))))
+            (voice_done v))
+        void))))
+
+(bind-func clatter_make
+  (lambda ()
+    (let ((inst (inst_make "clatter" 6 (clatter_nparams)))
+          (i:i64 0))
+      (clatter_defaults (inst_params inst))
+      (dotimes (i 6)
+        (inst_set_voice inst i (clatter_voice_c (inst_voice_params inst i))))
+      inst)))

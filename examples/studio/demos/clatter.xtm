@@ -1,0 +1,78 @@
+;;; clatter.xtm -- a tour of the clatter's presets
+
+;; Evaluate the whole file to hear things shaken, struck, held and dropped,
+;; or render it to a file:
+;;
+;;   extras/studio/render examples/studio/demos/clatter.xtm /tmp/clatter.wav 70
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(track 'clat 'clatter)
+(score-ctl 0 'clat 'reverb 0.12)
+
+;; play `pitch` at each of `times` (seconds after `start`), each from other
+;; random numbers
+(define clatter-demo-hits
+  (lambda (start pitch times)
+    (let loop ((times times) (seed 1.0))
+      (if (not (null? times))
+          (begin
+            (score-note (+ start (car times)) 'clat pitch 0.8 0.1 'seed seed)
+            (loop (cdr times) (+ seed 1.0)))))))
+
+;; maraca, cabasa and tambourine: a bar of each
+(score-preset 0.0 'clat 'maraca)
+(clatter-demo-hits 0.0 60 '(0.0 0.5 0.75 1.0 1.5 1.75 2.0 2.5 2.75 3.0 3.25 3.5))
+(score-preset 4.0 'clat 'cabasa)
+(clatter-demo-hits 4.0 60 '(0.0 0.25 0.5 0.75 1.0 1.25 1.5 1.75 2.0 2.25 2.5 2.75 3.0 3.5))
+(score-preset 8.0 'clat 'tambourine)
+(clatter-demo-hits 8.0 60 '(0.0 1.0 1.5 2.0 3.0 3.25 3.5))
+
+;; sleigh bells, lower and then higher
+(score-preset 12.0 'clat 'sleigh)
+(clatter-demo-hits 12.0 55 '(0.0 0.5 1.0))
+(clatter-demo-hits 13.5 65 '(0.0 0.5 1.0))
+
+;; bamboo, keys, chimes and ice: a few things, which ring
+(score-preset 16.5 'clat 'bamboo)
+(clatter-demo-hits 16.5 60 '(0.0 1.5))
+(score-preset 20.0 'clat 'keys)
+(clatter-demo-hits 20.0 60 '(0.0 0.8 1.2))
+(score-preset 22.5 'clat 'chimes)
+(clatter-demo-hits 22.5 60 '(0.0))
+(clatter-demo-hits 24.0 67 '(0.0))
+(score-preset 27.5 'clat 'ice)
+(clatter-demo-hits 27.5 60 '(0.0 1.0))
+
+;; sticks and gravel
+(score-preset 30.5 'clat 'sticks)
+(clatter-demo-hits 30.5 60 '(0.0 0.4 0.8 1.0))
+(score-preset 32.5 'clat 'gravel)
+(clatter-demo-hits 32.5 60 '(0.0 0.6 1.2 1.8))
+(clatter-demo-hits 32.8 55 '(0.0 0.6 1.2 1.8))
+
+;; rainstick: one turn
+(score-preset 35.5 'clat 'rainstick)
+(score-note 35.5 'clat 60 0.8 2.5)
+
+;; chains and shiver: shaken for as long as the note is held
+(score-preset 40.0 'clat 'chains)
+(score-note 40.0 'clat 55 0.8 3.0)
+(score-preset 44.0 'clat 'shiver)
+(score-note 44.0 'clat 60 0.5 0.4)
+(score-note 44.75 'clat 60 0.8 0.2)
+(score-note 45.25 'clat 60 0.6 1.5)
+
+;; ball, marbles, crate and bolts: dropped
+(score-preset 47.5 'clat 'ball)
+(score-note 47.5 'clat 67 0.8 0.1)
+(score-note 50.5 'clat 79 0.8 0.1 'bounce 0.2 'restitution 0.9)
+(score-preset 54.5 'clat 'marbles)
+(clatter-demo-hits 54.5 60 '(0.0 0.35 1.6))
+(score-preset 58.0 'clat 'crate)
+(clatter-demo-hits 58.0 60 '(0.0 2.0))
+(score-preset 62.0 'clat 'bolts)
+(clatter-demo-hits 62.0 60 '(0.0 2.5))
+
+(score-end)
