@@ -1679,6 +1679,10 @@
   (lambda (path . quiet?)
     (let ((file-string (or (sys:slurp-file path)
                            (sys:slurp-file (string-append (sys:share-dir) "/" path)))))
+      ;; where the file's definitions are (runtime/index.xtm), unless the file
+      ;; is one the compiler wrote
+      (if (and file-string (not (regex:match? path "/aot-cache/")))
+          (index:scan file-string path 1))
       (if (not file-string)
           (if (or (null? quiet?) (not (car quiet?)))
               (begin (log:error "sys:load: can't find" path)

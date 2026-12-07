@@ -358,6 +358,7 @@ bool SchemeProcess::loadFile(const std::string& File, const std::string& Path) {
 void* SchemeProcess::taskImpl() {
     sm_current = this;
     OSC::schemeInit(this);
+    loadFile("runtime/index.xtm", UNIV::SHARE_DIR);  // first: sys:load notes definitions in it
     loadFile("runtime/scheme.xtm", UNIV::SHARE_DIR);
     loadFile("runtime/xtc-globals.xtm", UNIV::SHARE_DIR);
     loadFile("runtime/xtc-caches.xtm", UNIV::SHARE_DIR);

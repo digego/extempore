@@ -34,6 +34,7 @@
  */
 
 #include "ExtemporeVersion.h"
+#include "FormFinder.h"
 #include "SchemeFFIRegistry.h"
 
 #include "SchemeProcess.h"
@@ -234,6 +235,33 @@ static pointer dirlist(scheme* Scheme, pointer Args) {
     return reverse(Scheme, list);
 }
 
+// (sys:find-file path) -> the absolute path of the file sys:slurp-file reads
+// for PATH: PATH itself, or the share directory's file of that name.
+static pointer findFile(scheme* Scheme, pointer Args) {
+    const std::string found = UNIV::find_file(argString(Scheme, Args, 1));
+    std::error_code ec;
+    const std::filesystem::path whole(std::filesystem::weakly_canonical(found, ec));
+    return mk_string(Scheme, ec ? found.c_str() : whole.string().c_str());
+}
+
+// (sys:definitions text) -> ((name . line) ...): what the top-level forms of
+// TEXT define (forms::definitions), each with the line its form starts on.
+static pointer definitions(scheme* Scheme, pointer Args) {
+    const std::string text(argString(Scheme, Args, 1));
+    pointer list = Scheme->NIL;
+    for (const auto& definition : forms::definitions(text)) {
+        const EnvInjector keepList(Scheme, list);
+        pointer name = mk_string(Scheme, std::string(definition.name).c_str());
+        const EnvInjector keepName(Scheme, name);
+        pointer line = mk_integer(Scheme, long(definition.form.line));
+        const EnvInjector keepLine(Scheme, line);
+        pointer entry = cons(Scheme, name, line);
+        const EnvInjector keepEntry(Scheme, entry);
+        list = cons(Scheme, entry, list);
+    }
+    return reverse(Scheme, list);
+}
+
 static pointer pathExpansion(scheme* Scheme, pointer Args) {
     std::string path(argString(Scheme, Args, 1));
     if (!path.empty() && path[0] == '~') {
@@ -349,6 +377,8 @@ std::span<const FFIEntry> sysDefs() {
         FFI_DEF("sys:dump-string-to-file", dumpStringToFile, 2, 0, false),
         FFI_DEF("sys:directory-list", dirlist, 1, 0, false),
         FFI_DEF("sys:expand-path", pathExpansion, 1, 0, false),
+        FFI_DEF("sys:definitions", definitions, 1, 0, false),
+        FFI_DEF("sys:find-file", findFile, 1, 0, false),
         FFI_DEF("sys:command", command, 1, 0, false),
         FFI_DEF("sys:command-output", commandOutput, 1, 0, false),
         FFI_DEF("sys:get-env", getEnv, 1, 0, false),

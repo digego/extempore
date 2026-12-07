@@ -653,7 +653,11 @@ class Server {
             {"close", op("Closes a session.")},
             {"completions", op("Lists what is defined and starts with prefix, each candidate "
                                "with its type: Scheme's globals and the names the xtlang "
-                               "compiler knows.")},
+                               "compiler knows. With the call the cursor is in "
+                               "(extempore/head, extempore/arg, extempore/before and "
+                               "extempore/quoted), the values that argument takes come "
+                               "first, with the type value, an extempore/detail and a doc. "
+                               "extempore/more is 1 if there were too many to send.")},
             {"describe", op("Describes this server.")},
             {"extempore/buffer", op("Asks the editor which has file open for its buffer "
                                     "(action read: text) or to change it (action edit: old "
@@ -672,9 +676,12 @@ class Server {
                              "Scheme; compiled xtlang code runs on to completion.")},
             {"load-file", op("Evaluates file (the contents), reporting errors against "
                              "file-path. extempore/client is as for eval.")},
-            {"lookup", op("Describes sym in info: its arglists-str and doc, and its "
-                          "extempore/type and extempore/kind. The status no-info means "
-                          "nothing is known of it.")},
+            {"lookup", op("Describes sym in info: its arglists-str and doc, the file and "
+                          "line which defined it, and its extempore/type and "
+                          "extempore/kind. With the call the cursor is in (as completions "
+                          "takes it), a value of that argument is described by its doc "
+                          "and extempore/detail. The status no-info means nothing is "
+                          "known of it.")},
             {"ls-sessions", op("Lists sessions.")},
         };
         List processes;

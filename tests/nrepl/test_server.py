@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import socket
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 
 from harness import Extempore, client, out, statuses, values
 
@@ -391,7 +393,146 @@ class Protocol(unittest.TestCase):
 
     def test_completions_are_capped(self) -> None:
         with self.xtm.client() as c:
-            self.assertEqual(len(self.candidates(c, "x")), 200)
+            (reply,) = c.request(op="completions", prefix="x")
+            self.assertEqual(len(reply["completions"]), 200)
+            self.assertEqual(reply["extempore/more"], 1)
+            (reply,) = c.request(op="completions", prefix="nrepl:eval-")
+            self.assertNotIn("extempore/more", reply)
+
+    # A library says which values an argument takes (runtime/index.xtm), and a
+    # request says which call its cursor is in.
+    VALUES = """
+        (index:publish "nrepl:tracks" '((bass "acid" "a bassline synth") drums))
+        (index:publish "nrepl:buses" '(master))
+        (index:publish "nrepl:params/bass" '((cutoff "default 400.0" "filter cutoff in Hz") (res "" "")))
+        (index:arguments 'nrepl-ctl '(("nrepl:tracks" "nrepl:buses")) '("nrepl:params/{0}" #f))
+        (index:arguments 'nrepl-note '(#f "nrepl:tracks"))
+        (define nrepl-res 1)"""
+
+    def argument_values(
+        self, c, prefix: str, head: str, arg: int, before: list[str], quoted=True
+    ):
+        (reply,) = c.request(
+            op="completions",
+            prefix=prefix,
+            **{
+                "extempore/head": head,
+                "extempore/arg": arg,
+                "extempore/before": before,
+            },
+            **({"extempore/quoted": 1} if quoted else {}),
+        )
+        self.assertEqual(reply["status"], ["done"])
+        return reply["completions"]
+
+    def test_completions_of_an_arguments_values(self) -> None:
+        with self.xtm.client() as c:
+            c.request(op="eval", code=self.VALUES)
+            # each set the argument draws from, in order, and with no prefix
+            self.assertEqual(
+                self.argument_values(c, "", "nrepl-ctl", 0, []),
+                [
+                    {
+                        "candidate": "bass",
+                        "type": "value",
+                        "extempore/detail": "acid",
+                        "doc": "a bassline synth",
+                    },
+                    {"candidate": "drums", "type": "value"},
+                    {"candidate": "master", "type": "value"},
+                ],
+            )
+            self.assertEqual(
+                [
+                    v["candidate"]
+                    for v in self.argument_values(c, "dr", "nrepl-ctl", 0, [])
+                ],
+                ["drums"],
+            )
+            # {0} is the first argument as written: a quoted symbol or a string
+            for track in ("'bass", '"bass"'):
+                self.assertEqual(
+                    self.argument_values(c, "", "nrepl-ctl", 1, [track]),
+                    [
+                        {
+                            "candidate": "cutoff",
+                            "type": "value",
+                            "extempore/detail": "default 400.0",
+                            "doc": "filter cutoff in Hz",
+                        },
+                        {"candidate": "res", "type": "value"},
+                    ],
+                )
+            # the arguments after the fixed ones repeat: name, value, name, ...
+            names = lambda found: [v["candidate"] for v in found]  # noqa: E731
+            before = ["'bass", "'cutoff", "800"]
+            self.assertEqual(
+                names(self.argument_values(c, "", "nrepl-ctl", 3, before)),
+                ["cutoff", "res"],
+            )
+            self.assertEqual(
+                names(self.argument_values(c, "", "nrepl-ctl", 2, before[:2])), []
+            )
+            # an argument which isn't written out names no set, nor does a
+            # track with no set, an argument with none or an unknown function
+            self.assertEqual(self.argument_values(c, "", "nrepl-ctl", 1, ["track"]), [])
+            self.assertEqual(
+                self.argument_values(c, "", "nrepl-ctl", 1, ["'drums"]), []
+            )
+            self.assertEqual(self.argument_values(c, "", "nrepl-note", 0, []), [])
+            self.assertEqual(self.argument_values(c, "", "nrepl-unknown", 0, []), [])
+            self.assertEqual(
+                names(self.argument_values(c, "", "nrepl-note", 1, ["60"])),
+                ["bass", "drums"],
+            )
+            # in quoted data the values are all there is; elsewhere what is
+            # defined follows them, and where there are no values it is alone
+            self.assertEqual(
+                names(self.argument_values(c, "nrepl-re", "nrepl-ctl", 1, ["'bass"])),
+                [],
+            )
+            found = self.argument_values(
+                c, "re", "nrepl-ctl", 1, ["'bass"], quoted=False
+            )
+            self.assertEqual(
+                (found[0]["candidate"], found[0]["type"]), ("res", "value")
+            )
+            self.assertIn({"candidate": "reverse", "type": "function"}, found[1:])
+            self.assertEqual(
+                names(self.argument_values(c, "nrepl-re", "nrepl-ctl", 1, ["'drums"])),
+                ["nrepl-res"],
+            )
+            # a set which is published again with nothing in it is gone
+            c.request(op="eval", code='(index:publish "nrepl:params/bass" (list))')
+            self.assertEqual(self.argument_values(c, "", "nrepl-ctl", 1, ["'bass"]), [])
+
+    def test_lookup_of_an_arguments_value(self) -> None:
+        with self.xtm.client() as c:
+            c.request(op="eval", code=self.VALUES)
+            call = {
+                "extempore/head": "nrepl-ctl",
+                "extempore/arg": 1,
+                "extempore/before": ["'bass"],
+            }
+            (reply,) = c.request(
+                op="lookup", sym="cutoff", **call, **{"extempore/quoted": 1}
+            )
+            self.assertEqual(
+                reply["info"],
+                {
+                    "name": "cutoff",
+                    "doc": "filter cutoff in Hz",
+                    "extempore/detail": "default 400.0",
+                    "extempore/kind": "value",
+                },
+            )
+            # outside quoted data it is a name like any other
+            (reply,) = c.request(op="lookup", sym="cutoff", **call)
+            self.assertEqual(reply["status"], ["no-info", "done"])
+            (reply,) = c.request(
+                op="lookup", sym="nrepl-res", **call, **{"extempore/quoted": 1}
+            )
+            self.assertEqual(reply["info"]["extempore/kind"], "scheme variable")
 
     def test_lookup(self) -> None:
         with self.xtm.client() as c:
@@ -413,9 +554,107 @@ class Protocol(unittest.TestCase):
             self.assertEqual(reply["info"]["arglists-str"], "(a b)")
             self.assertEqual(reply["info"]["extempore/kind"], "scheme closure")
             self.assertNotIn("doc", reply["info"])
+            self.assertNotIn("file", reply["info"])  # the eval named no file
             (reply,) = c.request(op="lookup", sym="nothing-by-this-name")
             self.assertEqual(reply["status"], ["no-info", "done"])
             self.assertNotIn("info", reply)
+
+    def test_lookup_of_scheme_names(self) -> None:
+        with self.xtm.client() as c:
+            c.request(
+                op="eval",
+                code="""
+                (define (nrepl-doc-fn a . rest)
+                  "Adds things up.
+                   And so on."
+                  a)
+                (define nrepl-doc-any (lambda args "takes anything" args))
+                (define-macro (nrepl-doc-macro x) "a macro" x)
+                (define nrepl-doc-made ((lambda () (lambda (x) x))))
+                (index:describe 'nrepl-doc-made '(pattern) "made by another function")
+                (define nrepl-doc-var 42)""",
+            )
+
+            def info(sym: str) -> dict:
+                (reply,) = c.request(op="lookup", sym=sym)
+                return reply["info"]
+
+            # a docstring is shown without the indentation of its place
+            self.assertEqual(
+                info("nrepl-doc-fn"),
+                {
+                    "name": "nrepl-doc-fn",
+                    "arglists-str": "(a . rest)",
+                    "doc": "Adds things up.\nAnd so on.",
+                    "extempore/kind": "scheme closure",
+                },
+            )
+            self.assertEqual(info("nrepl-doc-any")["arglists-str"], "(. args)")
+            self.assertEqual(info("nrepl-doc-any")["doc"], "takes anything")
+            self.assertEqual(info("nrepl-doc-macro")["arglists-str"], "(x)")
+            self.assertEqual(info("nrepl-doc-macro")["doc"], "a macro")
+            self.assertEqual(info("nrepl-doc-macro")["extempore/kind"], "scheme macro")
+            # what is declared for a name stands in for its own
+            self.assertEqual(info("nrepl-doc-made")["arglists-str"], "(pattern)")
+            self.assertEqual(info("nrepl-doc-made")["doc"], "made by another function")
+            self.assertEqual(
+                info("nrepl-doc-var"),
+                {"name": "nrepl-doc-var", "extempore/kind": "scheme variable"},
+            )
+            # a function made in C has its documentation, and no arguments
+            self.assertEqual(info("car")["extempore/kind"], "scheme function")
+            self.assertIn("first element", info("car")["doc"])
+            self.assertNotIn("arglists-str", info("car"))
+
+    def test_lookup_says_where_a_name_was_defined(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, self.xtm.client() as c:
+            lib = Path(tmp).resolve() / "where lib.xtm"
+            lib.write_text(
+                ";; a library\n\n(define nrepl-where-var 1)\n"
+                "(bind-func nrepl_where_xt:[i64,i64]*\n  (lambda (x) x))\n"
+            )
+
+            def where(sym: str) -> tuple:
+                (reply,) = c.request(op="lookup", sym=sym)
+                info = reply["info"]
+                return (Path(info["file"]), info["line"]) if "file" in info else None
+
+            # a file which is loaded
+            c.request(op="eval", code=f'(sys:load "{lib.as_posix()}")')
+            self.assertEqual(where("nrepl-where-var"), (lib, 3))
+            self.assertEqual(where("nrepl_where_xt"), (lib, 4))
+            # code which comes with its file's path, and the line it starts on
+            song = Path(tmp).resolve() / "song.xtm"
+            c.request(
+                op="eval",
+                code="(define nrepl-where-a 1)\n\n(define (nrepl-where-b) 2)",
+                file=str(song),
+                line=10,
+            )
+            self.assertEqual(where("nrepl-where-a"), (song, 10))
+            self.assertEqual(where("nrepl-where-b"), (song, 12))
+            c.request(
+                op="load-file",
+                file="\n(define nrepl-where-b 3)\n",
+                **{"file-path": str(song), "file-name": "song.xtm"},
+            )
+            self.assertEqual(where("nrepl-where-b"), (song, 2))
+            # the newest definition is the one: here, the library's again
+            c.request(
+                op="eval", code="(define nrepl-where-var 2)", file=str(song), line=1
+            )
+            self.assertEqual(where("nrepl-where-var"), (song, 1))
+            c.request(op="eval", code=f'(sys:load "{lib.as_posix()}")')
+            self.assertEqual(where("nrepl-where-var"), (lib, 3))
+            # the runtime's own files, and a library's (whose xtlang came
+            # from the AOT cache)
+            file, line = where("sys:load")
+            self.assertEqual(file.name, "scheme.xtm")
+            self.assertGreater(line, 1)
+            self.assertEqual(where("cosr")[0].name, "scheme.xtm")
+            self.assertEqual(where("print_return")[0].name, "base.xtm")
+            # a function made in C was defined in no file
+            self.assertIsNone(where("car"))
 
     def test_completions_and_lookup_need_their_argument(self) -> None:
         with self.xtm.client() as c:
