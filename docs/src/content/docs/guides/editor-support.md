@@ -172,8 +172,20 @@ set's name, a list of sets' names, or `#f` for an argument which takes anything.
 `{0}` in a set's name stands for the call's first argument as it is written
 (`'wombat` or `"wombat"`), `{1}` for its second and so on. Publish a set again
 when its values change; an empty list removes it. All of this is data, so
-completing calls none of the library's code. The studio's declarations are at
-the end of `libs/studio/api.xtm`.
+completing calls none of the library's code.
+
+A value is a symbol, so an editor writes it with its quote. Where an argument
+takes a variable instead (the instrument in `(play syn1 60 80 1)`), publish the
+set with `'names` and its values are written as they are:
+
+```scheme
+(index:publish "zoo:keepers" '((kim "mornings") (sam "nights")) 'names)
+```
+
+The studio's declarations are at the end of `libs/studio/api.xtm`. Outside the
+studio, `make-instrument` publishes each instrument for `play` and `play-note`,
+and `libs/core/pc_ivl.xtm` the names of its scales, chords and degrees for
+`pc:scale`, `pc:chord` and `pc:diatonic`.
 
 ## Formatting {#formatting}
 

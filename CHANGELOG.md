@@ -15,11 +15,15 @@ arguments and docstrings in the completion menu, gives signature help as a call
 is typed, and goes to the definition of any name a loaded file or an evaluated
 form defined, the libraries' and the runtime's included. Hover works for Scheme
 functions too: a string at the start of a function's body is its docstring, and
-the studio's functions now have them. A library declares its own with
-`index:publish`, `index:arguments` and `index:describe` (`runtime/index.xtm`,
-and the editor support guide). The nREPL ops `completions` and `lookup` take the
-cursor's call in `extempore/head`, `extempore/arg`, `extempore/before` and
-`extempore/quoted`, and `lookup` answers with `file` and `line`.
+the studio's functions now have them, as do the ones a temporal recursion uses:
+`play`, `cosr` and its relatives, the metronome, the `pc:` library and the
+pattern language's helpers. Outside the studio, `play` completes the instruments
+`make-instrument` has made, and `pc:scale`, `pc:chord` and `pc:diatonic` the
+names they take. A library declares its own with `index:publish`,
+`index:arguments` and `index:describe` (`runtime/index.xtm`, and the editor
+support guide). The nREPL ops `completions` and `lookup` take the cursor's call
+in `extempore/head`, `extempore/arg`, `extempore/before` and `extempore/quoted`,
+and `lookup` answers with `file` and `line`.
 
 Extempore can send what it is doing to a display, as OSC over UDP: the level and
 spectrum of the audio output, each piece of code as it is evaluated through
