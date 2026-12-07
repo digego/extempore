@@ -74,6 +74,7 @@ Synthesised, needing nothing but Extempore:
 | `resonator` | struck and plucked physical models, from Mutable Instruments Rings   |
 | `rungler`   | chaotic noise: two oscillators and a shift register, as a Benjolin   |
 | `drone`     | eight slow voices modulating each other, in the style of the Lyra-8  |
+| `gendy`     | a waveform whose shape wanders at random, after Xenakis's GENDY      |
 | `chip`      | chiptune leads, arpeggios and basses in the style of 8-bit consoles  |
 | `anvil`     | a drum synth: six oscillators and noise through a wavefolder         |
 | `kit808`    | a synthesised drum machine in the style of the TR-808                |

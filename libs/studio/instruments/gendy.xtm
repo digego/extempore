@@ -1,0 +1,221 @@
+;;; gendy.xtm -- stochastic synthesis: a waveform whose shape wanders at random
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; Dynamic stochastic synthesis, which Iannis Xenakis devised for his GENDY
+;; program around 1990. There is no oscillator and no filter. A waveform is
+;; drawn directly, as a handful of breakpoints joined by straight lines, and
+;; every time it is played through, each breakpoint takes a random step: up
+;; or down a little, and earlier or later a little. Since the length of the
+;; cycle is the sum of the gaps between its breakpoints, the pitch wanders
+;; when their timing does, and the tone wanders when their heights do.
+;;
+;; With no steps at all (`walk-a` and `walk-t` at 0.0) the waveform stays as
+;; it starts, a sine wave drawn with straight lines, at the note's pitch.
+;; Small steps in height make it breathe and rasp. Small steps in time make
+;; it waver like a voice or an insect, and large ones make the swooping,
+;; screaming glissandi of Xenakis's own pieces. Large steps in both are
+;; noise, with as much pitch left in it as `range` allows: each gap can
+;; stretch or shrink by that many semitones, and no further.
+;;
+;; `points` is how many breakpoints there are: two or three is a pure, hollow
+;; tone which can only change so much, and sixteen is a dense buzz. `dist`
+;; picks how the steps are drawn: evenly; mostly tiny with a rare leap (a
+;; Cauchy distribution, which makes a sound that is stable for a while and
+;; then tears); or mostly as large as they can be (an arcsine distribution,
+;; which is the most restless). `steps` jumps from each breakpoint to the
+;; next instead of drawing the line, which is harsher.
+;;
+;; Each voice runs two of these, from different random numbers, and `width`
+;; puts one on each side: the pitch is the same to begin with, and drifts
+;; apart. With `reset` at 1.0 a note starts from the sine wave and from the
+;; random numbers `seed` picks, so it does the same thing every time; at 0.0
+;; each voice carries on from wherever it had wandered to.
+;;
+;; The waveform is drawn at twice the sample rate. There are six voices.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-gendy)
+(define *xtmlib-studio-gendy-loaded* #t)
+
+(sys:load "libs/studio/api.xtm")
+
+(def-instrument gendy
+  "stochastic synthesis: a waveform whose breakpoints wander at random, after Xenakis's GENDY"
+  (params
+   (points 12.0 "breakpoints in one cycle of the waveform, 2 to 16")
+   (walk-a 0.1 "how far each breakpoint's height steps each cycle, 0.0 to 1.0")
+   (walk-t 0.05 "how far each breakpoint's timing steps each cycle, 0.0 to 1.0")
+   (range 7.0 "how far the timing can stretch the pitch from the note, in semitones")
+   (dist 0.0 "how the steps are drawn: 0.0 evenly, 1.0 mostly tiny with rare leaps, 2.0 mostly large")
+   (steps 0.0 "0.0 joins the breakpoints with lines; 1.0 jumps from each to the next")
+   (seed 1.0 "which random numbers a note starts from, when it resets")
+   (reset 1.0 "1.0: every note starts from a sine wave; 0.0: each carries on where the last stopped")
+   (width 1.0 "how far apart the voice's two waveforms are, 0.0 (one, in the middle) to 1.0")
+   (attack 0.01 "seconds to fade in")
+   (decay 0.3 "seconds to fall to the sustain level")
+   (sustain 1.0 "the level a held note settles at, 0.0 to 1.0")
+   (release 0.3 "seconds to fade out after the note ends")
+   (level 0.8 "output level"))
+  (presets
+   (rasp)
+   (pure (points 6.0) (walk-a 0.0) (walk-t 0.0))
+   (breath (points 16.0) (walk-a 0.03) (walk-t 0.0) (attack 0.3) (release 1.0))
+   (insect (points 5.0) (walk-a 0.02) (walk-t 0.4) (range 3.0) (dist 2.0))
+   (voice (points 9.0) (walk-a 0.05) (walk-t 0.02) (range 2.0) (attack 0.15) (release 0.5))
+   (tear (points 12.0) (walk-a 0.5) (walk-t 0.3) (range 12.0) (dist 1.0))
+   (scream (points 4.0) (walk-a 0.1) (walk-t 0.25) (range 30.0) (attack 0.5) (release 1.5))
+   (static (points 16.0) (walk-a 1.0) (walk-t 0.6) (range 24.0) (dist 2.0) (steps 1.0)
+           (level 0.6))
+   (rubble (points 16.0) (walk-a 0.8) (walk-t 1.0) (range 36.0) (dist 1.0) (steps 0.5)
+           (level 0.7))
+   (tick (points 3.0) (walk-a 0.6) (walk-t 0.5) (range 24.0) (steps 1.0) (sustain 0.0)
+         (decay 0.08) (release 0.05) (attack 0.001))
+   (gust (reset 0.0) (points 14.0) (walk-a 0.3) (walk-t 0.1) (range 9.0) (attack 2.0)
+         (release 3.0))))
+
+;;;;;;;;;;;;;;;;;;;
+;; the generator ;;
+;;;;;;;;;;;;;;;;;;;
+
+(bind-val GENDY_POINTS i64 16)
+;; frames between one reading of the parameters and the next
+(bind-val GENDY_BLOCK i64 16)
+
+(bind-func static gendy_draw
+  "a random step from -1.0 to 1.0, from a random number u (0.0 to 1.0): drawn
+evenly, or (dist 1) bunched around nothing with long tails, or (dist 2)
+bunched at the two ends"
+  (lambda (u:SAMPLE dist:i64)
+    (let ((y:SAMPLE (- (* 2.0 u) 1.0)))
+      (if (= dist 1) (set! y (/ (tan (* 1.47 y)) 9.887)))
+      (if (= dist 2) (set! y (sin (* SPI (- u 0.5)))))
+      y)))
+
+(bind-func gendy_wave_c
+  "one wandering waveform. The closure returns its next sample, at twice the
+sample rate.
+
+@param restart - a seed (0 and up) to start again from the sine wave and
+that seed's random numbers, or -1 to carry on
+@param inc - the note's frequency over twice the sample rate
+@param n - the number of breakpoints
+@param reach - how far a gap between breakpoints can stretch or shrink, in octaves"
+  (lambda ()
+    (let ((heights:SAMPLE* (zalloc GENDY_POINTS))
+          ;; (each gap's length is two to the power of this, in octaves)
+          (gaps:SAMPLE* (zalloc GENDY_POINTS))
+          (seed:i64 1)
+          (k:i64 0) (pos:SAMPLE 0.0) (rate:SAMPLE 0.0)
+          (from:SAMPLE 0.0) (to:SAMPLE 0.0)
+          (i:i64 0) (u:SAMPLE 0.0) (x:SAMPLE 0.0))
+      (dotimes (i GENDY_POINTS)
+        (pset! heights i 0.0) (pset! gaps i 0.0))
+      (lambda (restart:i64 inc:SAMPLE n:i64 walk_a:SAMPLE walk_t:SAMPLE reach:SAMPLE dist:i64 steps:SAMPLE)
+        (if (>= restart 0)
+            (begin
+              (set! seed (& (+ 12345 (* 7919 restart)) 4294967295))
+              (dotimes (i GENDY_POINTS)
+                (pset! heights i (sin (/ (* STWOPI (convert i SAMPLE)) (convert n SAMPLE))))
+                (pset! gaps i 0.0))
+              (set! k 0)
+              (set! pos 1.0)
+              (set! to 0.0)))
+        (set! pos (+ pos rate))
+        (if (>= pos 1.0)
+            ;; on to the next breakpoint, which takes its step first
+            (begin
+              (set! pos (- pos 1.0))
+              (if (> pos 1.0) (set! pos 0.0))
+              (set! k (+ k 1))
+              (if (>= k n) (set! k 0))
+              (set! u (noise_white seed))
+              (set! u (+ 0.5 (* 0.5 u)))
+              (set! x (+ (pref heights k) (* walk_a (gendy_draw u dist))))
+              ;; (a step past the top or the bottom comes back by as much)
+              (pset! heights k (fold_tri x))
+              (set! u (noise_white seed))
+              (set! u (+ 0.5 (* 0.5 u)))
+              (set! x (+ (pref gaps k) (* walk_t (gendy_draw u dist))))
+              (pset! gaps k (fold_tri x))
+              (set! from to)
+              (set! to (pref heights k))
+              (set! rate (clampf (* inc (convert n SAMPLE) (pow 2.0 (* reach (pref gaps k)))) 0.0 1.0))))
+        (+ from (* (- to from) (+ steps (* (- 1.0 steps) pos))))))))
+
+;;;;;;;;;;;;;;;
+;; the voice ;;
+;;;;;;;;;;;;;;;
+
+(bind-func gendy_voice_c
+  (lambda (p:SAMPLE* index:i64)
+    (let ((env (adsr_env_c 1))
+          (wave_l (gendy_wave_c))
+          (wave_r (gendy_wave_c))
+          (os_l (os_make))
+          (os_r (os_make))
+          (dc_l1:SAMPLE 0.0) (dc_l2:SAMPLE 0.0) (dc_r1:SAMPLE 0.0) (dc_r2:SAMPLE 0.0)
+          (dc_k:SAMPLE (dc_coeff 15.0))
+          (vel:SAMPLE 0.0) (amp:SAMPLE 0.0) (held:SAMPLE 0.0) (restart:i64 -1)
+          (inc:SAMPLE 0.0) (n:i64 12) (walk_a:SAMPLE 0.0) (walk_t:SAMPLE 0.0)
+          (reach:SAMPLE 0.0) (dist:i64 0) (steps:SAMPLE 0.0)
+          (width:SAMPLE 1.0) (level:SAMPLE 0.0)
+          (l:SAMPLE 0.0) (r:SAMPLE 0.0) (mid:SAMPLE 0.0))
+      ;; a voice which has never been reset starts from the sine wave too
+      (wave_l (* 2 index) 0.001 12 0.0 0.0 0.0 0 0.0)
+      (wave_r (+ 1 (* 2 index)) 0.001 12 0.0 0.0 0.0 0 0.0)
+      (lambda (v:Voice* out:SAMPLE*)
+        (set! restart -1)
+        (if (voice_start? v)
+            (begin
+              (set! vel (voice_vel v))
+              (if (> (gendy_reset p) 0.5)
+                  (begin
+                    (set! restart (* 2 (convert (fabs (gendy_seed p)) i64)))
+                    (os_clear os_l)
+                    (os_clear os_r)))))
+        (if (or (= (% (voice_age v) GENDY_BLOCK) 0) (>= restart 0))
+            (begin
+              (set! inc (/ (voice_freq v) (* 2.0 SRf)))
+              (set! n (convert (clampf (+ 0.5 (gendy_points p)) 2.0 16.0) i64))
+              ;; the steps are squared, so that the low end of each control
+              ;; has the most room
+              (set! walk_a (* (gendy_walk_a p) (gendy_walk_a p)))
+              (set! walk_t (* (gendy_walk_t p) (gendy_walk_t p)))
+              (set! reach (/ (gendy_range p) 12.0))
+              (set! dist (convert (clampf (+ 0.5 (gendy_dist p)) 0.0 2.0) i64))
+              (set! steps (clampf (gendy_steps p) 0.0 1.0))
+              (set! width (clampf (gendy_width p) 0.0 1.0))
+              (set! level (* 0.37 (gendy_level p)))))
+        (set! held (env (voice_start? v) (voice_gate v) (gendy_attack p) (gendy_decay p)
+                        (gendy_sustain p) (gendy_release p)))
+        (set! amp (* vel level held))
+        (pset! os_l 0 (wave_l restart inc n walk_a walk_t reach dist steps))
+        (pset! os_l 1 (wave_l -1 inc n walk_a walk_t reach dist steps))
+        (pset! os_r 0 (wave_r (if (>= restart 0) (+ restart 1) -1) inc n walk_a walk_t reach dist steps))
+        (pset! os_r 1 (wave_r -1 inc n walk_a walk_t reach dist steps))
+        (set! l (os_down2 os_l))
+        (set! r (os_down2 os_r))
+        (set! l (dc_block dc_l1 dc_l2 dc_k l))
+        (set! r (dc_block dc_r1 dc_r2 dc_k r))
+        ;; at no width, the left one alone, in the middle
+        (set! mid (* 0.7071 l))
+        (frame_add_stereo out
+                          (* amp (+ mid (* width (- l mid))))
+                          (* amp (+ mid (* width (- r mid)))))
+        (if (and (< (voice_gate v) 0.5) (< held 0.0002))
+            (voice_done v))
+        void))))
+
+(bind-func gendy_make
+  (lambda ()
+    (let ((inst (inst_make "gendy" 6 (gendy_nparams)))
+          (i:i64 0))
+      (gendy_defaults (inst_params inst))
+      (dotimes (i 6)
+        (inst_set_voice inst i (gendy_voice_c (inst_voice_params inst i) i)))
+      inst)))

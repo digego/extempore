@@ -1,0 +1,65 @@
+;;; gendy.xtm -- a tour of the gendy's presets
+
+;; Evaluate the whole file to hear each preset, or render it to a file:
+;;
+;;   extras/studio/render examples/studio/demos/gendy.xtm /tmp/gendy.wav 58
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(track 'gen 'gendy)
+(score-ctl 0 'gen 'reverb 0.15)
+
+;; pure: nothing moves, and the waveform stays a sine wave drawn with six
+;; lines; then its heights start to step, and then its timing
+(score-preset 0.0 'gen 'pure)
+(score-note 0.0 'gen 48 0.8 7.5)
+(score-ctl 2.0 'gen 'walk-a 0.1)
+(score-ctl 3.5 'gen 'walk-a 0.3)
+(score-ctl 5.0 'gen 'walk-t 0.2)
+(score-ctl 6.5 'gen 'walk-t 0.6)
+
+;; rasp, breath and voice: a chord each
+(score-preset 8.5 'gen 'rasp)
+(for-each (lambda (pitch) (score-note 8.5 'gen pitch 0.7 3.0)) '(36 43 51))
+(score-preset 12.5 'gen 'breath)
+(for-each (lambda (pitch) (score-note 12.5 'gen pitch 0.7 3.0)) '(41 48 56))
+(score-preset 17.5 'gen 'voice)
+(for-each (lambda (pitch) (score-note 17.5 'gen pitch 0.7 3.0)) '(50 53 57))
+
+;; insect: the timing takes the largest steps it can, in a narrow range
+(score-preset 22.0 'gen 'insect)
+(score-note 22.0 'gen 72 0.8 1.2)
+(score-note 23.5 'gen 79 0.8 1.2)
+
+;; tear: steady for a while, then a leap
+(score-preset 25.5 'gen 'tear)
+(score-note 25.5 'gen 43 0.8 4.0)
+
+;; scream: four breakpoints, free to wander two and a half octaves
+(score-preset 30.5 'gen 'scream)
+(score-note 30.5 'gen 60 0.8 4.0)
+(score-note 31.5 'gen 67 0.6 3.0)
+
+;; tick: the same few random numbers each time, so each seed is a drum
+(score-preset 37.0 'gen 'tick)
+(let loop ((beat 0))
+  (if (< beat 32)
+      (begin
+        (score-note (+ 37.0 (* beat 0.125)) 'gen (list-ref '(36 60 48 84) (modulo beat 4))
+                    (if (= (modulo beat 4) 0) 0.9 0.6) 0.08
+                    'seed (list-ref '(1.0 5.0 9.0 2.0 1.0 7.0 9.0 3.0) (modulo beat 8)))
+        (loop (+ beat 1)))))
+
+;; static and rubble: noise, with the note somewhere inside it
+(score-preset 41.5 'gen 'static)
+(score-note 41.5 'gen 48 0.8 2.0)
+(score-preset 44.0 'gen 'rubble)
+(score-note 44.0 'gen 36 0.8 3.0)
+
+;; gust: doesn't reset, so each note picks up where the voice had got to
+(score-preset 48.0 'gen 'gust)
+(score-note 48.0 'gen 43 0.8 3.0)
+(score-note 49.5 'gen 50 0.7 3.0)
+
+(score-end)
