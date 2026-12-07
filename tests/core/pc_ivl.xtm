@@ -161,6 +161,16 @@
 ;; a range containing exactly one member of the pc has only one answer
 (xtmtest-result (pc:random 60 64 '(2)) 62 "pc:random-single-candidate")
 
+;; where the range has no room for every pitch asked for, the chord is of
+;; those there are
+(xtmtest-result (pc:make-chord 60 61 4 '(0 4 7 10)) '(60) "pc:make-chord-small-range")
+(xtmtest-result (pc:make-chord 60 61 2 '(2)) '() "pc:make-chord-no-candidate")
+
+;; steps through a pc give pitch classes, of which there are 12
+(xtmtest-result (pc:from-steps 0 '(2 2 2) '(0 2 4 5 7 9 11)) '(0 4 7 11) "pc:from-steps")
+(xtmtest-result (pc:from-steps 0 '(1 1 1 1 1 1 1) '(0 2 4 5 7 9 11)) '(0 2 4 5 7 9 11 0)
+                "pc:from-steps-past-the-octave")
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; what an editor completes ;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

@@ -325,8 +325,9 @@
   (lambda (lower upper number pc)
     "A random chord of number pitches from lower (inclusive) to upper (exclusive),
      lowest first. The range is divided into number equal parts with one pitch from
-     each, and the pitches use different classes of pc where they can. The result varies
-     from call to call: (pc:make-chord 60 85 4 '(0 4 7 10))."
+     each, and the pitches use different classes of pc where they can. A range which is
+     too small to hold that many gives a chord of fewer. The result varies from call to
+     call: (pc:make-chord 60 85 4 '(0 4 7 10))."
     (let ((chord '()))
       (let loop ((l (round lower))
                  (u (round upper))
@@ -338,16 +339,18 @@
                  (cl:sort (cl:remove -1 chord) <)) ; lowest pitch to highest pitch remove -1s
             (let* ((range (- u l))
                    (gap (round (/ range n)))
-                   (pitch (pc:random l (+ l gap) p)))
-              (if (not pitch) ; if new pitch is #f, try from whole range
-                  (set! chord (cons (pc:random lower upper p) chord))
-                  (set! chord (cons pitch chord)))
+                   ;; from this part of the range, or else from the whole
+                   ;; of it, or else -1 for no pitch at all
+                   (pitch (or (pc:random l (+ l gap) p)
+                              (pc:random lower upper p)
+                              -1)))
+              (set! chord (cons pitch chord))
               (loop (+ l gap)
                     u
                     (- n 1)
-                    (if (> (length p) 1)
-                        (cl:remove (modulo (car chord) 12) p)
-                        pc))))))))
+                    (cond ((= pitch -1) p)
+                          ((> (length p) 1) (cl:remove (modulo pitch 12) p))
+                          (else pc)))))))))
 
 
 (define pc:degree
@@ -640,15 +643,17 @@
                                  plst)
                            (cdr intervals)))))
 
-;returns a pc-set based on a list of steps a beginning pitch class and a pc-set
 (define pc:from-steps
   (lambda (pitch steps pc)
+    "A list of pitch classes which starts with pitch and moves by each of steps in turn,
+     counted in notes of pc as pc:relative counts them: (pc:from-steps 0 '(2 2 2) '(0 2 4
+     5 7 9 11)) is (0 4 7 11)."
     (let loop ((slst steps)
                (plst (list pitch)))
       (if (null? slst)
           (reverse plst)
           (loop (cdr slst)
-                (cons (modulo (pc:relative (car plst) (car slst) pc) 7) plst))))))
+                (cons (modulo (pc:relative (car plst) (car slst) pc) 12) plst))))))
 
 (define pc:scale-from-chord
   (lambda (root chord)
