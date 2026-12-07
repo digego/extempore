@@ -190,13 +190,256 @@ std::vector<Definition> definitions(std::string_view Text) {
             continue;
         }
         std::string_view name = Text.substr(begin, end - begin);
-        name = name.substr(0, name.find(':'));
+        // an xtlang name may have its type after it; a Scheme name is all name
+        if (!head.starts_with("define")) {
+            name = name.substr(0, name.find(':'));
+        }
         if (name.empty() || name.front() == '"') {
             continue;
         }
         found.push_back({form, head, name, begin});
     }
     return found;
+}
+
+// --- where a cursor is
+
+namespace {
+
+struct Span {
+    std::size_t begin = 0;
+    std::size_t end = 0;
+};
+
+// A list which is still open where the text stops, and those of its elements
+// which are finished.
+struct Frame {
+    std::size_t start = 0;    // where it starts: its parenthesis, or the quote before that
+    std::size_t open = 0;     // its parenthesis
+    bool data = false;        // quoted, or inside something quoted
+    std::vector<Span> items;  // each from the quote before it, if it has one
+};
+
+struct Walk {
+    std::vector<Frame> frames;    // outermost first; the first is the top level
+    std::optional<Span> current;  // the atom the text stops at the end of
+    bool quoted = false;          // what comes next (or the current atom) is quoted data
+    bool inside = false;          // the text stops in a string or a comment
+};
+
+bool isSpace(char C) {
+    return C == ' ' || C == '\t' || C == '\n' || C == '\r';
+}
+
+// Reads the whole of Text, as far as a cursor at its end is concerned.
+Walk walk(std::string_view Text) {
+    Walk result;
+    result.frames.emplace_back();
+    const std::size_t n = Text.size();
+    // a quote, backquote or comma (or the # of a vector) before the next datum
+    std::optional<std::size_t> prefix;
+    bool quote = false;
+    bool unquote = false;
+    const auto data = [&] { return !unquote && (quote || result.frames.back().data); };
+    const auto finished = [&] {
+        prefix.reset();
+        quote = false;
+        unquote = false;
+    };
+    std::size_t i = 0;
+    while (i < n) {
+        const char c = Text[i];
+        const char next = i + 1 < n ? Text[i + 1] : '\0';
+        if (isSpace(c)) {
+            ++i;
+        } else if (c == ';') {
+            const auto newline = Text.find('\n', i);
+            if (newline == std::string_view::npos) {
+                result.inside = true;
+                break;
+            }
+            i = newline + 1;
+        } else if (c == '#' && next == '|') {
+            const auto close = Text.find("|#", i + 2);
+            if (close == std::string_view::npos) {
+                result.inside = true;
+                break;
+            }
+            i = close + 2;
+        } else if (c == '#' && next == ';') {
+            i += 2;  // the datum it comments out is read like any other
+        } else if (c == '"') {
+            const std::size_t opened = i;
+            for (++i; i < n && Text[i] != '"'; ++i) {
+                if (Text[i] == '\\') {
+                    ++i;
+                }
+            }
+            if (i >= n) {
+                result.inside = true;
+                break;
+            }
+            ++i;
+            result.frames.back().items.push_back({prefix.value_or(opened), i});
+            finished();
+        } else if (c == '\'' || c == '`' || c == ',') {
+            prefix = prefix.value_or(i);
+            quote = c != ',';
+            unquote = c == ',';
+            i += c == ',' && next == '@' ? 2 : 1;
+        } else if (c == '#' && next == '(') {
+            prefix = prefix.value_or(i);  // a vector
+            ++i;
+        } else if (c == '(') {
+            result.frames.push_back({prefix.value_or(i), i, data(), {}});
+            finished();
+            ++i;
+        } else if (c == ')') {
+            if (result.frames.size() > 1) {
+                const std::size_t start = result.frames.back().start;
+                result.frames.pop_back();
+                result.frames.back().items.push_back({start, i + 1});
+            }
+            finished();
+            ++i;
+        } else {
+            const std::size_t begin = i;
+            if (c == '#' && next == '\\') {
+                i += 3;  // the character after #\ is never a delimiter
+            }
+            while (i < n && !isSpace(Text[i]) && Text[i] != '(' && Text[i] != ')' &&
+                   Text[i] != '"' && Text[i] != ';') {
+                ++i;
+            }
+            const Span atom{prefix.value_or(begin), std::min(i, n)};
+            if (i >= n) {
+                result.current = atom;
+                result.quoted = data();
+                return result;
+            }
+            result.frames.back().items.push_back(atom);
+            finished();
+        }
+    }
+    result.quoted = data();
+    return result;
+}
+
+std::string_view textOf(std::string_view Text, Span Where) {
+    return Text.substr(Where.begin, Where.end - Where.begin);
+}
+
+bool isList(std::string_view Datum) {
+    const auto open = Datum.find_first_not_of("'`,@#");
+    return open != std::string_view::npos && Datum[open] == '(';
+}
+
+bool isSymbol(std::string_view Datum) {
+    return !Datum.empty() && !std::string_view("('`,#\"").contains(Datum.front());
+}
+
+// The elements of a list which is closed.
+std::vector<std::string_view> elements(std::string_view List) {
+    std::vector<std::string_view> found;
+    if (!isList(List) || List.back() != ')') {
+        return found;
+    }
+    const std::string_view inner =
+        List.substr(List.find('(') + 1, List.size() - List.find('(') - 2);
+    const Walk inside = walk(inner);
+    for (const Span item : inside.frames.front().items) {
+        found.push_back(textOf(inner, item));
+    }
+    if (inside.current) {
+        found.push_back(textOf(inner, *inside.current));
+    }
+    return found;
+}
+
+}  // namespace
+
+std::optional<Call> callAt(std::string_view Text, std::size_t Offset) {
+    Text = Text.substr(0, std::min(Offset, Text.size()));
+    const Walk found = walk(Text);
+    if (found.inside) {
+        return std::nullopt;
+    }
+    for (std::size_t k = found.frames.size() - 1; k > 0; --k) {
+        const Frame& frame = found.frames[k];
+        if (frame.data) {
+            continue;
+        }
+        if (frame.items.empty()) {
+            return std::nullopt;  // in its head
+        }
+        Call call;
+        call.begin = frame.open;
+        if (const auto head = textOf(Text, frame.items.front()); isSymbol(head)) {
+            call.head = head;
+        }
+        call.argument = frame.items.size() - 1;
+        for (std::size_t item = 1; item < frame.items.size(); ++item) {
+            call.before.push_back(textOf(Text, frame.items[item]));
+        }
+        call.quoted = found.quoted;
+        return call;
+    }
+    return std::nullopt;
+}
+
+std::vector<std::string_view> localsAt(std::string_view Text, std::size_t Offset) {
+    Text = Text.substr(0, std::min(Offset, Text.size()));
+    const Walk found = walk(Text);
+    std::vector<std::string_view> names;
+    const auto name = [&](std::string_view Datum) {
+        if (!isSymbol(Datum) || Datum == ".") {
+            return;
+        }
+        const auto colon = Datum.find(':');
+        names.push_back(colon == 0 ? Datum : Datum.substr(0, colon));
+    };
+    // a binding is a name, or a list which starts with one
+    const auto binding = [&](std::string_view Datum) {
+        if (isList(Datum)) {
+            if (const auto parts = elements(Datum); !parts.empty()) {
+                name(parts.front());
+            }
+        } else {
+            name(Datum);
+        }
+    };
+    const auto each = [&](std::string_view List, const auto& Take) {
+        for (const auto part : elements(List)) {
+            Take(part);
+        }
+    };
+    for (std::size_t k = found.frames.size() - 1; k > 0; --k) {
+        const Frame& frame = found.frames[k];
+        if (frame.data || frame.items.size() < 2) {
+            continue;
+        }
+        const auto item = [&](std::size_t I) {
+            return I < frame.items.size() ? textOf(Text, frame.items[I]) : std::string_view();
+        };
+        const std::string_view head = item(0);
+        if (head == "lambda" || head == "lambda*" || head.starts_with("define")) {
+            if (isList(item(1))) {
+                each(item(1), binding);
+            } else if (head.starts_with("lambda")) {
+                name(item(1));
+            }
+        } else if (head == "let" || head == "let*" || head == "letrec" || head == "letrec*" ||
+                   head == "letz" || head == "do") {
+            const bool named = !isList(item(1));
+            if (named) {
+                name(item(1));
+            }
+            each(item(named ? 2 : 1), binding);
+        } else if (head == "dotimes" || head == "doloop") {
+            binding(item(1));
+        }
+    }
+    return names;
 }
 
 }  // namespace extemp::forms

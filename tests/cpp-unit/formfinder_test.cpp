@@ -134,16 +134,94 @@ TEST(FormFinder, DefinitionsAreNamed) {
 (define-macro (twice x) `(begin ,x ,x))
 (println 'not-a-definition)
 (bind-val gain SAMPLE 0.5)
+(define sys:tempo 120)
 )xtm";
     const auto defs = definitions(text);
-    ASSERT_EQ(defs.size(), 7u);
-    const char* names[] = {"osc", "tempo", "play", "Pair", "printf", "twice", "gain"};
-    const char* heads[] = {"bind-func", "define",       "define",  "bind-type",
-                           "bind-lib",  "define-macro", "bind-val"};
+    ASSERT_EQ(defs.size(), 8u);
+    const char* names[] = {"osc", "tempo", "play", "Pair", "printf", "twice", "gain", "sys:tempo"};
+    const char* heads[] = {"bind-func", "define",       "define",   "bind-type",
+                           "bind-lib",  "define-macro", "bind-val", "define"};
     for (std::size_t i = 0; i < defs.size(); ++i) {
         EXPECT_EQ(defs[i].name, names[i]);
         EXPECT_EQ(defs[i].head, heads[i]);
         EXPECT_EQ(text.substr(defs[i].nameOffset, defs[i].name.size()), names[i]);
     }
     EXPECT_EQ(defs[2].form.line, 4u);
+}
+
+namespace {
+
+// The call around the end of Text, as "head argument (before ...)", with a
+// trailing ' if the cursor is in quoted data.
+std::string callIn(std::string_view Text) {
+    const auto call = callAt(Text, Text.size());
+    if (!call) {
+        return "<none>";
+    }
+    std::string shown = std::string(call->head) + " " + std::to_string(call->argument) + " (";
+    for (const auto argument : call->before) {
+        shown += (shown.back() == '(' ? "" : " ") + std::string(argument);
+    }
+    return shown + ")" + (call->quoted ? " '" : "");
+}
+
+std::string localsIn(std::string_view Text) {
+    std::string shown;
+    for (const auto name : localsAt(Text, Text.size())) {
+        shown += (shown.empty() ? "" : " ") + std::string(name);
+    }
+    return shown;
+}
+
+}  // namespace
+
+TEST(FormFinder, TheCallAroundACursor) {
+    EXPECT_EQ(callIn("(ctl "), "ctl 0 ()");
+    EXPECT_EQ(callIn("(ctl 'ba"), "ctl 0 () '");
+    EXPECT_EQ(callIn("(ctl 'bass 'cu"), "ctl 1 ('bass) '");
+    EXPECT_EQ(callIn("(ctl 'bass 'cutoff 800 "), "ctl 3 ('bass 'cutoff 800)");
+    EXPECT_EQ(callIn("(ctl 'bass '"), "ctl 1 ('bass) '");
+    EXPECT_EQ(callIn("(define x 1)\n(d1 (sound 'bd*4)\n    (vel "), "vel 0 ()");
+    // an argument which is a call or a string is passed over whole
+    EXPECT_EQ(callIn("(f (g 1 2) \"a (string\" x"), "f 2 ((g 1 2) \"a (string\")");
+    // only what comes before the cursor counts
+    const std::string_view whole = "(ctl 'bass 'cutoff 800)";
+    EXPECT_EQ(callAt(whole, 9)->argument, 0u);
+    EXPECT_EQ(callAt(whole, 14)->argument, 1u);
+}
+
+TEST(FormFinder, QuotedDataIsNoCall) {
+    EXPECT_EQ(callIn("(sound '(bd ~ sn"), "sound 0 () '");
+    EXPECT_EQ(callIn("(sound '(bd (hh hh) <sn "), "sound 0 () '");
+    EXPECT_EQ(callIn("(note '#(<c3 ab2> <eb3 "), "note 0 () '");
+    EXPECT_EQ(callIn("(f 1 `(a ,(fast 3 "), "fast 1 (3)");
+    EXPECT_EQ(callIn("(f 1 `(a ,x "), "f 1 (1) '");
+    EXPECT_EQ(callIn("'(ctl 'bass "), "<none>");
+}
+
+TEST(FormFinder, NoCallAtTheTopLevelOrInAHeadAStringOrAComment) {
+    EXPECT_EQ(callIn(""), "<none>");
+    EXPECT_EQ(callIn("(define x 1) y"), "<none>");
+    EXPECT_EQ(callIn("(ct"), "<none>");
+    EXPECT_EQ(callIn("(ctl 'bass \"cut"), "<none>");
+    EXPECT_EQ(callIn("(ctl 'bass ; cut"), "<none>");
+    EXPECT_EQ(callIn("(ctl 'bass #| cut"), "<none>");
+    // and after them it is a call again
+    EXPECT_EQ(callIn("(ctl 'bass ; the track\n  'cu"), "ctl 1 ('bass) '");
+    EXPECT_EQ(callIn("(f #\\( "), "f 1 (#\\()");
+    // a head which is no symbol is no name
+    EXPECT_EQ(callIn("((compose f g) x "), " 1 (x)");
+}
+
+TEST(FormFinder, TheNamesBoundAroundACursor) {
+    EXPECT_EQ(localsIn("(define (play beat dur) (let ((a 1) (b 2)) (+ a "), "a b play beat dur");
+    EXPECT_EQ(localsIn("(bind-func osc:[double,double]* (lambda (freq:double phase) (* "),
+              "freq phase");
+    EXPECT_EQ(localsIn("(let loop ((i 0) (acc '())) (if "), "loop i acc");
+    EXPECT_EQ(localsIn("(lambda args (dotimes (i 4) (let* ((x:i64 i)) "), "x i args");
+    EXPECT_EQ(localsIn("(define (f x . rest) (lambda* (y (z 1)) "), "y z f x rest");
+    // a binding which isn't finished binds nothing yet, and data binds nothing
+    EXPECT_EQ(localsIn("(let ((a 1) (b "), "");
+    EXPECT_EQ(localsIn("(define tempo 120) '(let ((a 1)) "), "");
+    EXPECT_EQ(localsIn("(define tempo "), "");
 }

@@ -48,9 +48,31 @@ std::vector<Problem> problems(std::string_view Text);
 struct Definition {
     Form form;
     std::string_view head;   // "bind-func", "define", ...
-    std::string_view name;   // without any :type which follows it
+    std::string_view name;   // without the :type which may follow an xtlang name
     std::size_t nameOffset = 0;
 };
 std::vector<Definition> definitions(std::string_view Text);
+
+// The call a cursor is in, and where in it: at the end of (ctl 'bass 'cu that
+// is ctl, in its second argument, after 'bass. Quoted data is passed over on
+// the way out, so the call around '(bd ~ sn is the one the list is an argument
+// of. The text may stop anywhere: only what comes before Offset is read.
+struct Call {
+    std::size_t begin = 0;                 // offset of its opening parenthesis
+    std::string_view head;                 // its first element, if that is a symbol
+    std::size_t argument = 0;              // the argument the cursor is in, from 0
+    std::vector<std::string_view> before;  // the arguments before it, as written
+    bool quoted = false;                   // the cursor is in quoted data: 'x, or a quoted list
+};
+
+// Nothing if Offset is at the top level, in a call's head, a string or a
+// comment, or inside data which is no call's argument.
+std::optional<Call> callAt(std::string_view Text, std::size_t Offset);
+
+// The names bound around Offset by the forms which enclose it, innermost
+// first: the arguments of a lambda or a (define (name args) ...), and what a
+// let, let*, letrec, letz, do, dotimes or doloop binds. A name is given
+// without its :type.
+std::vector<std::string_view> localsAt(std::string_view Text, std::size_t Offset);
 
 }  // namespace extemp::forms
