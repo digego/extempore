@@ -160,3 +160,41 @@
 (xtmtest-result (pc:random 60 61 '(1)) #f "pc:random-no-candidate")
 ;; a range containing exactly one member of the pc has only one answer
 (xtmtest-result (pc:random 60 64 '(2)) 62 "pc:random-single-candidate")
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; what an editor completes ;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; the candidates (name detail) for PREFIX in quoted data, as an argument
+;; (from 0) of a call of head with these arguments before it
+(define completed
+  (lambda (prefix head argument . before)
+    (map (lambda (candidate) (list (car candidate) (caddr candidate)))
+         (car (index:completions prefix (list head argument before #t))))))
+
+(xtmtest-result (completed "aeo" "pc:scale" 1 "0") '(("aeolian" "0 2 3 5 7 8 10")) "pc:scale-takes-a-scale")
+(xtmtest-result (length (completed "" "pc:scale" 1 "0")) (length *pc:scales*) "every-scale-there-is")
+(xtmtest-result (completed "^7" "pc:chord" 1 "0") '(("^7" "0 4 7 11") ("^7#4" "0 4 7 11 6"))
+                "pc:chord-takes-a-chord")
+;; a chord whose name is a number is written '7, which is 7
+(xtmtest-result (completed "7" "pc:chord" 1 "0") '(("7" "0 4 7 10")) "one-of-them-is-called-7")
+(xtmtest-result (completed "" "pc:diatonic" 1 "0") '(("^" "major") ("-" "minor")) "pc:diatonic-takes-major-or-minor")
+(xtmtest-result (completed "iv" "pc:diatonic" 2 "0" "'^")
+                '(("iv" "5 9 0") ("iv6" "9 0 5") ("iv7" "5 9 0 4") ("iv-" "5 8 0") ("iv-7" "5 8 0 3"))
+                "then-a-degree-of-the-major")
+(xtmtest-result (completed "iv" "pc:diatonic" 2 "0" "'-")
+                '(("iv" "5 8 0") ("iv6" "8 0 5") ("iv7" "5 8 0 3") ("iv^" "5 9 0") ("iv^6" "9 0 5") ("iv^7" "5 9 0 4"))
+                "or-of-the-minor")
+;; the minor table has v-6 twice
+(xtmtest-result (completed "v-6" "pc:diatonic" 2 "0" "'-") '(("v-6" "10 2 7")) "each-name-once")
+
+;; a table which has changed is published again
+(define *pc:scales-as-loaded* *pc:scales*)
+(set! *pc:scales* (cons '(test-scale . (6)) *pc:scales*))
+(pc:publish-names)
+(xtmtest-result (completed "test-" "pc:scale" 1 "0") '(("test-scale" "0 6")) "a-new-scale-is-published")
+(set! *pc:scales* *pc:scales-as-loaded*)
+(pc:publish-names)
+
+;; and the functions say what they do
+(xtmtest-result (string? (documentation pc:quantize)) #t "a-function-has-a-docstring")

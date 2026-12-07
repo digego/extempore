@@ -140,8 +140,15 @@
                         (,name (*metro* 'get-beat 4) 0 0 (if (> ,beats 1) 1/2 (/ ,beats 2))))
                      (interaction-environment))))))
 
-;; start or modify looper
 (define-macro (:> tag . args)
+  "Start a pattern called name, or change it if it is running. It repeats every beats
+   beats, shifted by offset beats. The first list sets the steps of the pattern, and
+   expr is evaluated at each one with beat, dur (the step's length in beats), LC (the
+   loop count), LP (the position in the loop, in beats), LL (the loop length) and @1, @2
+   and so on, the step's values from each list. In a list, _ is a rest, | extends the
+   note before it, a sublist divides one step among its elements and a vector gives expr
+   a list of its values, for a chord. A new pattern starts at the next multiple of 4
+   beats: (:> pat-1 2 0 (play syn1 @1 80 dur) '(60 58 60 63))."
   (let ((tagtime (string->symbol (string-append (symbol->string tag) "_tagtime"))))
     (if (not (defined? tagtime)) (eval `(define ,tagtime (now)) (interaction-environment)))
     (if (< (eval tagtime) (- (now) (* 2 *second*)))
@@ -149,13 +156,17 @@
     (if (and (defined? tag) (closure? (eval tag)))
         `(rmap-loop-runner ,tag ,tagtime modify ,@args)
         `(rmap-loop-runner ,tag ,tagtime start ,@args))))
+(index:describe ':> '(name beats offset expr . lists) #f)
 
-;; stop looper
 (define-macro (:| tag . args)
+  "Stop the pattern called name, at its next step. The arguments are those of :>, so a
+   pattern is stopped by changing its :> to :|: (:| pat-1 2 0 (play syn1 @1 80 dur) '(60
+   58 60 63))."
   (let ((tagtime (string->symbol (string-append (symbol->string tag) "_tagtime"))))
     (if (defined? tag)
         (begin (callback (+ (now) *second*) eval `(define ,tag #f) (interaction-environment))
                `(rmap-loop-runner ,tag ,tagtime stop ,@args)))))
+(index:describe ':| '(name beats offset expr . lists) #f)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;
@@ -217,6 +228,11 @@
 
 (define scale
   (lambda (octave num . args)
+    "A list of num pitches going up the scale from its root, for a pattern list. octave
+     sets where it starts: (scale 3 8) starts on 48, which is c3. Two optional arguments
+     follow, in either order: a step size (1 by default, 2 for every second note) and a
+     scale as a list of pitch classes (*scale* by default): (scale 4 4 2 '(0 2 4 5 7 9
+     11)) is (60 64 67 71)."
     (let ((stepsize (get-scale-stepsize args))
           (scale (get-scale-scale args)))
       (map (lambda (x)
@@ -225,6 +241,9 @@
 
 (define qnt
   (lambda (pitch . args)
+    "Quantize pitch to a scale: the nearest pitch whose class is in *scale*, or in the
+     list of pitch classes given as a second argument: (qnt 61 '(0 2 4 5 7 9 11)) is
+     62."
     (pc:quantize pitch (if (null? args) *scale*
                            (map (lambda (pitch)
                                   (modulo pitch 12))
@@ -232,42 +251,44 @@
 
 (define rel
   (lambda (pitch i . args)
+    "The pitch i steps up the scale from pitch, or down for a negative i. The scale is
+     *scale*, or the list of pitch classes given as a third argument: (rel 60 2 '(0 2 4
+     5 7 9 11)) is 64."
     (pc:relative pitch i (if (null? args) *scale*
                              (map (lambda (pitch)
                                     (modulo pitch 12))
                                   (car args))))))
 
-;; always requires type, will default to *root* if second arg not provided
 (define chrd
   (lambda (type . args)
+    "The chord of a given type, as pitch classes. type is a name from *pc:chord-syms*,
+     and the root is *root* unless a second argument gives it: (chrd '^7 7) is (7 11 2
+     6)."
     (pc:chord (if (null? args) *root*
                   (modulo (car args) 12))
               type)))
+(index:arguments 'chrd '("pc:chords"))
 
-;; orbit will usually use LC - an internal (to the looper macro) symbol defined
-;; for loop count
-
-;; if 3rd argument is present, that's the "default" case (when loop count
-;; *isn't* congruent to 0 mod m)
 (define orbit
   (lambda (loopcnt m val . args)
+    "The value val on every mth loop, when loopcnt is a multiple of m, and otherwise _,
+     a rest, or the optional fourth argument if there is one. loopcnt is usually LC, the
+     loop count of a pattern: (orbit LC 2 66 63)."
     (if (= 0 (modulo loopcnt m))
         val ;; return the value; this is the 'orbit' case
         (if (null? args) '_ (car args))) ;; return '_ (non-orbit case)
     ))
 
-;; cycle will usually use LC - an internal (to the looper macro) symbol defined
-;; for loop count
-
-;; cycles elongates the time between changes
-;; i.e. (cycle LC 1 '(60 63 67) '(58 62 65))
 (define (cycle cnt cycles . args)
+  "One of the remaining arguments, each in turn for cycles loops. cnt is usually LC, the
+   loop count of a pattern: (cycle LC 2 '(72 67) '(73 72)) is (72 67) for two loops,
+   then (73 72) for two, and so on."
   (list-ref args (modulo (floor (/ cnt cycles)) (length args))))
 
-;; add pedal value a to list of notes b
-;; basically zip value a into list b
 (define pedal
   (lambda (a b)
+    "Interleave a pedal value with a list of notes. If a is a list, b is the pedal value
+     instead: (pedal 1 '(2 3)) is (1 2 1 3), and (pedal '(2 3) 1) is (2 1 3 1)."
     (flatten (map (lambda (x)
                     (if (list? a)
                         (list x b)
@@ -292,6 +313,10 @@
 
 (define euclid
   (lambda (k n . args)
+    "A euclidean rhythm: a list of n steps with k of them sounding, spread as evenly as
+     possible. A sounding step is 1 and the others are _, a rest, unless the optional
+     third and fourth arguments give them: (euclid 3 8) is (1 _ _ 1 _ 1 _ _), and
+     (euclid 3 8 'x 'o) is (x o o x o x o o)."
     (let ((one-val (if (null? args) 1 (car args)))
           (zero-val (if (< (length args) 2) '_ (cadr args))))
       (cond ((<= k 0) (repeat n zero-val))
@@ -304,29 +329,44 @@
                    (flatten groups)
                    (loop (euclid-distribute-zeros groups)))))))))
 
-;; number of (numof -> nof)
 (define-macro (nof num body)
+  "A list of num values, from evaluating body afresh for each. The body can use idx,
+   which counts from 0: (nof 4 (random '(60 67 70)))."
   `(make-list-with-proc ,num (lambda (idx) ,body)))
 
-;; item as position
-(define nth (lambda (at lst) (list-ref lst at)))
-;; last num of lst
-(define last (lambda (num lst) (cl:last lst num)))
-;; take first num of lst
-(define take (lambda (num lst) (cl:butnthcdr num lst)))
-;; sublist: take 'num' elements starting at position 'at'
-(define sub (lambda (num at lst) (cl:butnthcdr num (cl:nthcdr at lst))))
+(define nth
+  (lambda (at lst)
+    "The element of lst at position at, counting from 0: (nth 1 '(a b c)) is b."
+    (list-ref lst at)))
+
+(define last
+  (lambda (num lst)
+    "The last num elements of lst: (last 2 '(a b c d)) is (c d)."
+    (cl:last lst num)))
+
+(define take
+  (lambda (num lst)
+    "The first num elements of lst: (take 2 '(a b c d)) is (a b)."
+    (cl:butnthcdr num lst)))
+
+(define sub
+  (lambda (num at lst)
+    "The num elements of lst starting at position at, counting from 0: (sub 2 1 '(a b c
+     d)) is (b c)."
+    (cl:butnthcdr num (cl:nthcdr at lst))))
 
 (define filter
   (lambda (pred lst)
+    "The elements of lst for which pred is true: (filter odd? '(1 2 3 4 5)) is (1 3 5)."
     (foldr (lambda (x acc)
              (if (apply pred (list x)) (cons x acc) acc))
            (list)
            lst)))
 
-;; return first N of list for which predicate is truthy
 (define take-while
   (lambda (pred lst)
+    "The elements from the start of lst, up to the first for which pred is not true:
+     (take-while odd? '(1 3 4 5)) is (1 3)."
     (let loop ((ret '())
                (remaining lst))
       (cond
@@ -334,10 +374,10 @@
         ((pred (car remaining)) (loop (cons (car remaining) ret) (cdr remaining)))
         (else (reverse ret))))))
 
-;; skip by m with a lst rotation of r
-;; for example: (skip 2 -1 (scale 3 8))
 (define skip
   (lambda (m r lst)
+    "Every mth element of lst, starting from the first, after rotating lst by r as
+     rotate does: (skip 2 -1 '(1 2 3 4 5 6)) is (2 4 6)."
     (map cadr
          (filter (lambda (y) (= 0 (modulo (car y) m)))
                  (map (lambda (x y) (list x y))
@@ -345,6 +385,8 @@
 
 (define holder
   (lambda ()
+    "A holder for hold, which keeps a value between loops of a pattern. Define it
+     outside the pattern: (define h1 (holder))."
     (let ((cache '()))
       (lambda (lc expr LC LP LL)
         (if (null? cache) (set! cache expr))
@@ -354,6 +396,10 @@
         cache))))
 
 (define-macro (hold h pos expr)
+  "The value of expr, held for pos loops of a pattern: it is replaced at the start of
+   each loop whose count is a multiple of pos. h is a holder made with (holder), outside
+   the pattern, and LC, LP and LL are those of the pattern: (hold h1 4 (nof 4 (random
+   '(60 67 70))))."
   (let* ((localpos (modulo pos 1))
          (num (- pos localpos)))
     `(,h ,num ,expr LC LP LL)))
@@ -362,15 +408,26 @@
 
 (define % modulo)
 (define orb orbit)
-(define rot (lambda (x lst) (rotate lst x)))
+(define rot
+  (lambda (x lst)
+    "Rotate lst by x places, as rotate does with its arguments the other way round: (rot
+     1 '(1 2 3)) is (3 1 2)."
+    (rotate lst x)))
 (define rnd random)
 (define rng range)
 (define rev reverse)
 (define vec list->vector)
-(define zip (lambda (a b) (flatten (map (lambda (x y) (list x y)) a b))))
+(define zip
+  (lambda (a b)
+    "Interleave the lists a and b, flattening any sublists: (zip '(1 2) '(3 4)) is (1 3
+     2 4)."
+    (flatten (map (lambda (x y) (list x y)) a b))))
 (define ped pedal)
 
-(define id (lambda (x) x))
+(define id
+  (lambda (x)
+    "The argument itself: (id 3) is 3."
+    x))
 (define union cl:union)
 (define intersection cl:intersection)
 (define difference cl:set-difference)

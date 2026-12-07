@@ -36,3 +36,25 @@
 (xtmtest-result (begin (play-note (now) test_syn '(60 64 67) 80 1000) #t)
                 #t
                 "play-note-chord")
+
+;; an editor completes the instruments where one is played (runtime/index.xtm):
+;; they are variables, so of the type var, each with its synth beside it
+(make-instrument test_syn_2 analogue)
+
+(define completed
+  (lambda (prefix head argument)
+    (cl:remove-if-not (lambda (candidate) (regex:match? (car candidate) "^test_syn"))
+                      (car (index:completions prefix (list head argument '() #f))))))
+
+(xtmtest-result (completed "" "play" 0)
+                '(("test_syn" "var" "analogue" #f) ("test_syn_2" "var" "analogue" #f))
+                "play-takes-an-instrument")
+(xtmtest-result (completed "test_syn_" "play-note" 1) '(("test_syn_2" "var" "analogue" #f)) "and-so-does-play-note")
+(xtmtest-result (completed "" "play" 1) '() "its-pitch-is-anything")
+
+;; play's own argument list is one rest argument, so the one shown is described
+(xtmtest-result (cdr (assq 'args (index:lookup "play" #f))) '(instrument pitch volume duration . args)
+                "play-says-what-it-takes")
+(xtmtest-result (string? (cdr (assq 'doc (index:lookup "play" #f)))) #t "and-what-it-does")
+(xtmtest-result (cdr (assq 'args (index:lookup "cosr" #f))) '(centre amplitude rate) "so-does-cosr")
+(xtmtest-result (string? (cdr (assq 'doc (index:lookup "cosr" #f)))) #t "which-has-a-docstring-too")

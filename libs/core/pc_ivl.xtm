@@ -259,34 +259,23 @@
     (vii7 . (11 . locrian))))
 
 
-;; return the pitch class of pitch
-
 (define pc:pc
   (lambda (pitch)
+    "The pitch class (0 to 11) of a pitch: (pc:pc 61) is 1."
     (modulo pitch 12)))
 
-;; A predicate for calculating if pitch is in pc
-;;
-;; arg 1: pitch to check against pc
-;; arg 2: pc to check pitch against
-;;
-;; retuns true or false
-;;
 (define pc:?
   (lambda (pitch pc)
+    "Whether the pitch class of pitch is in pc, as #t or #f: (pc:? 61 '(0 2 4 5 7 9 11))
+     is #f."
     (list? (member (modulo pitch 12) pc))))
 
 
-;; quantize pc
-;; Always selects a higher value before a lower value where distance is equal.
-;;
-;; arg 1: pitch to quantize to pc
-;; arg 2: pc to quantize pitch against
-;;
-;; returns quantized pitch or #f if non available
-;;
 (define pc:quantize
   (lambda (pitch-in pc)
+    "The pitch nearest to pitch-in (rounded to a whole number) whose pitch class is in
+     pc, taking the higher where two are equally near. Returns #f if there is none
+     within 7 semitones: (pc:quantize 61 '(0 2 4 5 7 9 11)) is 62."
     (let loop ((offset 0)
                (pitch (real->integer (round pitch-in))))
       (cond ((pc:? (+ pitch offset) pc) (+ pitch offset))
@@ -295,16 +284,10 @@
             (else (log:info "No pc value to quantize to" pitch pc)
                   #f)))))
 
-;; quantize pc
-;; Always selects a lower value before a higher value where distance is equal.
-;;
-;; arg 1: pitch to quantize to pc
-;; arg 2: pc to quantize pitch against
-;;
-;; returns quantized pitch or #f if non available
-;;
 (define pc:quantize-low
   (lambda (pitch-in pc)
+    "As pc:quantize, but taking the lower pitch where two are equally near:
+     (pc:quantize-low 66 '(0 2 4 5 7 9 11)) is 65."
     (let loop ((offset 0)
                (pitch (real->integer (round pitch-in))))
       (cond ((pc:? (- pitch offset) pc) (- pitch offset))
@@ -314,17 +297,10 @@
                   #f)))))
 
 
-;; select random pitch from pitch class
-;; bounded by lower and upper (inclusive lower exclusive upper)
-;;
-;; arg 1: lower bound (inclusive)
-;; arg 2: upper bound (exclusive)
-;; arg 3: pitch class
-;;
-;; returns #f if no valid pitch is possible
-;;
 (define pc:random
   (lambda (lower upper pc)
+    "A random pitch from lower (inclusive) to upper (exclusive) whose pitch class is in
+     pc, or #f if there is none: (pc:random 60 72 '(0 4 7))."
     (if (null? pc) #f
         (let ((choices (filter (lambda (x) (pc:? x pc)) (range lower upper))))
           (if (null? choices) #f
@@ -332,18 +308,11 @@
 
 
 
-;; select pitch from pitch class relative to a given pitch
-;;
-;; 1st: bass pitch
-;; 2nd: pc relationship to bass pitch (max is abs 7)
-;; 3rd: pitch class
-;;
-;; example:
-;; (pc:relative 64 -2 '(0 2 4 5 7 9 11)) => 60
-;; (pc:relative 69 3 '(0 2 4 5 7 9 11)) => 74
-;;
 (define pc:relative
   (lambda (pitch i pc)
+    "The pitch i steps of pc away from pitch, counting only pitches whose class is in
+     pc. A negative i goes down, and i is rounded to a whole number: (pc:relative 64 -2
+     '(0 2 4 5 7 9 11)) is 60, and (pc:relative 69 3 '(0 2 4 5 7 9 11)) is 74."
     (set! i (real->integer (round i)))
     (if (= i 0) pitch
         (let ((cnt_op (if (negative? i) - +)))
@@ -352,26 +321,12 @@
             (if (= cnt i) p
                 (loop (cnt_op p 1) cnt)))))))
 
-;; pc:make-chord
-;; creates a list of "number" pitches between "lower" and "upper"
-;; bounds from the given "pc".  a division of the bounds
-;; by the number of elements requested breaks down the selection into
-;; equal ranges from which each pitch is selected.
-;; make-chord attempts to select pitches of all degrees of the pc.
-;; it is possible for elements of the returned chord to be -1 if no
-;; possible pc is available for the given range.
-;; non-deterministic (i.e. result can vary each time)
-;;
-;; arg1: lower bound (inclusive)
-;; arg2: upper bound (exclusive)
-;; arg3: number of pitches in chord
-;; arg4: pitch class
-;;
-;; example: c7
-;; (pc:make-chord 60 85 4 '(0 4 7 10)) => (60 70 76 79)
-;;
 (define pc:make-chord
   (lambda (lower upper number pc)
+    "A random chord of number pitches from lower (inclusive) to upper (exclusive),
+     lowest first. The range is divided into number equal parts with one pitch from
+     each, and the pitches use different classes of pc where they can. The result varies
+     from call to call: (pc:make-chord 60 85 4 '(0 4 7 10))."
     (let ((chord '()))
       (let loop ((l (round lower))
                  (u (round upper))
@@ -395,9 +350,10 @@
                         pc))))))))
 
 
-;; Returns a scale degree of a given value (pitch) based on a pc
 (define pc:degree
   (lambda (value pc)
+    "The position, counting from 1, of the pitch class of value in pc, or #f if it is
+     not there: (pc:degree 7 '(0 2 4 5 7 9 11)) is 5."
     (let loop ((i 1)
                (lst pc))
       (if (null? lst)
@@ -407,9 +363,10 @@
               (loop (+ i 1) (cdr lst)))))))
 
 
-;; quantize the values of lst to pc
 (define pc:quantize-list
   (lambda (lst pc)
+    "Quantize each pitch of lst to pc with pc:quantize: (pc:quantize-list '(60 61 66)
+     '(0 2 4 5 7 9 11)) is (60 62 67)."
     (map (lambda (i)
            (pc:quantize i pc))
          lst)))
@@ -418,9 +375,11 @@
 ;; retrograde list
 (define ivl:retrograde reverse)
 
-;; invert list paying no attention to key
 (define ivl:invert
   (lambda (lst . args)
+    "Invert lst, paying no attention to key. The first pitch stays and the others are
+     reflected about a pivot, which is the first pitch unless a second argument gives
+     it: (ivl:invert '(60 62 64)) is (60 58 56)."
     (let ((pivot (if (null? args)
                      (car lst)
                      (car args))))
@@ -428,16 +387,19 @@
                              (- pivot (- i pivot)))
                            (cdr lst))))))
 
-;; transpose list paying no attention to key
 (define ivl:transpose
   (lambda (val lst)
+    "Add val to each pitch of lst, paying no attention to key: (ivl:transpose 2 '(60 62
+     64)) is (62 64 66)."
     (map (lambda (i)
            (+ i val))
          lst)))
 
-;; expand/contract list by factor paying no attention to key
 (define ivl:expand/contract
   (lambda (lst factor)
+    "Multiply the intervals between the successive pitches of lst by factor, paying no
+     attention to key. The first pitch stays, and the others are truncated to whole
+     numbers: (ivl:expand/contract '(60 62 64) 2) is (60 64 68)."
     (cons (car lst)
           (let loop ((old (car lst))
                      (l (cdr lst))
@@ -453,32 +415,40 @@
 
 
 
-;; invert the values of lst quantizing to pc
 (define pc:invert
   (lambda (lst pc . args)
+    "Invert lst as ivl:invert does, then quantize the result to pc. A third argument
+     sets the pivot: (pc:invert '(60 62 64) '(0 2 4 5 7 9 11)) is (60 59 57)."
     (if (null? args)
         (pc:quantize-list (ivl:invert lst) pc)
         (pc:quantize-list (ivl:invert lst (car args)) pc))))
 
-;; transpose the values of lst quantizing to pc
 (define pc:transpose
   (lambda (val lst pc)
+    "Add val to each pitch of lst, then quantize the result to pc: (pc:transpose 1 '(60
+     62 64) '(0 2 4 5 7 9 11)) is (62 64 65)."
     (pc:quantize-list (ivl:transpose val lst) pc)))
 
-;; expand/contract lst by factor quantizing to pc
 (define pc:expand/contract
   (lambda (lst factor pc)
+    "Scale the intervals of lst by factor as ivl:expand/contract does, then quantize the
+     result to pc: (pc:expand/contract '(60 62 64) 2 '(0 2 4 5 7 9 11)) is (60 64 69)."
     (pc:quantize-list (ivl:expand/contract lst factor) pc)))
 
-;; returns a scale type based on a chord type (basic jazz modal theory)
 (define pc:chord->scale
   (lambda (root type)
+    "The scale which suits a chord in a major key, by basic jazz modal theory. root is
+     the key's tonic and type a chord name from *pc:chord->scale* (i, ii7, v7 and so
+     on). The result is a list of pitch classes: (pc:chord->scale 0 'ii7) is (2 4 5 7 9
+     11 0)."
     (pc:scale (modulo (+ (cadr (assoc type *pc:chord->scale*)) root) 12)
               (cddr (assoc type *pc:chord->scale*)))))
 
-;; returns a scale type based on a given root
 (define pc:scale
   (lambda (root type)
+    "The scale of a given type from root, as a list of pitch classes starting with
+     root's. type is a name from *pc:scales*, as a symbol or a string. Returns #f if
+     there is no such scale: (pc:scale 0 'ionian) is (0 2 4 5 7 9 11)."
     (if (string? type) (set! type (string->symbol type)))
     (if (assoc type *pc:scales*)
         (let loop ((l (cdr (assoc type *pc:scales*)))
@@ -490,10 +460,13 @@
         (begin (log:info "Scale type not found." *pc:scales*) #f))))
 
 
-;; returns a chord following basic diatonic harmony rules
-;; based on root (0 for C etc.) maj/min ('^ or '-) and degree (i-vii)
 (define pc:diatonic
   (lambda (root maj-min degree)
+    "A chord from the diatonic harmony of a key. root is the key's tonic (0 for C),
+     maj-min is '^ for major or '- for minor, and degree is a chord name such as 'ii7 or
+     'v7 (see *pc:diatonic-major* and *pc:diatonic-minor*), or a number of semitones
+     above the tonic (0 to 11), which stands for a degree from i to vii: (pc:diatonic 0
+     '^ 'v7) is (7 11 2 5)."
     (if (number? degree)
         (set! degree (cdr (assoc degree '((0 . i) (1 . ii) (2 . ii)
                                           (3 . iii) (4 . iii) (5 . iv)
@@ -507,12 +480,10 @@
 
 
 
-;; returns a chord given a root and type
-;; see *pc:chord-syms* for currently available types
-;;
-;; e.g. (pc:chord 0 '^7)  => '(0 4 7 11)
 (define pc:chord
   (lambda (root type)
+    "The chord of a given type on root, as a list of pitch classes, or #f if the type is
+     not known. See *pc:chord-syms* for the types: (pc:chord 0 '^7) is (0 4 7 11)."
     (let ((chord (assoc type *pc:chord-syms*)))
       (if chord
           (let loop ((l (cdr chord))
@@ -523,11 +494,11 @@
           (begin (log:info "Chord type not found." type) #f)))))
 
 
-;; returns chord options for root in maj-min key of pc
-;;
-;; e.g. (pc:chord-options 0 '^ (pc:scale 0 'ionian)) => ((0 4 7) (0 4 7 11) (0 5 7) (0 4 7 11 2) (0 4 7 11 6))
 (define pc:chord-options
   (lambda (root maj-min pc)
+    "The chords which suit root as a degree of the key whose scale is pc. maj-min is '^
+     for a major key or '- for minor: (pc:chord-options 0 '^ (pc:scale 0 'ionian)) is
+     ((0 4 7) (0 4 7 11) (0 5 7) (0 4 7 11 2) (0 4 7 11 6))."
     (let ((major7 '(^ ^7 ^sus ^9 ^7#4))
           (dom7 '(^ 7 ^sus 9))
           (minor7 '(- -7 -sus -9))
@@ -551,15 +522,12 @@
                  ((7) (append dom7 dim7))))))))
 
 
-;; make a chord that is fixed at either the 'top or the 'bottom
-;; where fixed is as close as the chord allows to fix-point
-;; defaults to bottom
-;;
-;; (pc:make-chord-fixed 60 3 '(0 3 7))      => (60 63 67)
-;; (pc:make-chord-fixed 60 3 '(0 3 7) 'top) => (51 55 60)
-;;
 (define pc:make-chord-fixed
   (lambda (fix-point number pc . args)
+    "A chord of number pitches of pc, starting from the pitch of pc nearest fix-point
+     and going up, or down if a fourth argument is given which is not 'bottom, such as
+     'top. The fixed pitch comes first: (pc:make-chord-fixed 60 3 '(0 3 7)) is (60 63
+     67), and (pc:make-chord-fixed 60 3 '(0 3 7) 'top) is (60 55 51)."
     (if (< number 1)
         '()
         (let loop ((pitches (list (real->integer (pc:quantize fix-point pc))))
@@ -575,13 +543,17 @@
 
 (define pc:distance-of-chord
   (lambda (chd pc)
+    "The total of pc:distance from each pitch of chd to pc: (pc:distance-of-chord '(60
+     64 68) '(0 3 7)) is 2."
     (apply + (map (lambda (p)
                     (pc:distance p pc))
                   chd))))
 
-;; distance between pitch and a pc
 (define pc:distance
   (lambda (pitch pc)
+    "The distance in semitones, going the short way round the octave, from pitch to the
+     nearest class of pc. pc is a list of pitch classes or a single one: (pc:distance 61
+     '(0 4 7)) is 1."
     (if (atom? pc) (set! pc (list pc)))
     (let ((p (modulo pitch 12)))
       (car (cl:sort (map (lambda (class)
@@ -589,31 +561,37 @@
                              (abs (if (< val (- 12 val)) val (- 12 val)))))
                          pc) <)))))
 
-;; find the pc that is closest to given pitch
-;; useful for finding next step for pitch given a chord
 (define pc:closest-pc
   (lambda (pitch pc)
+    "The class of pc which is nearest to pitch, useful for finding the next step for a
+     pitch given a chord: (pc:closest-pc 61 '(0 4 7)) is 0."
     (cdar (cl:sort (map (lambda (class) (cons (pc:distance pitch class) class)) pc)
                    (lambda (a b) (< (car a) (car b)))))))
 
 (define pc:closest-pitch
   (lambda (pc pitches)
+    "The pitch of pitches which is nearest to pc, the first of them if several are
+     equally near. The arguments are in the opposite order to pc:find-closest:
+     (pc:closest-pitch '(0 4 7) '(61 66 70)) is 61."
     (cdar (cl:sort (map (lambda (p) (cons (pc:distance p pc) p)) pitches)
                    (lambda (a b) (< (car a) (car b)))))))
 
-;; returns the pitch in plst that is closest to the pc set
-;; if multiple pitches in plst are the closest return the first
 (define pc:find-closest
   (lambda (plst pc)
+    "The pitch of plst which is nearest to pc, the first of them if several are equally
+     near: (pc:find-closest '(61 66 70) '(0 4 7)) is 61."
     (cdar (cl:sort (map (lambda (p)
                           (cons (pc:distance p pc) p))
                         plst)
                    (lambda (a b) (if (< (car a) (car b)) #t #f))))))
 
 
-;; find shortest part movement from chord to pc
 (define pc:move-chord
   (lambda (chord pc)
+    "Move the pitches of chord onto pc by short steps, each to a different class of pc
+     where there are enough of them. Returns the new pitches, lowest first. A pitch
+     equally near two classes goes to either at random: (pc:move-chord '(60 64 67) '(2 5
+     9))."
     (let loop ((pci pc)
                (chda chord)
                (chdb '()))
@@ -629,10 +607,11 @@
                   (cons new-pitch chdb)))))))
 
 
-;; returns the type of scale given a pc or the pc itself
-;; if no known scale is found
 (define pc:scale-from-pc
   (lambda (pc)
+    "The name of the first scale in *pc:scales* whose steps match pc, which is a list of
+     pitch classes in order from the root. Returns pc itself if none does:
+     (pc:scale-from-pc '(0 2 4 5 7 9 11)) is ionian."
     (let ((scale (let loop ((scale pc)
                             (ivls '()))
                    (if (null? (cdr scale))
@@ -648,11 +627,11 @@
                 (caar scales)
                 (check (cdr scales))))))))
 
-;; returns a pc-set based on a list of intervals
-;; plst is the seed for the progression
-;; usually this will be a list with one element
 (define pc:from-intervals
   (lambda (plst intervals)
+    "A list of pitch classes made by adding each of intervals in turn to the last. plst
+     is a list of the starting pitch class: (pc:from-intervals '(0) '(2 2 1 2)) is (0 2
+     4 5 7)."
     (if (null? intervals)
         (reverse plst)
         (pc:from-intervals (cons (modulo (+ (car plst)
@@ -671,9 +650,12 @@
           (loop (cdr slst)
                 (cons (modulo (pc:relative (car plst) (car slst) pc) 7) plst))))))
 
-;; attempts to return a reasonable scale based on the chord and root provided
 (define pc:scale-from-chord
   (lambda (root chord)
+    "A scale on root, as a list of pitch classes, which contains every class of chord,
+     found from a list of common scales (ionian, aeolian, mixolydian and others) in
+     order. chord is returned if there is none: (pc:scale-from-chord 0 '(0 4 7)) is (0 2
+     4 5 7 9 11)."
     (let ((res (cl:find-if (lambda (v)
                              (equal? (car v) chord))
                            (map (lambda (scale)
@@ -687,9 +669,11 @@
           chord))))
 
 
-;; generate a melody from a list of steps in a (pc) pitch class
 (define pc:melody-by-step
   (lambda (starting-pitch steps pc . args)
+    "A melody which starts on starting-pitch and moves by each of steps in turn, counted
+     in notes of pc as pc:relative counts them: (pc:melody-by-step 60 '(1 1 -1 2) '(0 2 4 5 7 9 11)) is (60 62
+     64 62 65)."
     (if (null? steps)
         (reverse (car args))
         (if (null? args)
@@ -700,9 +684,10 @@
                                (cons (pc:relative starting-pitch (car steps) pc) (car args)))))))
 
 
-;; generate a melody from a list of intervals
 (define ivl:melody-by-ivl
   (lambda (starting-pitch ivls . args)
+    "A melody which starts on starting-pitch and moves by each of ivls in turn, in
+     semitones: (ivl:melody-by-ivl 60 '(2 2 -1)) is (60 62 64 63)."
     (if (null? ivls)
         (reverse (car args))
         (if (null? args)
@@ -999,10 +984,52 @@
 
 (define midi2frq
   (lambda (pitch)
+    "The frequency in Hz of a MIDI pitch, where 69 is 440 Hz, or 0.0 for a pitch of 0 or
+     less: (midi2frq 69) is 440.0."
     (if (<= pitch 0.0) 0.0
         (* 440.0 (expt 2.0 (/ (- pitch 69.0) 12.0))))))
 
 (define frq2midi
   (lambda (freq)
+    "The MIDI pitch, not rounded, of a frequency in Hz, or 0.0 for a frequency of 0 or
+     less: (frq2midi 440.0) is 69.0."
     (if (<= freq 0.0) 0.0
         (+ (* 12.0 (/ (log (/ freq 440.0)) (log 2))) 69.0))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; what an editor completes ;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The names in the tables at the top of this file, published as sets
+;; (runtime/index.xtm) for an editor to complete where a function takes one,
+;; each with its pitch classes from C beside it. Call this again after
+;; changing a table.
+(define pc:publish-names
+  (lambda ()
+    (let* ((shown (lambda (pcs) (and (pair? pcs) (string-join (map number->string pcs) " "))))
+           ;; a chord called 7 is a number
+           (named (lambda (key) (if (number? key) (number->string key) key)))
+           ;; the keys of TABLE, each once, with what DETAIL makes of it
+           (values (lambda (table detail)
+                     (let loop ((keys (map car table)) (acc '()))
+                       (cond ((null? keys) (reverse acc))
+                             ((assoc (named (car keys)) acc) (loop (cdr keys) acc))
+                             (else (loop (cdr keys)
+                                         (cons (list (named (car keys)) (detail (car keys))) acc))))))))
+      (index:publish "pc:scales" (values *pc:scales* (lambda (type) (shown (pc:scale 0 type)))))
+      (index:publish "pc:chords" (values *pc:chord-syms* (lambda (type) (shown (pc:chord 0 type)))))
+      (index:publish "pc:major-minor" '((^ "major") (- "minor")))
+      (index:publish "pc:degrees/^"
+                     (values *pc:diatonic-major* (lambda (degree) (shown (pc:diatonic 0 '^ degree)))))
+      (index:publish "pc:degrees/-"
+                     (values *pc:diatonic-minor* (lambda (degree) (shown (pc:diatonic 0 '- degree)))))
+      (index:publish "pc:scale-chords"
+                     (values *pc:chord->scale* (lambda (type) (shown (pc:chord->scale 0 type))))))))
+
+(pc:publish-names)
+
+(index:arguments 'pc:scale '(#f "pc:scales"))
+(index:arguments 'pc:chord '(#f "pc:chords"))
+(index:arguments 'pc:diatonic '(#f "pc:major-minor" "pc:degrees/{1}"))
+(index:arguments 'pc:chord->scale '(#f "pc:scale-chords"))
+(index:arguments 'pc:chord-options '(#f "pc:major-minor"))
