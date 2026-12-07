@@ -58,7 +58,8 @@
 ;; aren't the ones to show: one which another function made, say
 (define *index:described* (make-hash-table))
 
-;; ARGS is a list as a lambda has it, and DOC a string.
+;; ARGS is a list as a lambda has it, and DOC a string, or #f for a function
+;; which has its own docstring.
 (define (index:describe name args doc)
   (hash-table-set! *index:described* (index:name name) (cons args doc))
   name)
@@ -71,19 +72,25 @@
 ;; (name detail doc): what is written, a few words to show beside it in a menu,
 ;; and a sentence about it. The last two are strings or #f, and a name alone
 ;; will do for a value with neither.
+;;
+;; A value is a symbol, which an editor writes with its quote: 'bass. A set
+;; published with the kind 'names holds the names of variables, which are
+;; written as they are.
 (define *index:sets* (make-hash-table))
 
-(define (index:publish set values)
-  (hash-table-set! *index:sets* set
-                   (and (pair? values)
-                        (map (lambda (value)
-                               (let ((value (if (pair? value) value (list value))))
-                                 (list (index:name (car value))
-                                       (and (pair? (cdr value)) (index:text (cadr value)))
-                                       (and (pair? (cdr value)) (pair? (cddr value))
-                                            (index:text (caddr value))))))
-                             values)))
-  set)
+(define (index:publish set values . kind)
+  (let ((type (if (and (pair? kind) (eq? (car kind) 'names)) "var" "value")))
+    (hash-table-set! *index:sets* set
+                     (and (pair? values)
+                          (map (lambda (value)
+                                 (let ((value (if (pair? value) value (list value))))
+                                   (list (index:name (car value))
+                                         (and (pair? (cdr value)) (index:text (cadr value)))
+                                         (and (pair? (cdr value)) (pair? (cddr value))
+                                              (index:text (caddr value)))
+                                         type)))
+                               values)))
+    set))
 
 ;; name -> (fixed . repeating): the sets each argument of a function draws from
 (define *index:arguments* (make-hash-table))
@@ -209,19 +216,20 @@
 ;; call), as a pair: a list of (name type detail doc), and whether there were
 ;; more than *index:max-completions* of them.
 ;;
-;; The values the argument can take come first, with the type "value". Where
-;; the cursor is in quoted data they are all there is; anywhere else what is
-;; defined follows them, since an argument can be an expression. With no
-;; prefix there are only the values.
+;; The values the argument can take come first, with the type "value" (or "var"
+;; for the names of variables). Where the cursor is in quoted data they are all
+;; there is; anywhere else what is defined follows them, since an argument can
+;; be an expression. With no prefix there are only the values.
 (define (index:completions prefix call)
   (let* ((values (index:argument-values call))
-         (matching (map (lambda (value) (list (car value) "value" (cadr value) (caddr value)))
+         (matching (map (lambda (value) (list (car value) (cadddr value) (cadr value) (caddr value)))
                         (cl:remove-if-not (lambda (value) (index:starts-with? (car value) prefix))
                                           (or values '()))))
          (names (if (or (= (string-length prefix) 0)
                         (and values call (cadddr call)))
                     '()
-                    (index:defined-names prefix)))
+                    (cl:remove-if (lambda (name) (assoc (car name) matching))
+                                  (index:defined-names prefix))))
          (all (append matching names)))
     (if (> (length all) *index:max-completions*)
         (cons (list-head all *index:max-completions*) #t)

@@ -809,6 +809,23 @@ class WithExtempore(unittest.TestCase):
         )
         # a list of values is still that argument
         self.assertEqual([c[0] for c in completions("(lsp-ctl '(ba|")], ["bass"])
+        # a variable's name is written as it is
+        with self.xtm.client() as c:
+            c.request(
+                op="eval",
+                code="""
+                (index:publish "lsp:synths" '((lsp-synth "fm" "an FM synth")) 'names)
+                (index:arguments 'lsp-play '("lsp:synths"))
+                (define lsp-synth 1)""",
+            )
+        self.assertEqual(
+            completions("(lsp-play |"),
+            [("lsp-synth", 6, "lsp-synth", "fm", "an FM synth")],
+        )
+        self.assertEqual(
+            completions("(lsp-play lsp-s|"),
+            [("lsp-synth", 6, "lsp-synth", "fm", "an FM synth")],
+        )
 
     def test_hover_on_an_arguments_value(self) -> None:
         self.declare_values()

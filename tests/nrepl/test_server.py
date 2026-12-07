@@ -506,6 +506,38 @@ class Protocol(unittest.TestCase):
             c.request(op="eval", code='(index:publish "nrepl:params/bass" (list))')
             self.assertEqual(self.argument_values(c, "", "nrepl-ctl", 1, ["'bass"]), [])
 
+    def test_completions_of_an_arguments_names(self) -> None:
+        with self.xtm.client() as c:
+            # a set of variables' names: an instrument, say
+            c.request(
+                op="eval",
+                code="""
+                (index:publish "nrepl:synths" '((nrepl-synth-a "fm" "an FM synth") nrepl-synth-b) 'names)
+                (index:arguments 'nrepl-play '("nrepl:synths"))
+                (define nrepl-synth-a 1)
+                (define nrepl-synth-c 1)""",
+            )
+            # they are of the type var, which is written without a quote
+            synths = [
+                {
+                    "candidate": "nrepl-synth-a",
+                    "type": "var",
+                    "extempore/detail": "fm",
+                    "doc": "an FM synth",
+                },
+                {"candidate": "nrepl-synth-b", "type": "var"},
+            ]
+            self.assertEqual(
+                self.argument_values(c, "", "nrepl-play", 0, [], quoted=False), synths
+            )
+            # and each is there once, before whatever else is defined
+            self.assertEqual(
+                self.argument_values(
+                    c, "nrepl-synth", "nrepl-play", 0, [], quoted=False
+                ),
+                [*synths, {"candidate": "nrepl-synth-c", "type": "var"}],
+            )
+
     def test_lookup_of_an_arguments_value(self) -> None:
         with self.xtm.client() as c:
             c.request(op="eval", code=self.VALUES)
