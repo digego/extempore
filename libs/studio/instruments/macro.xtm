@@ -1,11 +1,11 @@
-;;; macro.xtm -- a polyphonic macro-oscillator: six synthesis engines from Plaits
+;;; macro.xtm -- a polyphonic macro-oscillator: eleven synthesis engines from Plaits
 
 ;; Author: Ben Swift
 ;; Keywords: extempore
 
 ;;; Commentary:
 
-;; A port of six of the synthesis engines in Mutable Instruments Plaits, a
+;; A port of eleven of the synthesis engines in Mutable Instruments Plaits, a
 ;; Eurorack "macro-oscillator" designed by Emilie Gillet. Plaits packs many
 ;; different ways of making a sound behind the same three knobs: HARMONICS,
 ;; TIMBRE and MORPH. What each knob does depends on the engine, but the idea is
@@ -54,6 +54,34 @@
 ;;     morph how long each grain lasts, from a cloud of glissandi at 1.0 to
 ;;     short, separate grains at 0.0. As on Plaits when it's triggered, each
 ;;     note starts with a burst of fast movement which then settles.
+;;   6 noise --- clocked noise through a resonant filter. Timbre is the
+;;     clock: white noise at the top, and below it a staircase of random
+;;     levels which gets coarser and more pitched (the noise of an early games
+;;     console) until, at the bottom, it's two steps a second. The note tunes
+;;     the filter, morph is its resonance (it whistles at the top) and
+;;     harmonics takes it from lowpass through bandpass to highpass. AUX is
+;;     two bandpass filters, each with its own noise source, with harmonics
+;;     the interval between them (two octaves either way).
+;;   7 particle --- dust: random clicks, each ringing a bandpass filter at
+;;     the note's pitch. Timbre is how many (from a click or two a second to a
+;;     hiss), harmonics how far each click's pitch strays, and morph above 0.5
+;;     narrows the filters until they ring like drops in a pipe; below 0.5 it
+;;     smears the clicks through a small reverb. AUX is the bare clicks.
+;;   8 kick, 9 snare, 10 hat --- drums. Each has an analogue model on OUT (a
+;;     TR-808's) and a more synthetic one on AUX, and each plays one hit per
+;;     note, as loud as the note's velocity, for as long as the drum rings:
+;;     the low-pass gate, `sustain`, `attack` and `release` do nothing to
+;;     them. Morph is always the decay, and the note is the drum's pitch (a
+;;     kick around c1 to c2, a snare around c3, a hat around c5).
+;;     kick: timbre is the tone (brightness, and how much of the click gets
+;;     through), harmonics the punch: how far the attack bends the pitch,
+;;     then the drum's own output, and above 0.5 overdrive.
+;;     snare: timbre moves the balance of the drum's modes (on AUX, how far
+;;     the pitch drops), harmonics is the balance of drum and snares.
+;;     hat: timbre is the filter's cutoff, harmonics mixes in clocked noise.
+;;
+;; `engine` is a parameter like any other, so a pattern can give each note
+;; its own: `(param 'engine '(8 10 9 10))` is a drum kit on one track.
 ;;
 ;; Plaits shapes its oscillator with a low-pass gate: a filter and an
 ;; amplifier which open and close together, the way a vactrol (a lamp shining
@@ -108,8 +136,9 @@
 ;; computed from the same formulas Plaits' table generator uses, when this file
 ;; loads. Plaits' rate constants which are tied to its 4 kHz block rate (the
 ;; envelope speeds) are scaled by the block length in seconds. There are six
-;; voices. The chord,
-;; wavetable, speech, noise, physical-modelling and drum engines aren't here.
+;; voices. The chord, wavetable, speech and physical-modelling engines aren't
+;; here, and nor is the drums' free-running mode, which Plaits switches to
+;; when nothing is patched to its trigger input.
 ;;
 ;; This is a port of code from Mutable Instruments Plaits
 ;; (https://github.com/pichenettes/eurorack, plaits/dsp and stmlib/dsp),
@@ -146,9 +175,9 @@
 (sys:load "libs/studio/api.xtm")
 
 (def-instrument macro
-  "a macro-oscillator: six synthesis engines from Mutable Instruments Plaits"
+  "a macro-oscillator: eleven synthesis engines from Mutable Instruments Plaits, noise and drums among them"
   (params
-   (engine 0.0 "synthesis engine: 0 va, 1 fold, 2 fm, 3 grain, 4 harmonic, 5 swarm")
+   (engine 0.0 "synthesis engine: 0 va, 1 fold, 2 fm, 3 grain, 4 harmonic, 5 swarm, 6 noise, 7 particle, 8 kick, 9 snare, 10 hat")
    (harmonics 0.52 "the engine's first macro control, 0.0 to 1.0 (see the commentary)")
    (timbre 0.35 "the engine's second macro control, usually brightness, 0.0 to 1.0")
    (morph 0.45 "the engine's third macro control, usually character, 0.0 to 1.0")
@@ -185,7 +214,22 @@
           (decay 0.8) (sustain 0.35) (colour 0.7) (aux 0.4) (width 0.8) (release 0.8)
           (level 1.17))
    (swarm (engine 5.0) (harmonics 0.28) (timbre 0.6) (morph 0.8) (sustain 1.0)
-          (colour 0.6) (aux 0.4) (width 1.0) (attack 0.4) (release 1.2) (level 0.78))))
+          (colour 0.6) (aux 0.4) (width 1.0) (attack 0.4) (release 1.2) (level 0.78))
+   (wind (engine 6.0) (harmonics 0.3) (timbre 0.95) (morph 0.45) (sustain 1.0)
+         (colour 1.0) (aux 0.5) (width 1.0) (attack 0.3) (release 1.0))
+   (rasp (engine 6.0) (harmonics 0.55) (timbre 0.5) (morph 0.25) (timbre-env 0.5)
+         (sustain 0.0) (decay 0.45) (colour 0.9) (release 0.1))
+   (rain (engine 7.0) (harmonics 0.6) (timbre 0.55) (morph 0.8) (sustain 1.0)
+         (colour 1.0) (attack 0.2) (release 1.5))
+   (crackle (engine 7.0) (harmonics 0.3) (timbre 0.35) (morph 0.2) (sustain 1.0)
+            (colour 1.0) (aux 0.3) (width 0.6) (attack 0.05) (release 0.5) (level 1.2))
+   (kick (engine 8.0) (harmonics 0.45) (timbre 0.5) (morph 0.5))
+   (kick-synth (engine 8.0) (harmonics 0.6) (timbre 0.6) (morph 0.45) (aux 1.0))
+   (snare (engine 9.0) (harmonics 0.5) (timbre 0.5) (morph 0.35))
+   (snare-synth (engine 9.0) (harmonics 0.55) (timbre 0.4) (morph 0.4) (aux 1.0))
+   (hat (engine 10.0) (harmonics 0.2) (timbre 0.75) (morph 0.25))
+   (hat-open (engine 10.0) (harmonics 0.2) (timbre 0.75) (morph 0.7))
+   (hat-ring (engine 10.0) (harmonics 0.1) (timbre 0.7) (morph 0.45) (aux 1.0))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; small building blocks ;;
@@ -198,7 +242,7 @@
 (bind-val MACRO_SAMPLE i64 0)      ;; render one sample
 (bind-val MACRO_BLOCK_START i64 1) ;; take new settings, then render
 (bind-val MACRO_NOTE_START i64 2)  ;; the same, jumping to them at once
-(bind-val MACRO_NOTE_RESET i64 3)  ;; the same, and the oscillators restart their phases
+(bind-val MACRO_NOTE_RESET i64 3)  ;; the same, and the oscillators restart their phases: a drum is struck
 
 ;; Above this f0 (cycles per sample, about 265 Hz at 44.1 kHz) the waveshaping
 ;; engine runs at twice the sample rate and comes back down through the kit's
@@ -206,10 +250,11 @@
 ;; folding into the audible band as hard.
 (bind-val MACRO_OS_F SAMPLE 0.006)
 
-;; an engine: (ctl f0 harmonics timbre morph out) renders one frame, writing
-;; OUT to out[0] and AUX to out[1]. f0 is the note's frequency in cycles per
-;; sample; harmonics, timbre and morph are read only when ctl isn't MACRO_SAMPLE.
-(bind-alias MacroEngine [void,i64,SAMPLE,SAMPLE,SAMPLE,SAMPLE,SAMPLE*]*)
+;; an engine: (ctl f0 harmonics timbre morph accent out) renders one frame,
+;; writing OUT to out[0] and AUX to out[1]. f0 is the note's frequency in
+;; cycles per sample; harmonics, timbre, morph and accent (how hard the note
+;; was hit, which only the drums use) are read only when ctl isn't MACRO_SAMPLE.
+(bind-alias MacroEngine [void,i64,SAMPLE,SAMPLE,SAMPLE,SAMPLE,SAMPLE,SAMPLE*]*)
 
 (bind-macro "x limited to lo..hi, as a SAMPLE" (macro_clamp x lo hi)
   `(let ((clamp_x:SAMPLE ,x) (clamp_lo:SAMPLE ,lo) (clamp_hi:SAMPLE ,hi))
@@ -673,7 +718,7 @@ each (Plaits' ComputeDetuning)"
       ;; the ramps: 0 primary f, 1 detuned f, 2 primary sync f, 3 detuned sync f,
       ;; 4 pw, 5 shape, 6 square pw, 7 square sync f, 8 saw pw, 9 saw shape,
       ;; 10 square gain, 11 saw gain
-      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE out:SAMPLE*)
+      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE accent:SAMPLE out:SAMPLE*)
         (if (<> ctl MACRO_SAMPLE)
             (begin
               (set! jump (>= ctl MACRO_NOTE_START))
@@ -743,7 +788,7 @@ to f0 * harmonics, made `order` times richer, stays below the Nyquist frequency"
           (f0r:SAMPLE 0.0) (steep:SAMPLE 0.0) (amount:SAMPLE 0.0) (att:SAMPLE 0.0)
           (x:SAMPLE 0.0) (jump:i1 #f))
       ;; the ramps: 0 slope pw, 1 waveshaper, 2 folder gain, 3 overtone gain
-      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE out:SAMPLE*)
+      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE accent:SAMPLE out:SAMPLE*)
         (if (<> ctl MACRO_SAMPLE)
             (begin
               (set! jump (>= ctl MACRO_NOTE_START))
@@ -814,7 +859,7 @@ to f0 * harmonics, made `order` times richer, stays below the Nyquist frequency"
       ;; half of an 8-tap lowpass, used to come back down from 4x
       (pfill! fir 0.02442415 0.09297315 0.16712938 0.21547332)
       ;; the ramps: 0 carrier f, 1 modulator f, 2 modulation index, 3 feedback
-      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE out:SAMPLE*)
+      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE accent:SAMPLE out:SAMPLE*)
         (if (<> ctl MACRO_SAMPLE)
             (begin
               (set! jump (>= ctl MACRO_NOTE_START))
@@ -1020,7 +1065,7 @@ waveforms"
           (bleed:SAMPLE 0.0) (f0r:SAMPLE 0.0) (jump:i1 #f))
       ;; the ramps: 0 formant f, 1 second formant f, 2 window shape, 3 bleed,
       ;; 4 Z resonance f, 5 Z window, 6 Z mode
-      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE out:SAMPLE*)
+      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE accent:SAMPLE out:SAMPLE*)
         (if (<> ctl MACRO_SAMPLE)
             (begin
               (set! jump (>= ctl MACRO_NOTE_START))
@@ -1085,7 +1130,7 @@ waveforms"
                         (set! j (+ offset (if drawbars (pref organ k) k)))
                         (pset! spectrum j (/ (pref spectrum j) sum)))
                       void)))
-        (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE out:SAMPLE*)
+        (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE accent:SAMPLE out:SAMPLE*)
           (if (<> ctl MACRO_SAMPLE)
               (begin
                 (set! jump (>= ctl MACRO_NOTE_START))
@@ -1164,7 +1209,7 @@ waveforms"
         (pset! saw_phase i rnd) (pset! saw_next i rnd)
         (set! rnd (random))
         (pset! sine_x i (cos (* STWOPI rnd))) (pset! sine_y i (sin (* STWOPI rnd))))
-      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE out:SAMPLE*)
+      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE accent:SAMPLE out:SAMPLE*)
         (if (<> ctl MACRO_SAMPLE)
             (begin
               (set! jump (>= ctl MACRO_NOTE_START))
@@ -1268,11 +1313,762 @@ waveforms"
         (pset! out 1 (* 0.8 x (if (> peak_aux 1.0) (/ 1.0 peak_aux) 1.0)))
         void))))
 
+;; What the noise and drum engines share.
+
+;; stmlib's state variable filter (Svf), which the gate in the voice also is.
+;; g is tan(pi f) for a cutoff of f cycles per sample, r is 1/q, and h is
+;; 1 / (1 + r g + g g). Plaits has three ways to work g out, from exact to
+;; cheap, and uses the cheap ones where a filter is retuned on every sample.
+(bind-macro
+  "one frame of stmlib's state variable filter. s1 and s2 are its state, and
+hp, bp and lp are set to its three outputs (all five are variables)."
+  (macro_svf s1 s2 g r h x hp bp lp)
+  `(begin
+     (set! ,hp (* ,h (- ,x (* ,r ,s1) (* ,g ,s1) ,s2)))
+     (set! ,bp (+ (* ,g ,hp) ,s1))
+     (set! ,s1 (+ (* ,g ,hp) ,bp))
+     (set! ,lp (+ (* ,g ,bp) ,s2))
+     (set! ,s2 (+ (* ,g ,bp) ,lp))))
+
+(bind-func static macro_tan_fast
+  "tan(pi f), nearly (stmlib's FREQUENCY_FAST): within 1% below a third of the
+sample rate"
+  (lambda (f:SAMPLE)
+    (let ((f2:SAMPLE (* f f)))
+      (* f (+ SPI (* f2 (+ 10.1081 (* 55.7874 f2))))))))
+
+(bind-macro
+  "tan(pi f), roughly (stmlib's FREQUENCY_DIRTY): close below a sixth of the
+sample rate, and low above"
+  (macro_tan_dirty f)
+  `(let ((dirty_f:SAMPLE ,f))
+     (* dirty_f (+ SPI (* 11.584 dirty_f dirty_f)))))
+
+(bind-macro
+  "a random number from 0.0 to 1.0. seed is as for noise_white."
+  (macro_rand seed)
+  `(begin (set! ,seed (& (+ (* ,seed 1664525) 1013904223) 4294967295))
+          (* (convert ,seed SAMPLE) 2.3283064365e-10)))
+
+;; Engines whose level can't be known ahead of time (a swarm, filtered noise
+;; at any resonance) go through a limiter in Plaits: the gain drops at once on
+;; a peak and recovers over about a second.
+(bind-macro
+  "one frame of Plaits' limiter. peak is its state, a variable which starts at 0.5."
+  (macro_limit peak x)
+  `(let ((limit_x:SAMPLE ,x) (limit_a:SAMPLE (fabs limit_x)))
+     (set! ,peak (+ ,peak (* (if (> limit_a ,peak) 0.05 0.00002) (- limit_a ,peak))))
+     (tanh_fast (* 0.8 limit_x (if (> ,peak 1.0) (/ 1.0 ,peak) 1.0)))))
+
+;; engine 6: noise (Plaits' NoiseEngine)
+
+;; Clocked noise is a new random level at each tick of a clock: a staircase,
+;; which is white noise when the clock is at the sample rate, the rasp of an
+;; early games console a few octaves down, and a string of random voltages
+;; when it's slow. Each step gets a polyBLEP, and above a quarter of the
+;; sample rate plain white noise fades in.
+(bind-macro
+  "one frame of clocked noise. phase, held and next are its state (variables),
+f is its clock's frequency in cycles per sample and raw is a white noise sample."
+  (macro_clocked_noise phase held next f raw)
+  `(let ((cn_f:SAMPLE ,f) (cn_raw:SAMPLE ,raw) (cn_this:SAMPLE ,next)
+         (cn_t:SAMPLE 0.0) (cn_d:SAMPLE 0.0) (cn_amount:SAMPLE 0.0))
+     (set! ,next 0.0)
+     (set! ,phase (+ ,phase cn_f))
+     (if (>= ,phase 1.0)
+         (begin
+           (set! ,phase (- ,phase 1.0))
+           (set! cn_t (macro_clamp (/ ,phase cn_f) 0.0 1.0))
+           (set! cn_d (- cn_raw ,held))
+           (set! cn_this (+ cn_this (* cn_d (macro_blep_this cn_t))))
+           (set! ,next (+ ,next (* cn_d (macro_blep_next cn_t))))
+           (set! ,held cn_raw)))
+     (set! ,next (+ ,next ,held))
+     (set! cn_amount (macro_clamp (* 4.0 (- cn_f 0.25)) 0.0 1.0))
+     (+ cn_this (* cn_amount (- cn_raw cn_this)))))
+
+(bind-func macro_noise_c
+  (lambda ()
+    (let ((seed:i64 715827883)
+          (phase_a:SAMPLE 0.0) (held_a:SAMPLE 0.0) (next_a:SAMPLE 0.0)
+          (phase_b:SAMPLE 0.0) (held_b:SAMPLE 0.0) (next_b:SAMPLE 0.0)
+          ;; 0 and 1 the two clocks, 2 and 3 the two filters' g, 4 their r,
+          ;; 5 the gain into them, 6 the filter's mode
+          (ramps (macro_ramp_make 7))
+          ;; the multimode filter, and the two bandpass filters of AUX
+          (s1:SAMPLE 0.0) (s2:SAMPLE 0.0) (s3:SAMPLE 0.0) (s4:SAMPLE 0.0)
+          (s5:SAMPLE 0.0) (s6:SAMPLE 0.0)
+          (peak_out:SAMPLE 0.5) (peak_aux:SAMPLE 0.5)
+          (jump:i1 #f) (interval:SAMPLE 0.0) (clock:SAMPLE 0.0) (q:SAMPLE 0.0)
+          (fa:SAMPLE 0.0) (fb:SAMPLE 0.0) (g0:SAMPLE 0.0) (g1:SAMPLE 0.0)
+          (r:SAMPLE 0.0) (h:SAMPLE 0.0) (gain:SAMPLE 0.0) (mode:SAMPLE 0.0)
+          (x1:SAMPLE 0.0) (x2:SAMPLE 0.0)
+          (hp:SAMPLE 0.0) (bp:SAMPLE 0.0) (lp:SAMPLE 0.0) (aux:SAMPLE 0.0))
+      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE accent:SAMPLE out:SAMPLE*)
+        (if (<> ctl MACRO_SAMPLE)
+            (begin
+              (set! jump (>= ctl MACRO_NOTE_START))
+              ;; the second filter and clock sit up to two octaves either side
+              (set! interval (semitones (- (* 48.0 harmonics) 24.0)))
+              ;; the clock runs from 2 Hz to past the sample rate
+              (set! clock (macro_clamp (/ (midi2frq (- (* 152.0 timbre) 24.0)) SRf) 0.0 1.0))
+              (set! q (* 0.5 (semitones (* 120.0 morph))))
+              (macro_ramp_to (pref-ptr ramps 0) clock jump)
+              (macro_ramp_to (pref-ptr ramps 1) (macro_clamp (* clock interval) 0.0 1.0) jump)
+              (macro_ramp_to (pref-ptr ramps 2) (tan (* SPI (macro_clamp f0 0.0002 0.45))) jump)
+              (macro_ramp_to (pref-ptr ramps 3) (tan (* SPI (macro_clamp (* f0 interval) 0.0002 0.45))) jump)
+              (macro_ramp_to (pref-ptr ramps 4) (/ 1.0 q) jump)
+              (macro_ramp_to (pref-ptr ramps 5) (/ 1.0 (sqrt (* (+ 0.5 q) 40.0 (macro_clamp f0 0.0002 0.45)))) jump)
+              (macro_ramp_to (pref-ptr ramps 6) harmonics jump)
+              ;; a note restarts both clocks, so that it begins on a new level
+              (if (= ctl MACRO_NOTE_RESET)
+                  (begin (set! phase_a 1.0) (set! phase_b 1.0) void))))
+        (set! fa (macro_ramp (pref-ptr ramps 0)))
+        (set! fb (macro_ramp (pref-ptr ramps 1)))
+        (set! g0 (macro_ramp (pref-ptr ramps 2)))
+        (set! g1 (macro_ramp (pref-ptr ramps 3)))
+        (set! r (macro_ramp (pref-ptr ramps 4)))
+        (set! gain (macro_ramp (pref-ptr ramps 5)))
+        (set! mode (macro_ramp (pref-ptr ramps 6)))
+        (set! x1 (noise_white seed))
+        (set! x1 (* gain (macro_clocked_noise phase_a held_a next_a fa x1)))
+        (set! x2 (noise_white seed))
+        (set! x2 (* gain (macro_clocked_noise phase_b held_b next_b fb x2)))
+        ;; OUT: the first source through a filter which goes from lowpass,
+        ;; through bandpass, to highpass
+        (set! h (/ 1.0 (+ 1.0 (* r g0) (* g0 g0))))
+        (macro_svf s1 s2 g0 r h x1 hp bp lp)
+        (pset! out 0 (macro_limit peak_out
+                                  (+ (* hp (if (> mode 0.5) (- 1.0 (* 2.0 mode)) 0.0))
+                                     (* bp (- 1.0 (* 2.0 (fabs (- mode 0.5)))))
+                                     (* lp (if (< mode 0.5) (- 1.0 (* 2.0 mode)) 0.0)))))
+        ;; AUX: both sources, each through a bandpass filter of its own
+        (macro_svf s3 s4 g0 r h x1 hp bp lp)
+        (set! aux bp)
+        (set! h (/ 1.0 (+ 1.0 (* r g1) (* g1 g1))))
+        (macro_svf s5 s6 g1 r h x2 hp bp lp)
+        (pset! out 1 (macro_limit peak_aux (+ aux bp)))
+        void))))
+
+;; engine 7: particle (Plaits' ParticleEngine)
+
+(bind-val MACRO_PARTICLES i64 6)
+
+;; Plaits' diffuser: four allpass filters in series and then a loop of two
+;; more around a delay, which smears each click into a short tail. Its delay
+;; lengths are in frames at 48 kHz.
+(bind-func macro_diffuser_c
+  (lambda ()
+    (let ((k:SAMPLE (/ SRf 48000.0))
+          (ap1 (dl_make (convert (* k 125.0) i64)))
+          (ap2 (dl_make (convert (* k 179.0) i64)))
+          (ap3 (dl_make (convert (* k 268.0) i64)))
+          (ap4 (dl_make (convert (* k 444.0) i64)))
+          (dapa (dl_make (convert (* k 1652.0) i64)))
+          (dapb (dl_make (convert (* k 2009.0) i64)))
+          (del (dl_make (convert (* k 3411.0) i64)))
+          (lp:SAMPLE 0.0)
+          (x:SAMPLE 0.0) (rd:SAMPLE 0.0) (w:SAMPLE 0.0))
+      (lambda (in:SAMPLE amount:SAMPLE rt:SAMPLE lfo:SAMPLE)
+        (set! x (dl_allpass ap1 in -0.625))
+        (set! x (dl_allpass ap2 x -0.625))
+        (set! x (dl_allpass ap3 x -0.625))
+        ;; the fourth is read at a point which the LFO moves
+        (set! rd (dl_readf ap4 (* k (+ 400.0 (* 43.0 lfo)))))
+        (set! w (+ x (* 0.625 rd)))
+        (dl_write ap4 w)
+        (set! x (- rd (* 0.625 w)))
+        ;; the loop
+        (set! x (+ x (* rt (dl_readf del (* k (+ 3070.0 (* 340.0 lfo)))))))
+        (set! lp (+ lp (* 0.75 (- x lp))))
+        (set! x (dl_allpass dapa lp 0.625))
+        (set! x (dl_allpass dapb x -0.625))
+        (dl_write del x)
+        (+ in (* amount (- (* 2.0 x) in)))))))
+
+;; Each of the six particles is a stream of random clicks ("dust") through a
+;; bandpass filter of its own, which is retuned to a new random pitch when it
+;; is struck (once in a block at most): rain on a tin roof when the filters
+;; are narrow, a crackle when they're wide.
+(bind-func macro_particle_c
+  (lambda ()
+    (let ((n MACRO_PARTICLES)
+          (seed:i64 1431655765)
+          (fresh:i1* (zalloc n))
+          (pre:SAMPLE* (zalloc n))
+          (pg:SAMPLE* (zalloc n))
+          (pr:SAMPLE* (zalloc n))
+          (ph:SAMPLE* (zalloc n))
+          (ps1:SAMPLE* (zalloc n))
+          (ps2:SAMPLE* (zalloc n))
+          (diffuser (macro_diffuser_c))
+          (k48:SAMPLE (/ 48000.0 SRf))
+          (sync:i1 #f)
+          (density:SAMPLE 0.0) (density48:SAMPLE 0.0) (q:SAMPLE 1.0) (spread:SAMPLE 0.0)
+          (diffusion:SAMPLE 0.0) (lfo_phase:SAMPLE 0.0) (lfo:SAMPLE 0.0)
+          (post_g:SAMPLE 0.0) (post_h:SAMPLE 0.0) (s1:SAMPLE 0.0) (s2:SAMPLE 0.0)
+          (peak_out:SAMPLE 0.5)
+          (i:i64 0) (u:SAMPLE 0.0) (s:SAMPLE 0.0) (f:SAMPLE 0.0) (x:SAMPLE 0.0)
+          (g:SAMPLE 0.0) (r:SAMPLE 0.0) (h:SAMPLE 0.0)
+          (hp:SAMPLE 0.0) (bp:SAMPLE 0.0) (lp:SAMPLE 0.0)
+          (sum_out:SAMPLE 0.0) (sum_aux:SAMPLE 0.0))
+      (dotimes (i n)
+        (pset! fresh i #t) (pset! pre i 0.0) (pset! pg i 0.1) (pset! pr i 1.0) (pset! ph i 0.5)
+        (pset! ps1 i 0.0) (pset! ps2 i 0.0))
+      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE accent:SAMPLE out:SAMPLE*)
+        (if (<> ctl MACRO_SAMPLE)
+            (begin
+              ;; clicks per frame for each particle: from one or two a second
+              ;; between them to thousands
+              (set! density48 (/ (midi2frq (+ 60.0 (* 72.0 timbre timbre))) 48000.0))
+              (set! density48 (/ (* density48 density48) (convert n SAMPLE)))
+              (set! density (* k48 density48))
+              ;; the top half of morph narrows the filters, the bottom half
+              ;; turns up the diffuser
+              (set! q (semitones (if (>= morph 0.5) (* 120.0 (- morph 0.5)) 0.0)))
+              (set! q (+ 0.5 (* q q)))
+              (set! spread (* 48.0 harmonics harmonics))
+              (set! diffusion (if (< morph 0.5) (* 4.0 (- morph 0.5) (- morph 0.5)) 0.0))
+              (set! post_g (macro_tan_dirty (macro_clamp f0 0.0002 0.45)))
+              (set! post_h (/ 1.0 (+ 1.0 (* 2.0 post_g) (* post_g post_g))))
+              (set! lfo_phase (+ lfo_phase (/ (* 0.3 (convert MACRO_BLOCK SAMPLE)) SRf)))
+              (if (>= lfo_phase 1.0) (set! lfo_phase (- lfo_phase 1.0)))
+              (set! lfo (macro_sine (+ lfo_phase 0.25)))
+              (dotimes (i n) (pset! fresh i #t))
+              ;; a note strikes every particle at once
+              (if (= ctl MACRO_NOTE_RESET) (set! sync #t))))
+        (set! sum_out 0.0)
+        (set! sum_aux 0.0)
+        (dotimes (i n)
+          (set! u (macro_rand seed))
+          (if sync (set! u density))
+          (set! s 0.0)
+          (if (<= u density)
+              (begin
+                (set! s (/ u density))
+                (if (pref fresh i)
+                    (begin
+                      (pset! fresh i #f)
+                      (set! x (- (* 2.0 (macro_rand seed)) 1.0))
+                      (set! f (macro_clamp (* f0 (semitones (* spread x))) 0.0002 0.25))
+                      (pset! pre i (/ 0.5 (sqrt (/ (* q f (sqrt density48)) k48))))
+                      (set! g (macro_tan_dirty f))
+                      (pset! pg i g)
+                      (pset! pr i (/ 1.0 q))
+                      (pset! ph i (/ 1.0 (+ 1.0 (/ g q) (* g g))))))))
+          (set! sum_aux (+ sum_aux s))
+          (set! g (pref pg i))
+          (set! r (pref pr i))
+          (set! h (pref ph i))
+          (set! x (* s (pref pre i)))
+          (set! hp (* h (- x (* r (pref ps1 i)) (* g (pref ps1 i)) (pref ps2 i))))
+          (set! bp (+ (* g hp) (pref ps1 i)))
+          (pset! ps1 i (+ (* g hp) bp))
+          (set! lp (+ (* g bp) (pref ps2 i)))
+          (pset! ps2 i (+ (* g bp) lp))
+          (set! sum_out (+ sum_out bp)))
+        (set! sync #f)
+        ;; nothing above the note gets through
+        (set! r 2.0)
+        (macro_svf s1 s2 post_g r post_h sum_out hp bp lp)
+        (set! x (diffuser lp (* 0.8 diffusion diffusion) (+ 0.25 (* 0.5 diffusion)) lfo))
+        (pset! out 0 (macro_limit peak_out (* 2.0 x)))
+        (pset! out 1 sum_aux)
+        void))))
+
+;; The drums. Each of the three engines is two models of the same drum: OUT
+;; follows the circuit of a Roland TR-808 voice part by part, and AUX is a
+;; looser, more synthetic one. They make their own envelopes, so the voice
+;; lets them past its low-pass gate, and a note plays to the end of its decay
+;; however short it is. Velocity is the accent.
+;;
+;; Plaits' times in seconds are kept, whatever the sample rate. Its one-pole
+;; filter coefficients are per frame at 48 kHz and are used as they are, so at
+;; 44.1 kHz those few filters are 9% slower.
+
+(bind-macro
+  "a diode: positive voltages pass, and negative ones are squashed"
+  (macro_diode x)
+  `(let ((diode_x:SAMPLE ,x) (diode_y:SAMPLE (* 2.0 diode_x)))
+     (if (>= diode_x 0.0) diode_x (/ (* 0.7 diode_y) (+ 1.0 (fabs diode_y))))))
+
+;; engine 8: kick (Plaits' BassDrumEngine)
+
+;; The 808's bass drum is a bridged-T resonator: a filter on the edge of
+;; oscillation, which rings when a pulse hits it. Here a 1 ms pulse excites a
+;; bandpass filter whose resonance sets the decay. The pulse also pushes the
+;; pitch up for a few milliseconds (harmonics, up to 0.25) and the drum's own
+;; output bends it (from there to 0.5), as leakage through a transistor does
+;; in the circuit, and the top half of harmonics overdrives the result.
+;;
+;; AUX is a sine oscillator with a pitch envelope, a click and a burst of
+;; noise, through a model of a transistor amplifier (the 909's approach).
+(bind-func macro_kick_c
+  (lambda ()
+    (let ((seed:i64 1234567)
+          (k:SAMPLE (/ SRf 48000.0))
+          (fz:SAMPLE 0.001)
+          ;; the 808
+          (pulse_left:i64 0) (fm_left:i64 0)
+          (pulse_now:SAMPLE 0.0) (pulse_height:SAMPLE 0.0) (pulse_lp:SAMPLE 0.0)
+          (fm_pulse_lp:SAMPLE 0.0) (retrig:SAMPLE 0.0) (lp_out:SAMPLE 0.0) (tone_lp:SAMPLE 0.0)
+          (rs1:SAMPLE 0.0) (rs2:SAMPLE 0.0)
+          (pulse_decay:SAMPLE (- 1.0 (/ 1.0 (* 0.0002 SRf))))
+          (pulse_filter:SAMPLE (/ 1.0 (* 0.0001 SRf)))
+          (retrig_decay:SAMPLE (- 1.0 (/ 1.0 (* 0.05 SRf))))
+          (scale:SAMPLE 0.0) (q:SAMPLE 0.0) (tone_f:SAMPLE 0.0) (leak:SAMPLE 0.0)
+          (attack_fm:SAMPLE 0.0) (self_fm:SAMPLE 0.0)
+          (drive (macro_ramp_make 2))
+          ;; the synthetic one
+          (phase:SAMPLE 0.0) (phase_noise:SAMPLE 0.0) (fm:SAMPLE 0.0) (fm_lp:SAMPLE 0.0)
+          (body_env:SAMPLE 0.0) (body_env_lp:SAMPLE 0.0)
+          (transient_env:SAMPLE 0.0) (transient_env_lp:SAMPLE 0.0)
+          (body_left:i64 0) (fm_hold:i64 0) (tone_lp2:SAMPLE 0.0)
+          (click_lp:SAMPLE 0.0) (click_hp:SAMPLE 0.0) (cs1:SAMPLE 0.0) (cs2:SAMPLE 0.0)
+          (click_g:SAMPLE (macro_tan_fast (/ 5000.0 SRf)))
+          (click_r:SAMPLE 0.5)
+          (click_h:SAMPLE (/ 1.0 (+ 1.0 (* 0.5 click_g) (* click_g click_g))))
+          (noise_lp:SAMPLE 0.0) (noise_hp:SAMPLE 0.0)
+          (dirtiness:SAMPLE 0.0) (fm_amount:SAMPLE 0.0) (fm_decay:SAMPLE 0.0)
+          (body_decay:SAMPLE 0.0) (transient_decay:SAMPLE (- 1.0 (/ 1.0 (* 0.005 SRf))))
+          (transient_level:SAMPLE 0.0)
+          (d:SAMPLE 0.0) (pre:SAMPLE 0.0) (x:SAMPLE 0.0) (f:SAMPLE 0.0) (punch:SAMPLE 0.0)
+          (g:SAMPLE 0.0) (r:SAMPLE 0.0) (h:SAMPLE 0.0)
+          (hp:SAMPLE 0.0) (bp:SAMPLE 0.0) (lp:SAMPLE 0.0)
+          (pulse:SAMPLE 0.0) (fm_pulse:SAMPLE 0.0) (ph:SAMPLE 0.0) (tri:SAMPLE 0.0)
+          (sine:SAMPLE 0.0) (body:SAMPLE 0.0) (transient:SAMPLE 0.0) (mix:SAMPLE 0.0))
+      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE accent:SAMPLE out:SAMPLE*)
+        (if (<> ctl MACRO_SAMPLE)
+            (begin
+              (set! fz (macro_clamp f0 0.0001 0.4))
+              (set! attack_fm (macro_clamp (* 4.0 harmonics) 0.0 1.0))
+              (set! self_fm (macro_clamp (- (* 4.0 harmonics) 1.0) 0.0 1.0))
+              (set! scale (/ 0.001 (* fz k)))
+              (set! q (* 1500.0 k (semitones (* 80.0 morph))))
+              (set! tone_f (macro_clamp (* 4.0 fz (semitones (* 108.0 timbre))) 0.0 1.0))
+              (set! leak (* 0.08 (+ timbre 0.25)))
+              ;; Plaits' overdrive: its gain rises steeply with the drive, and
+              ;; the output is turned down to match
+              (set! d (+ 0.5 (* 0.5 (macro_clamp (- (* 2.0 harmonics) 1.0) 0.0 1.0)
+                                (macro_clamp (- 1.0 (* 16.0 fz k)) 0.0 1.0))))
+              (set! pre (+ (* 0.5 d) (* d d (- (* 24.0 d d d d d) (* 0.5 d)))))
+              (macro_ramp_to (pref-ptr drive 0) pre (>= ctl MACRO_NOTE_START))
+              (macro_ramp_to (pref-ptr drive 1)
+                             (/ 1.0 (tanh_fast (+ 0.33 (* d (- 2.0 d) (- pre 0.33)))))
+                             (>= ctl MACRO_NOTE_START))
+              ;; the synthetic drum's settings
+              (set! dirtiness (* (- 0.4 (* 0.25 morph morph)) (macro_clamp (- 1.0 (* 8.0 fz k)) 0.0 1.0)))
+              (set! fm_amount (macro_clamp (* 2.0 harmonics) 0.0 1.0))
+              (set! x (macro_clamp (- (* 2.0 harmonics) 1.0) 0.0 1.0))
+              (set! fm_decay (- 1.0 (/ 1.0 (* 0.008 (+ 1.0 (* 4.0 x x)) SRf))))
+              (set! body_decay (- 1.0 (/ (semitones (* -60.0 morph morph)) (* 0.02 SRf))))
+              (set! transient_level timbre)
+              (if (= ctl MACRO_NOTE_RESET)
+                  (begin
+                    (set! pulse_left (convert (* 0.001 SRf) i64))
+                    (set! fm_left (convert (* 0.006 SRf) i64))
+                    (set! pulse_height (+ 3.0 (* 7.0 accent)))
+                    (set! lp_out 0.0)
+                    (set! fm 1.0)
+                    (set! body_env (+ 0.3 (* 0.7 accent)))
+                    (set! transient_env body_env)
+                    (set! body_left (convert (* 0.001 SRf) i64))
+                    (set! fm_hold (convert (* 0.0013 SRf) i64))
+                    void))))
+        ;; the 808: the trigger pulse, which decays once it's over...
+        (if (> pulse_left 0)
+            (begin
+              (set! pulse_left (- pulse_left 1))
+              (set! pulse_now (if (> pulse_left 0) pulse_height (- pulse_height 1.0)))
+              void)
+            (begin (set! pulse_now (* pulse_now pulse_decay)) void))
+        ;; ...differentiated, through a diode
+        (set! pulse_lp (+ pulse_lp (* pulse_filter (- pulse_now pulse_lp))))
+        (set! pulse (macro_diode (+ (- pulse_now pulse_lp) (* 0.044 pulse_now))))
+        ;; a longer pulse bends the pitch, and leaves a kick of its own behind
+        (if (> fm_left 0)
+            (begin
+              (set! fm_left (- fm_left 1))
+              (set! fm_pulse 1.0)
+              (set! retrig (if (> fm_left 0) 0.0 -0.8))
+              void)
+            (begin
+              (set! fm_pulse 0.0)
+              (set! retrig (* retrig retrig_decay))
+              void))
+        (set! fm_pulse_lp (+ fm_pulse_lp (* pulse_filter (- fm_pulse fm_pulse_lp))))
+        (set! punch (+ 0.7 (macro_diode (- (* 10.0 lp_out) 1.0))))
+        (set! f (macro_clamp (* fz (+ 1.0 (* 1.7 attack_fm fm_pulse_lp) (* 0.08 self_fm punch))) 0.0 0.4))
+        ;; the resonator
+        (set! g (macro_tan_dirty f))
+        (set! r (/ 1.0 (+ 1.0 (* q f))))
+        (set! h (/ 1.0 (+ 1.0 (* r g) (* g g))))
+        (set! x (* scale (- pulse (* 0.2 retrig))))
+        (macro_svf rs1 rs2 g r h x hp bp lp)
+        (set! lp_out lp)
+        (set! tone_lp (+ tone_lp (* tone_f (- (+ (* pulse leak) bp) tone_lp))))
+        (pset! out 0 (* (macro_ramp (pref-ptr drive 1))
+                        (tanh_fast (* (macro_ramp (pref-ptr drive 0)) tone_lp))))
+        ;; the synthetic drum: its oscillator is held for a moment, and then
+        ;; falls in pitch
+        (set! x (- (macro_rand seed) 0.5))
+        (set! phase_noise (+ phase_noise (* 0.002 (- x phase_noise))))
+        (if (> fm_hold 0)
+            (begin (set! fm_hold (- fm_hold 1)) (set! phase 0.25) void)
+            (begin
+              (set! fm (* fm fm_decay))
+              (set! phase (+ phase (macro_clamp (* fz (+ 1.0 (* 3.5 fm_amount fm_lp))) 0.0 0.5)))
+              (if (>= phase 1.0) (set! phase (- phase 1.0)))
+              void))
+        (if (> body_left 0)
+            (begin (set! body_left (- body_left 1)) void)
+            (begin
+              (set! body_env (* body_env body_decay))
+              (set! transient_env (* transient_env transient_decay))
+              void))
+        (set! body_env_lp (+ body_env_lp (* 0.1 (- body_env body_env_lp))))
+        (set! transient_env_lp (+ transient_env_lp (* 0.1 (- transient_env transient_env_lp))))
+        (set! fm_lp (+ fm_lp (* 0.1 (- fm fm_lp))))
+        ;; a sine which noise and a squashed triangle make dirtier
+        (set! ph (+ phase (* phase_noise dirtiness)))
+        (set! ph (- ph (floor ph)))
+        (set! tri (- (* 4.0 (if (< ph 0.5) ph (- 1.0 ph))) 1.0))
+        (set! sine (/ (* 2.0 tri) (+ 1.0 (fabs tri))))
+        (set! body (+ sine (* (- 1.0 dirtiness) (- (macro_sine (+ ph 0.75)) sine))))
+        ;; the click, and a puff of noise
+        (set! x (if (> body_left 0) 0.0 1.0))
+        (set! click_lp (+ click_lp (* (if (> x click_lp) 0.5 0.1) (- x click_lp))))
+        (set! click_hp (+ click_hp (* 0.04 (- click_lp click_hp))))
+        (set! x (- click_lp click_hp))
+        (macro_svf cs1 cs2 click_g click_r click_h x hp bp lp)
+        (set! transient lp)
+        (set! x (macro_rand seed))
+        (set! noise_lp (+ noise_lp (* 0.05 (- x noise_lp))))
+        (set! noise_hp (+ noise_hp (* 0.005 (- noise_lp noise_hp))))
+        (set! transient (+ transient (- noise_lp noise_hp)))
+        ;; the transistor amplifier
+        (set! x (* (- body 0.6) body_env_lp))
+        (set! mix (- 0.0 (+ (/ (* 3.0 x) (+ 2.0 (fabs x))) (* 0.3 body_env_lp))))
+        (set! mix (- mix (* transient transient_env_lp transient_level)))
+        (set! tone_lp2 (+ tone_lp2 (* tone_f (- mix tone_lp2))))
+        (pset! out 1 tone_lp2)
+        void))))
+
+;; engine 9: snare (Plaits' SnareDrumEngine)
+
+;; The 808's snare is two resonators, for the two lowest modes of the drum's
+;; skin, and a burst of filtered noise for the wires under it. The first two
+;; thirds of timbre move the balance from the lower mode to the upper, as the
+;; 808's tone knob does; the last third adds three more modes, which the 808
+;; doesn't have. Morph is the decay, and harmonics the balance of drum and
+;; snares.
+;;
+;; AUX is closer to the 909: two distorted sine oscillators which drop in
+;; pitch (timbre is how far), and noise through a lowpass and a highpass
+;; filter, whose envelope holds for a moment before it falls.
+
+(bind-val MACRO_SNARE_MODES i64 5)
+
+(bind-func static macro_snare_ratio
+  (lambda (i:i64)
+    (let ((ratio:SAMPLE 1.0))
+      (cond ((= i 1) (set! ratio 2.0))
+            ((= i 2) (set! ratio 3.18))
+            ((= i 3) (set! ratio 4.16))
+            ((= i 4) (set! ratio 5.62)))
+      ratio)))
+
+(bind-macro
+  "a triangle bent towards a sine, and off centre (Plaits' DistortedSine)"
+  (macro_snare_sine phase)
+  `(let ((ss_p:SAMPLE ,phase)
+         (ss_t:SAMPLE (- (* 4.0 (if (< ss_p 0.5) ss_p (- 1.0 ss_p))) 1.3)))
+     (/ (* 2.0 ss_t) (+ 1.0 (fabs ss_t)))))
+
+(bind-func macro_snare_c
+  (lambda ()
+    (let ((n MACRO_SNARE_MODES)
+          (seed:i64 987654321)
+          (k:SAMPLE (/ SRf 48000.0))
+          (fz:SAMPLE 0.001)
+          ;; the 808: each mode's filter and gain
+          (mg:SAMPLE* (zalloc n)) (mr:SAMPLE* (zalloc n)) (mh:SAMPLE* (zalloc n))
+          (ms1:SAMPLE* (zalloc n)) (ms2:SAMPLE* (zalloc n)) (gains:SAMPLE* (zalloc n))
+          (pulse_left:i64 0) (pulse_now:SAMPLE 0.0) (pulse_height:SAMPLE 0.0) (pulse_lp:SAMPLE 0.0)
+          (pulse_decay:SAMPLE (- 1.0 (/ 1.0 (* 0.0001 SRf))))
+          (noise_env:SAMPLE 0.0) (noise_decay:SAMPLE 0.0) (leak:SAMPLE 0.0) (snappy:SAMPLE 0.0)
+          (ng:SAMPLE 0.0) (nr:SAMPLE 1.0) (nh:SAMPLE 0.0) (ns1:SAMPLE 0.0) (ns2:SAMPLE 0.0)
+          ;; the synthetic one
+          (phase_a:SAMPLE 0.0) (phase_b:SAMPLE 0.0)
+          (drum_amp:SAMPLE 0.0) (snare_amp:SAMPLE 0.0) (fm:SAMPLE 0.0) (hold:i64 0)
+          (odd:i1 #f)
+          (drum_decay:SAMPLE 0.0) (snare_decay:SAMPLE 0.0)
+          (fm_decay:SAMPLE (- 1.0 (/ 1.0 (* 0.007 SRf))))
+          (fm_amount:SAMPLE 0.0) (drum_level:SAMPLE 0.0) (snare_level:SAMPLE 0.0)
+          (reset_amount:SAMPLE 0.0)
+          (drum_g:SAMPLE 0.0) (drum_s:SAMPLE 0.0) (hp_g:SAMPLE 0.0) (hp_s:SAMPLE 0.0)
+          (lg:SAMPLE 0.0) (lr:SAMPLE 1.0) (lh:SAMPLE 0.0) (ls1:SAMPLE 0.0) (ls2:SAMPLE 0.0)
+          (i:i64 0) (decay_xt:SAMPLE 0.0) (q:SAMPLE 0.0) (tone:SAMPLE 0.0) (f:SAMPLE 0.0)
+          (x:SAMPLE 0.0) (g:SAMPLE 0.0) (r:SAMPLE 0.0) (h:SAMPLE 0.0)
+          (hp:SAMPLE 0.0) (bp:SAMPLE 0.0) (lp:SAMPLE 0.0)
+          (shell:SAMPLE 0.0) (noise:SAMPLE 0.0) (reset:SAMPLE 0.0) (drum:SAMPLE 0.0) (snare:SAMPLE 0.0))
+      (dotimes (i n)
+        (pset! mg i 0.1) (pset! mr i 1.0) (pset! mh i 0.5) (pset! ms1 i 0.0) (pset! ms2 i 0.0)
+        (pset! gains i 0.0))
+      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE accent:SAMPLE out:SAMPLE*)
+        (if (<> ctl MACRO_SAMPLE)
+            (begin
+              (set! fz (macro_clamp f0 0.0001 0.4))
+              (set! decay_xt (* morph (+ 1.0 (* morph (- morph 1.0)))))
+              (set! q (* 2000.0 k (semitones (* 84.0 decay_xt))))
+              (set! noise_decay (- 1.0 (/ (* 0.0017 (semitones (* -1.0 morph (+ 50.0 (* 10.0 harmonics))))) k)))
+              (set! leak (* 0.1 harmonics (- 2.0 harmonics)))
+              (set! snappy (macro_clamp (- (* 1.1 harmonics) 0.05) 0.0 1.0))
+              (dotimes (i n)
+                (set! f (macro_clamp (* fz (macro_snare_ratio i)) 0.0 0.499))
+                (set! g (macro_tan_fast f))
+                (set! r (/ 1.0 (+ 1.0 (* f (if (= i 0) q (* 0.25 q))))))
+                (pset! mg i g)
+                (pset! mr i r)
+                (pset! mh i (/ 1.0 (+ 1.0 (* r g) (* g g)))))
+              (if (< timbre 0.666667)
+                  (begin
+                    (set! tone (* 1.5 timbre))
+                    (pset! gains 0 (+ 1.5 (* 4.5 (- 1.0 tone) (- 1.0 tone))))
+                    (pset! gains 1 (+ 0.15 (* 2.0 tone)))
+                    (pset! gains 2 0.0) (pset! gains 3 0.0) (pset! gains 4 0.0)
+                    void)
+                  (begin
+                    (set! tone (* 3.0 (- timbre 0.666667)))
+                    (pset! gains 0 (- 1.5 (* 0.5 tone)))
+                    (pset! gains 1 (- 2.15 (* 0.7 tone)))
+                    (pset! gains 2 tone)
+                    (pset! gains 3 (* tone tone))
+                    (pset! gains 4 (* tone tone tone tone))
+                    void))
+              (set! f (macro_clamp (* 16.0 fz) 0.0 0.499))
+              (set! ng (macro_tan_fast f))
+              (set! nr (/ 1.0 (+ 1.0 (* 1.5 f k))))
+              (set! nh (/ 1.0 (+ 1.0 (* nr ng) (* ng ng))))
+              ;; the synthetic drum's settings
+              (set! fm_amount (* timbre timbre))
+              (set! drum_decay (- 1.0 (/ (semitones (+ (* -72.0 decay_xt) (* -12.0 fm_amount) (* 7.0 harmonics)))
+                                         (* 0.015 SRf))))
+              (set! snare_decay (- 1.0 (/ (semitones (- (* -60.0 morph) (* 7.0 harmonics))) (* 0.01 SRf))))
+              (set! drum_level (sqrt (- 1.0 snappy)))
+              (set! snare_level (sqrt snappy))
+              (set! hp_g (macro_tan_fast (macro_clamp (* 10.0 fz) 0.0 0.45)))
+              (set! lg (macro_tan_fast (macro_clamp (* 35.0 fz) 0.0 0.45)))
+              (set! lr (/ 1.0 (+ 0.5 (* 2.0 snappy))))
+              (set! lh (/ 1.0 (+ 1.0 (* lr lg) (* lg lg))))
+              (set! drum_g (macro_tan_fast (macro_clamp (* 3.0 fz) 0.0 0.45)))
+              ;; the oscillators' resets leak into one another on low notes
+              (set! reset_amount (macro_clamp (* 8.0 (- 0.125 (* fz k))) 0.0 1.0))
+              (set! reset_amount (* reset_amount reset_amount fm_amount))
+              (if (= ctl MACRO_NOTE_RESET)
+                  (begin
+                    (set! pulse_left (convert (* 0.001 SRf) i64))
+                    (set! pulse_height (+ 3.0 (* 7.0 accent)))
+                    (set! noise_env 2.0)
+                    (set! drum_amp (+ 0.3 (* 0.7 accent)))
+                    (set! snare_amp drum_amp)
+                    (set! fm 1.0)
+                    (set! phase_a 0.0)
+                    (set! phase_b 0.0)
+                    (set! hold (convert (* (+ 0.04 (* 0.03 morph)) SRf) i64))
+                    void))))
+        ;; the 808: the trigger pulse rings the modes
+        (if (> pulse_left 0)
+            (begin
+              (set! pulse_left (- pulse_left 1))
+              (set! pulse_now (if (> pulse_left 0) pulse_height (- pulse_height 1.0)))
+              void)
+            (begin (set! pulse_now (* pulse_now pulse_decay)) void))
+        (set! pulse_lp (+ pulse_lp (* 0.75 (- pulse_now pulse_lp))))
+        (set! shell 0.0)
+        (dotimes (i n)
+          (set! x (if (= i 0)
+                      (+ (- pulse_now pulse_lp) (* 0.006 pulse_now))
+                      (* 0.026 pulse_now)))
+          (set! g (pref mg i))
+          (set! r (pref mr i))
+          (set! hp (* (pref mh i) (- x (* r (pref ms1 i)) (* g (pref ms1 i)) (pref ms2 i))))
+          (set! bp (+ (* g hp) (pref ms1 i)))
+          (pset! ms1 i (+ (* g hp) bp))
+          (set! lp (+ (* g bp) (pref ms2 i)))
+          (pset! ms2 i (+ (* g bp) lp))
+          (set! shell (+ shell (* (pref gains i) (+ bp (* x leak))))))
+        (set! shell (tanh_fast shell))
+        ;; the snares: noise, half of it thrown away, through a bandpass filter
+        (set! noise (noise_white seed))
+        (if (< noise 0.0) (set! noise 0.0))
+        (set! noise_env (* noise_env noise_decay))
+        (set! x (* 2.0 noise noise_env snappy))
+        (macro_svf ns1 ns2 ng nr nh x hp bp lp)
+        (pset! out 0 (+ bp (* shell (- 1.0 snappy))))
+        ;; the synthetic drum. Its envelope has a long tail: once it is low,
+        ;; it falls at half the speed
+        (set! odd (not odd))
+        (if (or (> drum_amp 0.03) odd) (set! drum_amp (* drum_amp drum_decay)))
+        (if (> hold 0)
+            (begin (set! hold (- hold 1)) void)
+            (begin (set! snare_amp (* snare_amp snare_decay)) void))
+        (set! fm (* fm fm_decay))
+        (set! reset (* 0.025 reset_amount (+ (if (> phase_a 0.5) -1.0 1.0) (if (> phase_b 0.5) -1.0 1.0))))
+        (set! f (* fz (+ 1.0 (* 4.0 fm_amount fm))))
+        (set! phase_a (+ phase_a f))
+        (set! phase_b (+ phase_b (* 1.47 f)))
+        (if (> reset_amount 0.1)
+            (begin
+              (if (>= phase_a (+ 1.0 reset)) (set! phase_a (- 1.0 phase_a)))
+              (if (>= phase_b (+ 1.0 reset)) (set! phase_b (- 1.0 phase_b)))
+              void)
+            (begin
+              (if (>= phase_a 1.0) (set! phase_a (- phase_a 1.0)))
+              (if (>= phase_b 1.0) (set! phase_b (- phase_b 1.0)))
+              void))
+        (set! drum (* drum_amp drum_level
+                      (+ -0.1 (* 0.6 (macro_snare_sine phase_a)) (* 0.25 (macro_snare_sine phase_b)))))
+        ;; (stmlib's one-pole filter, here a lowpass)
+        (set! x (/ (+ (* drum_g drum) drum_s) (+ 1.0 drum_g)))
+        (set! drum_s (+ x (* drum_g (- drum x))))
+        (set! drum x)
+        (set! x (macro_rand seed))
+        (macro_svf ls1 ls2 lg lr lh x hp bp lp)
+        ;; (and here a highpass)
+        (set! x (/ (+ (* hp_g lp) hp_s) (+ 1.0 hp_g)))
+        (set! hp_s (+ x (* hp_g (- lp x))))
+        (set! snare (* (+ (- lp x) 0.1) (+ snare_amp fm) snare_level))
+        (pset! out 1 (+ snare drum))
+        void))))
+
+;; engine 10: hat (Plaits' HiHatEngine)
+
+;; The 808's cymbals start from six square wave oscillators at unrelated
+;; pitches, which sum to a dense metallic buzz. A bandpass filter picks out a
+;; band of it (timbre), an amplifier shapes it (morph is the decay: a closed
+;; hat at 0.0, an open one from about 0.6), and a highpass filter takes the
+;; body out. Harmonics mixes in clocked noise, which the 808 doesn't have.
+;;
+;; AUX makes its metal from three pairs of oscillators, a square and a saw in
+;; each, multiplied together, and its envelope drops quickly and then lingers.
+
+(bind-func static macro_hat_ratio
+  (lambda (i:i64)
+    (let ((ratio:SAMPLE 1.0))
+      (cond ((= i 1) (set! ratio 1.304))
+            ((= i 2) (set! ratio 1.466))
+            ((= i 3) (set! ratio 1.787))
+            ((= i 4) (set! ratio 1.932))
+            ((= i 5) (set! ratio 2.536)))
+      ratio)))
+
+(bind-func static macro_hat_ring_f
+  "the six frequencies of the ring-modulated metal, in Hz: a square and a saw
+for each of three pairs"
+  (lambda (i:i64)
+    (let ((f:SAMPLE 200.0))
+      (cond ((= i 1) (set! f 7530.0))
+            ((= i 2) (set! f 510.0))
+            ((= i 3) (set! f 8075.0))
+            ((= i 4) (set! f 730.0))
+            ((= i 5) (set! f 10500.0)))
+      f)))
+
+(bind-func macro_hat_c
+  (lambda ()
+    (let ((seed:i64 192837465)
+          (k:SAMPLE (/ SRf 48000.0))
+          (fz:SAMPLE 0.001)
+          ;; the six squares, and the three pairs
+          (sq_phase:SAMPLE* (zalloc 6)) (sq_inc:SAMPLE* (zalloc 6))
+          (rm_phase:SAMPLE* (zalloc 6)) (rm_inc:SAMPLE* (zalloc 6))
+          (env_a:SAMPLE 0.0) (env_b:SAMPLE 0.0)
+          (env_decay:SAMPLE 0.0) (cut_decay:SAMPLE 0.0)
+          (clock_a:SAMPLE 0.0) (held_a:SAMPLE 0.0) (clock_b:SAMPLE 0.0) (held_b:SAMPLE 0.0)
+          (noisiness:SAMPLE 0.0) (noise_f:SAMPLE 0.0)
+          ;; each hat's bandpass and highpass filters
+          (cg:SAMPLE 0.0) (cr_a:SAMPLE 1.0) (ch_a:SAMPLE 0.0) (ch_b:SAMPLE 0.0) (ch_hp:SAMPLE 0.0)
+          (a1:SAMPLE 0.0) (a2:SAMPLE 0.0) (a3:SAMPLE 0.0) (a4:SAMPLE 0.0)
+          (b1:SAMPLE 0.0) (b2:SAMPLE 0.0) (b3:SAMPLE 0.0) (b4:SAMPLE 0.0)
+          (one:SAMPLE 1.0) (two:SAMPLE 2.0)
+          (i:i64 0) (f:SAMPLE 0.0) (x:SAMPLE 0.0) (count:SAMPLE 0.0) (p:SAMPLE 0.0)
+          (hp:SAMPLE 0.0) (bp:SAMPLE 0.0) (lp:SAMPLE 0.0))
+      (dotimes (i 6)
+        (pset! sq_phase i 0.0) (pset! sq_inc i 0.0) (pset! rm_phase i 0.0) (pset! rm_inc i 0.0))
+      (lambda (ctl:i64 f0:SAMPLE harmonics:SAMPLE timbre:SAMPLE morph:SAMPLE accent:SAMPLE out:SAMPLE*)
+        (if (<> ctl MACRO_SAMPLE)
+            (begin
+              (set! fz (macro_clamp f0 0.0001 0.4))
+              (set! env_decay (- 1.0 (/ (* 0.003 (semitones (* -84.0 morph))) k)))
+              (set! cut_decay (- 1.0 (/ (* 0.0025 (semitones (* -36.0 morph))) k)))
+              (dotimes (i 6)
+                (pset! sq_inc i (macro_clamp (* 2.0 fz (macro_hat_ratio i)) 0.0 0.499))
+                (pset! rm_inc i (/ (* (macro_hat_ring_f i) (/ (* 2.0 fz k) (+ 0.01 (* 2.0 fz k)))) SRf)))
+              (set! f (macro_clamp (/ (* 150.0 (semitones (* 72.0 timbre))) SRf) 0.0 (/ 16000.0 SRf)))
+              (if (> f 0.45) (set! f 0.45))
+              (set! cg (tan (* SPI f)))
+              (set! cr_a (/ 1.0 (+ 3.0 (* 3.0 timbre))))
+              (set! ch_a (/ 1.0 (+ 1.0 (* cr_a cg) (* cg cg))))
+              (set! ch_b (/ 1.0 (+ 1.0 cg (* cg cg))))
+              (set! ch_hp (/ 1.0 (+ 1.0 (* 2.0 cg) (* cg cg))))
+              (set! noisiness (* harmonics harmonics))
+              (set! noise_f (macro_clamp (* fz (+ 16.0 (* 16.0 (- 1.0 noisiness)))) 0.0 0.5))
+              (if (= ctl MACRO_NOTE_RESET)
+                  (begin
+                    (set! env_a (* (+ 1.5 (* 0.5 (- 1.0 morph))) (+ 0.3 (* 0.7 accent))))
+                    (set! env_b env_a)
+                    void))))
+        ;; OUT: how many of the six squares are high
+        (set! count 0.0)
+        (dotimes (i 6)
+          (set! p (+ (pref sq_phase i) (pref sq_inc i)))
+          (if (>= p 1.0) (set! p (- p 1.0)))
+          (pset! sq_phase i p)
+          (if (>= p 0.5) (set! count (+ count 1.0))))
+        (set! x (- (* 0.33 count) 1.0))
+        (macro_svf a1 a2 cg cr_a ch_a x hp bp lp)
+        (set! x bp)
+        (set! clock_a (+ clock_a noise_f))
+        (if (>= clock_a 1.0)
+            (begin (set! clock_a (- clock_a 1.0)) (set! held_a (- (macro_rand seed) 0.5)) void))
+        (set! x (+ x (* noisiness (- held_a x))))
+        ;; an amplifier which swings further up than down
+        (set! env_a (* env_a env_decay))
+        (set! x (* x (if (> x 0.0) 4.0 0.1)))
+        (set! x (* env_a (+ 0.1 (/ x (+ 1.0 (fabs x))))))
+        (macro_svf a3 a4 cg two ch_hp x hp bp lp)
+        (pset! out 0 hp)
+        ;; AUX: three squares, each times a saw
+        (set! x 0.0)
+        (dotimes (i 3)
+          (set! p (+ (pref rm_phase (* 2 i)) (pref rm_inc (* 2 i))))
+          (if (>= p 1.0) (set! p (- p 1.0)))
+          (pset! rm_phase (* 2 i) p)
+          (set! f (blep_pulse p (pref rm_inc (* 2 i)) 0.5))
+          (set! p (+ (pref rm_phase (+ 1 (* 2 i))) (pref rm_inc (+ 1 (* 2 i)))))
+          (if (>= p 1.0) (set! p (- p 1.0)))
+          (pset! rm_phase (+ 1 (* 2 i)) p)
+          (set! x (+ x (* f (blep_saw p (pref rm_inc (+ 1 (* 2 i))))))))
+        (macro_svf b1 b2 cg one ch_b x hp bp lp)
+        (set! x bp)
+        (set! clock_b (+ clock_b noise_f))
+        (if (>= clock_b 1.0)
+            (begin (set! clock_b (- clock_b 1.0)) (set! held_b (- (macro_rand seed) 0.5)) void))
+        (set! x (+ x (* noisiness (- held_b x))))
+        (set! env_b (* env_b (if (> env_b 0.5) env_decay cut_decay)))
+        (set! x (* x env_b))
+        (macro_svf b3 b4 cg two ch_hp x hp bp lp)
+        (pset! out 1 hp)
+        void))))
+
 ;;;;;;;;;;;;;;;
 ;; the voice ;;
 ;;;;;;;;;;;;;;;
 
-(bind-val MACRO_ENGINES i64 6)
+(bind-val MACRO_ENGINES i64 11)
+;; from this engine up they are drums, which make their own envelopes
+(bind-val MACRO_DRUMS i64 8)
 
 (bind-func static macro_engine_gain
   "OUT and AUX gains for each engine (AUX in the odd entries), which bring a
@@ -1284,7 +2080,12 @@ full-velocity note to about -12 dBFS"
             ((= engine 2) (set! g (if aux 0.25 0.25)))
             ((= engine 3) (set! g (if aux 0.33 0.36)))
             ((= engine 4) (set! g (if aux 0.27 0.33)))
-            (else (set! g (if aux 0.36 0.36))))
+            ((= engine 5) (set! g (if aux 0.36 0.36)))
+            ((= engine 6) (set! g (if aux 0.36 0.36)))
+            ((= engine 7) (set! g (if aux 0.36 0.36)))
+            ((= engine 8) (set! g (if aux 0.3 0.4)))
+            ((= engine 9) (set! g (if aux 0.26 0.31)))
+            (else (set! g (if aux 0.17 0.42))))
       g)))
 
 (bind-func macro_voice_c
@@ -1317,6 +2118,11 @@ full-velocity note to about -12 dBFS"
           ;; one out over 5 ms first; the new one begins when that is done
           (fade:i64 0) (fade_len:i64 (convert (/ SRf 200.0) i64)) (pending:i1 #f)
           (begin_now:i1 #f) (next_vel:SAMPLE 0.0) (fg:SAMPLE 1.0)
+          ;; A drum engine is heard as it is, and the voice ends when it has
+          ;; died away: `follow' is its level, which falls 60 dB in a tenth
+          ;; of a second once the drum itself is quieter than that.
+          (drum:i1 #f) (follow:SAMPLE 0.0) (follow_decay:SAMPLE (decay_mult 0.1))
+          (since:i64 0) (least:i64 (convert (/ SRf 20.0) i64))
           ;; harmonics, timbre and morph glide towards their settings with a
           ;; time constant of 10 ms, taken once a block
           (hs:SAMPLE 0.0) (ts:SAMPLE 0.0) (ms:SAMPLE 0.0)
@@ -1337,12 +2143,17 @@ full-velocity note to about -12 dBFS"
       (pset! engines 3 (macro_grain_c))
       (pset! engines 4 (macro_harmonic_c))
       (pset! engines 5 (macro_swarm_c))
+      (pset! engines 6 (macro_noise_c))
+      (pset! engines 7 (macro_particle_c))
+      (pset! engines 8 (macro_kick_c))
+      (pset! engines 9 (macro_snare_c))
+      (pset! engines 10 (macro_hat_c))
       (lambda (v:Voice* out:SAMPLE*)
         (set! begin_now #f)
         (if (voice_start? v)
             (begin
               (set! next_vel (voice_vel v))
-              (if (> (* amp_env vactrol) 0.0005)
+              (if (if drum (> follow 0.0005) (> (* amp_env vactrol) 0.0005))
                   (begin (set! fade fade_len) (set! pending #t) void)
                   (begin (set! begin_now #t) void))))
         (if (> fade 0)
@@ -1357,6 +2168,8 @@ full-velocity note to about -12 dBFS"
               ;; curve for its LEVEL input, which squashes towards 1.0
               (set! peak (macro_clamp (/ (* 1.3 next_vel) (+ 0.3 next_vel)) 0.0 1.0))
               (set! pinging #t)
+              (set! since 0)
+              (set! follow 0.0)
               (set! decay_env 1.0)
               (set! vactrol 0.0)
               (set! amp_env 0.0)
@@ -1373,6 +2186,7 @@ full-velocity note to about -12 dBFS"
               (set! countdown MACRO_BLOCK)
               (set! index (convert (macro_clamp (+ 0.5 (macro_engine p)) 0.0 (- (convert MACRO_ENGINES SAMPLE) 1.0)) i64))
               (set! engine (pref engines index))
+              (set! drum (>= index MACRO_DRUMS))
               ;; a new note, or a change of engine, sets the engine's ramps at once
               (set! ctl (if begin_now
                             MACRO_NOTE_RESET
@@ -1436,37 +2250,52 @@ full-velocity note to about -12 dBFS"
                   (begin (set! attack (macro_attack p)) (set! attack_coeff (smoothing_coeff attack))))
               (if (<> release (macro_release p))
                   (begin (set! release (macro_release p)) (set! release_coeff (smoothing_coeff release))))))
-        (engine ctl f0 harmonics timbre morph osc)
-        ;; block DC (a pulse wave has plenty), as the module's output coupling does
-        (set! dc_a (+ dc_a (* dc_c (- (pref osc 0) dc_a))))
-        (set! dc_b (+ dc_b (* dc_c (- (pref osc 1) dc_b))))
-        ;; the low-pass gate: amplify by the vactrol, filter, and let the
-        ;; highs bleed past by the colour
-        (let ((vca (macro_ramp gain))
-              (a (+ 1.0e-18 (* vca out_gain (- (pref osc 0) dc_a))))
-              (b (+ 1.0e-18 (* vca aux_gain (- (pref osc 1) dc_b))))
-              (hp (* h (- a (* r s1) (* g s1) s2)))
-              (bp (+ (* g hp) s1))
-              (lp_a (+ (* g bp) s2))
-              (lp_b:SAMPLE 0.0))
-          (set! s1 (+ (* g hp) bp))
-          (set! s2 (+ (* g bp) lp_a))
-          (set! hp (* h (- b (* r s3) (* g s3) s4)))
-          (set! bp (+ (* g hp) s3))
-          (set! lp_b (+ (* g bp) s4))
-          (set! s3 (+ (* g hp) bp))
-          (set! s4 (+ (* g bp) lp_b))
-          (set! a (+ lp_a (* hf_bleed (- a lp_a))))
-          (set! b (+ lp_b (* hf_bleed (- b lp_b))))
-          ;; the attack and release envelope
-          (set! amp_env (+ amp_env (* (if (> (voice_gate v) 0.5) attack_coeff release_coeff)
-                                      (- (voice_gate v) amp_env))))
-          (set! fg (if (> fade 0) (/ (convert fade SAMPLE) (convert fade_len SAMPLE)) 1.0))
-          (frame_add_stereo out
-                            (* amp_env fg (+ a (* aux_l (- b a))))
-                            (* amp_env fg (+ a (* aux_r (- b a))))))
-        (if (and (< (voice_gate v) 0.5) (not pinging) (not pending) (< (* amp_env vactrol) 0.0001))
-            (voice_done v))
+        (engine ctl f0 harmonics timbre morph peak osc)
+        (set! since (+ since 1))
+        (set! fg (if (> fade 0) (/ (convert fade SAMPLE) (convert fade_len SAMPLE)) 1.0))
+        (if drum
+            ;; a drum goes straight out, as loud as it was hit
+            (let ((a (* peak out_gain (pref osc 0)))
+                  (b (* peak aux_gain (pref osc 1)))
+                  (mag (+ (fabs a) (fabs b))))
+              (set! follow (if (> mag follow) mag (* follow follow_decay)))
+              (frame_add_stereo out
+                                (* fg (+ a (* aux_l (- b a))))
+                                (* fg (+ a (* aux_r (- b a)))))
+              (if (and (> since least) (< follow 0.0001) (not pending))
+                  (voice_done v))
+              void)
+            (begin
+              ;; block DC (a pulse wave has plenty), as the module's output coupling does
+              (set! dc_a (+ dc_a (* dc_c (- (pref osc 0) dc_a))))
+              (set! dc_b (+ dc_b (* dc_c (- (pref osc 1) dc_b))))
+              ;; the low-pass gate: amplify by the vactrol, filter, and let the
+              ;; highs bleed past by the colour
+              (let ((vca (macro_ramp gain))
+                    (a (+ 1.0e-18 (* vca out_gain (- (pref osc 0) dc_a))))
+                    (b (+ 1.0e-18 (* vca aux_gain (- (pref osc 1) dc_b))))
+                    (hp (* h (- a (* r s1) (* g s1) s2)))
+                    (bp (+ (* g hp) s1))
+                    (lp_a (+ (* g bp) s2))
+                    (lp_b:SAMPLE 0.0))
+                (set! s1 (+ (* g hp) bp))
+                (set! s2 (+ (* g bp) lp_a))
+                (set! hp (* h (- b (* r s3) (* g s3) s4)))
+                (set! bp (+ (* g hp) s3))
+                (set! lp_b (+ (* g bp) s4))
+                (set! s3 (+ (* g hp) bp))
+                (set! s4 (+ (* g bp) lp_b))
+                (set! a (+ lp_a (* hf_bleed (- a lp_a))))
+                (set! b (+ lp_b (* hf_bleed (- b lp_b))))
+                ;; the attack and release envelope
+                (set! amp_env (+ amp_env (* (if (> (voice_gate v) 0.5) attack_coeff release_coeff)
+                                            (- (voice_gate v) amp_env))))
+                (frame_add_stereo out
+                                  (* amp_env fg (+ a (* aux_l (- b a))))
+                                  (* amp_env fg (+ a (* aux_r (- b a))))))
+              (if (and (< (voice_gate v) 0.5) (not pinging) (not pending) (< (* amp_env vactrol) 0.0001))
+                  (voice_done v))
+              void))
         void))))
 
 (bind-func macro_make

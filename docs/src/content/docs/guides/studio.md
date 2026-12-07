@@ -70,7 +70,7 @@ Synthesised, needing nothing but Extempore:
 | `organ`     | a tonewheel organ with drawbars, through a rotary speaker            |
 | `epiano`    | an electric piano: struck tines through a pickup, with tremolo       |
 | `guitar`    | plucked strings through an amplifier: acoustic, clean and overdriven |
-| `macro`     | a macro-oscillator: six engines from Mutable Instruments Plaits      |
+| `macro`     | eleven engines from Mutable Instruments Plaits, with noise and drums |
 | `resonator` | struck and plucked physical models, from Mutable Instruments Rings   |
 | `chip`      | chiptune leads, arpeggios and basses in the style of 8-bit consoles  |
 | `kit808`    | a synthesised drum machine in the style of the TR-808                |
