@@ -1,0 +1,56 @@
+;;; drone.xtm -- a tour of the drone's presets
+
+;; Evaluate the whole file to hear each preset hold a chord, or render it to
+;; a file:
+;;
+;;   extras/studio/render examples/studio/demos/drone.xtm /tmp/drone.wav 112
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(track 'drone 'drone)
+(score-ctl 0 'drone 'reverb 0.25)
+
+;; hold every pitch in a chord from `start`, for `seconds`
+(define drone-demo-chord
+  (lambda (start seconds velocity pitches)
+    (for-each (lambda (pitch) (score-note start 'drone pitch velocity seconds)) pitches)))
+
+;; choir: two notes, then two more a fifth away, beating against each other
+(score-preset 0.0 'drone 'choir)
+(drone-demo-chord 0.0 12.0 0.8 '(36 48))
+(drone-demo-chord 5.0 7.0 0.7 '(43 55))
+
+;; organism: the same chord with the voices modulating each other, while
+;; the modulation is turned up and the feedback closes
+(score-preset 18.0 'drone 'organism)
+(drone-demo-chord 18.0 12.0 0.8 '(36 43 48 55))
+(score-ctl 22.0 'drone 'mod 0.5)
+(score-ctl 25.0 'drone 'mod 0.7)
+(score-ctl 27.0 'drone 'total-fb 0.4)
+
+;; bells: a quick attack, each voice modulated by the next, into the echoes
+(score-preset 36.0 'drone 'bells)
+(drone-demo-chord 36.0 0.5 0.8 '(60 67))
+(drone-demo-chord 38.0 0.5 0.8 '(62 69 77))
+(drone-demo-chord 40.0 0.5 0.8 '(57 64 72 79))
+
+;; hive: six voices, each hearing all the others
+(score-preset 46.0 'drone 'hive)
+(drone-demo-chord 46.0 9.0 0.8 '(36 43 48 51 55 58))
+
+;; tape: the hyper LFO lurching the echo times about
+(score-preset 60.0 'drone 'tape)
+(drone-demo-chord 60.0 9.0 0.8 '(48 55 63))
+
+;; furnace: everything turned up
+(score-preset 74.0 'drone 'furnace)
+(drone-demo-chord 74.0 10.0 0.8 '(33 40 45 52))
+
+;; collapse: the output modulating every voice, through short echoes
+(score-preset 92.0 'drone 'collapse)
+(drone-demo-chord 92.0 8.0 0.8 '(36 43 48 55))
+(score-ctl 96.0 'drone 'time-a 0.05)
+(score-ctl 98.0 'drone 'time-b 0.31)
+
+(score-end)

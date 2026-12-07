@@ -1,0 +1,300 @@
+;;; drone.xtm -- eight voices which modulate each other, through echoes and distortion
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; A drone synthesiser on the plan of the SOMA Lyra-8, which its designer
+;; calls an "organismic" synthesiser: the parts are simple, and the sound
+;; comes from how they are tied together. It is for long, slow, unstable
+;; textures, from a soft choir of beating tones to a wall of feedback.
+;;
+;; There are eight voices, each one oscillator with a slow envelope: hold a
+;; few notes and they swell in, let go and they hang on for seconds. The
+;; oscillator is a triangle wave which `sharp` pushes towards a square, and
+;; `drift` and `vibrato` keep each voice's pitch moving a little, at a rate
+;; of its own, so that two voices on one note beat against each other.
+;;
+;; The voices modulate each other's frequency (`mod`), and `topology` says
+;; who listens to whom. The voices are in four pairs, in the order their
+;; notes were played (the first two notes held are the first pair):
+;;
+;;   0 pairs --- each pair is modulated by its neighbour: the first by the
+;;     second and the second by the first, and the same for the third and
+;;     fourth. This is the Lyra's own wiring.
+;;   1 ring --- each voice is modulated by the next one, and the eighth by
+;;     the first.
+;;   2 all --- each voice is modulated by all the others together.
+;;
+;; A little modulation thickens the tone, more makes it clang, and a lot
+;; makes noise with a pitch somewhere inside it. Since a voice is only a
+;; modulator while its note sounds, the chord which is held decides the
+;; timbre as well as the harmony.
+;;
+;; The eight voices then go through two effects, which belong to the
+;; instrument (the track's mixer strip comes after them):
+;;
+;; - two echoes, one for each side, each fed back into the other. Their
+;;   times (`time-a` and `time-b`) are moved by the "hyper LFO", which is two
+;;   square-wave LFOs (`lfo-a` and `lfo-b`, in Hz) combined: high while
+;;   either is high, or with `lfo-and` only while both are, which makes
+;;   uneven, long-cycle rhythms out of two plain ones. A change of echo time
+;;   is a glide in pitch, as on a tape echo, so `echo-mod` is a wobble at low
+;;   settings and a lurch at high ones. `self-mod` has each echo's own
+;;   output move its time, which roughens whatever is in it.
+;; - a distortion (`drive`), which glues the voices and their echoes into
+;;   one sound.
+;;
+;; `total-fb` closes the loop: the whole output, echoes, distortion and all,
+;; modulates the frequency of every voice. A little makes the drone breathe
+;; in time with its own echoes. A lot is chaos, and what the notes are stops
+;; mattering.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-drone)
+(define *xtmlib-studio-drone-loaded* #t)
+
+(sys:load "libs/studio/api.xtm")
+
+(def-instrument drone
+  "eight slow voices which modulate each other, through echoes, distortion and feedback, in the style of the Lyra-8"
+  (params
+   (sharp 0.2 "the voices' waveform: 0.0 a triangle, 1.0 nearly a square")
+   (mod 0.15 "how far the voices modulate each other's frequency, 0.0 to 1.0")
+   (topology 0.0 "who modulates whom: 0.0 each pair its neighbour, 1.0 each voice the next, 2.0 everyone")
+   (total-fb 0.0 "how far the whole output modulates every voice's frequency, 0.0 to 1.0")
+   (vibrato 0.0 "depth of each voice's vibrato, in semitones")
+   (vib-rate 4.5 "the vibrato's rate in Hz (each voice's is a little different)")
+   (drift 5.0 "how far each voice's pitch wanders, in cents")
+   (attack 1.5 "seconds to swell in")
+   (release 4.0 "seconds to die away after the note ends")
+   (spread 0.7 "how far the eight voices are spread between the speakers, 0.0 to 1.0")
+   (lfo-a 0.13 "the first of the hyper LFO's two rates, in Hz")
+   (lfo-b 0.31 "the second of them")
+   (lfo-and 0.0 "0.0: the LFO is high while either of the two is; 1.0: only while both are")
+   (time-a 0.31 "the left echo's time in seconds, up to 1.5")
+   (time-b 0.47 "the right echo's time in seconds, up to 1.5")
+   (echo 0.4 "how loud the echoes are, 0.0 to 1.0")
+   (echo-fb 0.5 "how much of each echo goes round again through the other, 0.0 to 1.0")
+   (echo-mod 0.1 "how far the hyper LFO moves the echo times, 0.0 to 1.0")
+   (self-mod 0.0 "how far each echo's own output moves its time, 0.0 to 1.0")
+   (drive 0.15 "distortion, 0.0 (off) to 1.0")
+   (level 0.8 "output level"))
+  (presets
+   (choir)
+   (organism (mod 0.35) (sharp 0.35) (echo-mod 0.3) (echo-fb 0.65) (drive 0.3) (total-fb 0.15))
+   (bells (topology 1.0) (mod 0.55) (sharp 0.0) (attack 0.01) (release 3.0) (drive 0.0)
+          (echo 0.5) (echo-fb 0.6) (echo-mod 0.05) (drift 2.0))
+   (hive (topology 2.0) (mod 0.5) (sharp 0.5) (vibrato 0.3) (vib-rate 6.0) (drive 0.5)
+         (echo 0.3) (level 0.7))
+   (tape (mod 0.1) (sharp 0.1) (lfo-a 0.4) (lfo-b 0.07) (lfo-and 1.0) (echo-mod 0.7)
+         (echo 0.7) (echo-fb 0.7) (time-a 0.52) (time-b 0.78) (drive 0.1))
+   (furnace (topology 2.0) (mod 0.7) (sharp 0.8) (total-fb 0.5) (self-mod 0.5) (drive 0.8)
+            (echo 0.6) (echo-fb 0.8) (echo-mod 0.4) (attack 3.0) (release 6.0) (level 0.6))
+   (collapse (mod 0.3) (total-fb 0.9) (self-mod 0.8) (drive 0.6) (echo 0.8) (echo-fb 0.85)
+             (time-a 0.11) (time-b 0.17) (echo-mod 0.5) (lfo-a 0.9) (lfo-b 0.23) (level 0.6))))
+
+;;;;;;;;;;;;;;;;
+;; the voices ;;
+;;;;;;;;;;;;;;;;
+
+(bind-val DRONE_VOICES i64 8)
+;; frames between one reading of the parameters and the next
+(bind-val DRONE_BLOCK i64 16)
+
+;; What the voices and the effect share: each voice's output on its last
+;; frame (silence if it isn't sounding), then the whole instrument's, then
+;; the eight voices' sum.
+(bind-val DRONE_BUS_OUT i64 8)
+(bind-val DRONE_BUS_SUM i64 9)
+(bind-val DRONE_BUS_SIZE i64 10)
+
+;; a voice's level at full velocity
+(bind-val DRONE_VOICE_LEVEL SAMPLE 0.3)
+
+(bind-func drone_voice_c
+  (lambda (p:SAMPLE* bus:SAMPLE* index:i64)
+    (let ((os (os_make))
+          (which:SAMPLE (convert index SAMPLE))
+          ;; the voices start out of step with each other, and each has its
+          ;; own rate of drift and (nearly the same) of vibrato
+          (phase:SAMPLE (* 0.125 which))
+          (vib_phase:SAMPLE (wrap01 (* 0.37 which)))
+          (drift_phase:SAMPLE (wrap01 (* 0.61 which)))
+          (vib_scale:SAMPLE (+ 1.0 (* 0.06 (- which 3.5))))
+          (drift_rate:SAMPLE (+ 0.05 (* 0.013 which)))
+          ;; where it sits: the pairs alternate sides, further out each time
+          (side:SAMPLE (* (if (= (% index 2) 0) -1.0 1.0)
+                          (+ 0.2 (* 0.1 (convert (/ index 2) SAMPLE)))))
+          (place:SAMPLE 0.5)
+          ;; the first voice of the pair which modulates this one, and the
+          ;; next voice round the ring
+          (partner:i64 (* 2 (bitwise-eor (/ index 2) 1)))
+          (next:i64 (% (+ index 1) DRONE_VOICES))
+          (block:SAMPLE (convert DRONE_BLOCK SAMPLE))
+          (vel:SAMPLE 0.0) (env:SAMPLE 0.0)
+          (attack:SAMPLE -1.0) (release:SAMPLE -1.0)
+          (attack_coeff:SAMPLE 0.0) (release_coeff:SAMPLE 0.0)
+          (inc:SAMPLE 0.0) (depth:SAMPLE 0.0) (feedback:SAMPLE 0.0)
+          (topology:SAMPLE 0.0) (g:SAMPLE 1.0) (norm:SAMPLE 1.0)
+          (j:i64 0) (m:SAMPLE 0.0) (f:SAMPLE 0.0) (tri:SAMPLE 0.0) (y:SAMPLE 0.0))
+      (lambda (v:Voice* out:SAMPLE*)
+        (if (voice_start? v) (set! vel (voice_vel v)))
+        (if (= (% (voice_age v) DRONE_BLOCK) 0)
+            (begin
+              (set! vib_phase (wrap01 (+ vib_phase (/ (* block vib_scale (drone_vib_rate p)) SRf))))
+              (set! drift_phase (wrap01 (+ drift_phase (/ (* block drift_rate) SRf))))
+              ;; (the oscillator runs at twice the sample rate)
+              (set! inc (/ (* (voice_freq v)
+                              (semitones (+ (* (drone_vibrato p) (sine_at vib_phase))
+                                            (* 0.01 (drone_drift p) (sine_at drift_phase)))))
+                           (* 2.0 SRf)))
+              (set! depth (* 4.0 (drone_mod p) (drone_mod p)))
+              (set! feedback (* 8.0 (drone_total_fb p) (drone_total_fb p)))
+              (set! topology (drone_topology p))
+              ;; the triangle into a tanh: barely bent at a sharp of 0.0,
+              ;; nearly a square at 1.0
+              (set! g (+ 0.5 (* 12.0 (drone_sharp p) (drone_sharp p))))
+              (set! norm (/ 1.0 (tanh_fast g)))
+              (set! place (+ 0.5 (* (clampf (drone_spread p) 0.0 1.0) side)))
+              (if (<> attack (drone_attack p))
+                  (begin (set! attack (drone_attack p)) (set! attack_coeff (smoothing_coeff attack))))
+              (if (<> release (drone_release p))
+                  (begin (set! release (drone_release p)) (set! release_coeff (smoothing_coeff release))))))
+        (set! env (+ env (* (if (> (voice_gate v) 0.5) attack_coeff release_coeff)
+                            (- (voice_gate v) env))))
+        ;; who this voice listens to, as loud as one voice at full velocity
+        (set! m (if (< topology 0.5)
+                    (+ (pref bus partner) (pref bus (+ partner 1)))
+                    (if (< topology 1.5)
+                        (* 1.5 (pref bus next))
+                        (* 0.5 (- (pref bus DRONE_BUS_SUM) (pref bus index))))))
+        (set! m (+ (* depth (/ m DRONE_VOICE_LEVEL)) (* feedback (pref bus DRONE_BUS_OUT))))
+        ;; (the frequency can go below zero, and the oscillator then runs backwards)
+        (set! f (clampf (* inc (+ 1.0 m)) -0.24 0.24))
+        (dotimes (j 2)
+          (set! phase (wrap01 (+ phase f)))
+          (set! tri (- 1.0 (* 4.0 (fabs (- phase 0.5)))))
+          (pset! os j (* norm (tanh_fast (* g tri)))))
+        (set! y (* DRONE_VOICE_LEVEL vel env (os_down2 os)))
+        (pset! bus index y)
+        (frame_add_mono out y place)
+        (if (and (< (voice_gate v) 0.5) (< env 0.0002))
+            (begin
+              (pset! bus index 0.0)
+              (voice_done v)))
+        void))))
+
+;;;;;;;;;;;;;;;;
+;; the effect ;;
+;;;;;;;;;;;;;;;;
+
+(bind-func drone_fx_c
+  (lambda (p:SAMPLE* bus:SAMPLE*)
+    (let ((longest:SAMPLE (* 1.5 SRf))
+          (da (dl_make (convert (* 1.6 SRf) i64)))
+          (db (dl_make (convert (* 1.6 SRf) i64)))
+          (sat_l (os_make))
+          (sat_r (os_make))
+          (count:i64 0)
+          ;; the hyper LFO, with its edges rounded off over 60 ms
+          (lfo_a:SAMPLE 0.0) (lfo_b:SAMPLE 0.25) (inc_a:SAMPLE 0.0) (inc_b:SAMPLE 0.0)
+          (both:i1 #f) (lfo:SAMPLE 0.0) (lfo_coeff:SAMPLE (smoothing_coeff 0.06))
+          ;; the echo times, in frames, which glide to where they are sent
+          (time_a:SAMPLE (* 0.31 SRf)) (time_b:SAMPLE (* 0.47 SRf))
+          (goal_a:SAMPLE (* 0.31 SRf)) (goal_b:SAMPLE (* 0.47 SRf))
+          (time_coeff:SAMPLE (smoothing_coeff 0.08))
+          (echo:SAMPLE 0.0) (echo_fb:SAMPLE 0.0) (echo_mod:SAMPLE 0.0) (self_mod:SAMPLE 0.0)
+          (out_a:SAMPLE 0.0) (out_b:SAMPLE 0.0) (dark_a:SAMPLE 0.0) (dark_b:SAMPLE 0.0)
+          (dark:SAMPLE (onepole_coeff 5000.0))
+          (low_a:SAMPLE 0.0) (low_b:SAMPLE 0.0) (low:SAMPLE (onepole_coeff 30.0))
+          (pre:SAMPLE 0.0) (trim:SAMPLE 1.0) (level:SAMPLE 0.0)
+          (dc_l1:SAMPLE 0.0) (dc_l2:SAMPLE 0.0) (dc_r1:SAMPLE 0.0) (dc_r2:SAMPLE 0.0)
+          (dc_k:SAMPLE (dc_coeff 12.0))
+          (i:i64 0) (sum:SAMPLE 0.0) (high:SAMPLE 0.0) (l:SAMPLE 0.0) (r:SAMPLE 0.0)
+          (x:SAMPLE 0.0))
+      (lambda (frame:SAMPLE*)
+        (if (<= count 0)
+            (begin
+              (set! count DRONE_BLOCK)
+              (set! inc_a (/ (drone_lfo_a p) SRf))
+              (set! inc_b (/ (drone_lfo_b p) SRf))
+              (set! both (> (drone_lfo_and p) 0.5))
+              (set! echo (clampf (drone_echo p) 0.0 1.0))
+              (set! echo_fb (clampf (drone_echo_fb p) 0.0 0.98))
+              (set! echo_mod (clampf (drone_echo_mod p) 0.0 1.0))
+              ;; (up to four milliseconds either way)
+              (set! self_mod (* 0.004 SRf (clampf (drone_self_mod p) 0.0 1.0)))
+              ;; the LFO moves each time down by up to half
+              (set! goal_a (* SRf (clampf (drone_time_a p) 0.002 1.5) (- 1.0 (* 0.5 echo_mod lfo))))
+              (set! goal_b (* SRf (clampf (drone_time_b p) 0.002 1.5) (- 1.0 (* 0.5 echo_mod (- 1.0 lfo)))))
+              ;; The gain into the distortion. The saturator gives a quiet
+              ;; signal the whole of that gain, so the trim turns it back
+              ;; down to where a signal at -12 dB comes out as loud as it
+              ;; went in.
+              (set! x (clampf (drone_drive p) 0.0 1.0))
+              (set! pre (if (> x 0.001) (+ 1.0 (* 30.0 x x)) 0.0))
+              (set! trim (if (> x 0.001) (/ (* 0.25 (tanh_fast pre)) (tanh_fast (* 0.25 pre))) 1.0))
+              (set! level (* 0.875 (drone_level p)))))
+        (set! count (- count 1))
+        ;; the hyper LFO: two square waves, and either or both
+        (set! lfo_a (+ lfo_a inc_a))
+        (if (>= lfo_a 1.0) (set! lfo_a (- lfo_a 1.0)))
+        (set! lfo_b (+ lfo_b inc_b))
+        (if (>= lfo_b 1.0) (set! lfo_b (- lfo_b 1.0)))
+        (set! high (if both
+                       (if (and (< lfo_a 0.5) (< lfo_b 0.5)) 1.0 0.0)
+                       (if (or (< lfo_a 0.5) (< lfo_b 0.5)) 1.0 0.0)))
+        (set! lfo (+ lfo (* lfo_coeff (- high lfo))))
+        ;; what the voices are doing together, for the ones which listen to everyone
+        (set! sum 0.0)
+        (dotimes (i DRONE_VOICES) (set! sum (+ sum (pref bus i))))
+        (pset! bus DRONE_BUS_SUM sum)
+        (set! l (pref frame 0))
+        (set! r (pref frame 1))
+        ;; The echoes. Each is read at a point which glides, and which its
+        ;; own output pushes about; what is read is dulled a little, and has
+        ;; its lowest frequencies taken out, before the other one hears it.
+        (set! time_a (+ time_a (* time_coeff (- goal_a time_a))))
+        (set! time_b (+ time_b (* time_coeff (- goal_b time_b))))
+        (set! out_a (dl_readc da (clampf (+ time_a (* self_mod out_a)) 2.0 longest)))
+        (set! out_b (dl_readc db (clampf (+ time_b (* self_mod out_b)) 2.0 longest)))
+        (set! dark_a (+ dark_a (* dark (- out_a dark_a))))
+        (set! dark_b (+ dark_b (* dark (- out_b dark_b))))
+        (set! low_a (+ low_a (* low (- dark_a low_a))))
+        (set! low_b (+ low_b (* low (- dark_b low_b))))
+        (dl_write da (tanh_fast (+ l (* echo_fb (- dark_b low_b)))))
+        (dl_write db (tanh_fast (+ r (* echo_fb (- dark_a low_a)))))
+        (set! l (+ l (* echo (- dark_a low_a))))
+        (set! r (+ r (* echo (- dark_b low_b))))
+        ;; the distortion
+        (set! l (* trim (oversat4 sat_l l pre)))
+        (set! r (* trim (oversat4 sat_r r pre)))
+        ;; A voice whose frequency is pushed to nothing stops where it is,
+        ;; and holds a steady level. Without that level the feedback lets go
+        ;; of it, and it starts again.
+        (set! l (dc_block dc_l1 dc_l2 dc_k l))
+        (set! r (dc_block dc_r1 dc_r2 dc_k r))
+        ;; however many voices, echoes and feedback paths there are, what
+        ;; comes out stays under full scale
+        (set! l (soft_clip (* level l) 0.5))
+        (set! r (soft_clip (* level r) 0.5))
+        (pset! bus DRONE_BUS_OUT (* 0.5 (+ l r)))
+        (pset! frame 0 l)
+        (pset! frame 1 r)
+        void))))
+
+(bind-func drone_make
+  (lambda ()
+    (let ((inst (inst_make "drone" DRONE_VOICES (drone_nparams)))
+          (bus:SAMPLE* (zalloc DRONE_BUS_SIZE))
+          (i:i64 0))
+      (drone_defaults (inst_params inst))
+      (dotimes (i DRONE_BUS_SIZE)
+        (pset! bus i 0.0))
+      (dotimes (i DRONE_VOICES)
+        (inst_set_voice inst i (drone_voice_c (inst_voice_params inst i) bus i)))
+      (inst_set_fx inst (drone_fx_c (inst_params inst) bus))
+      inst)))
