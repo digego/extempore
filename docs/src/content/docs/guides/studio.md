@@ -77,6 +77,7 @@ Synthesised, needing nothing but Extempore:
 | `gendy`     | a waveform whose shape wanders at random, after Xenakis's GENDY      |
 | `pulsar`    | pulsar synthesis: trains of tiny bursts, from rhythm up to tone      |
 | `howl`      | feedback: a delay, a filter and a saturator in a loop, with no input |
+| `risset`    | the Shepard-Risset glissando, which rises or falls for ever          |
 | `chip`      | chiptune leads, arpeggios and basses in the style of 8-bit consoles  |
 | `anvil`     | a drum synth: six oscillators and noise through a wavefolder         |
 | `kit808`    | a synthesised drum machine in the style of the TR-808                |

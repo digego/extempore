@@ -1,0 +1,180 @@
+;;; risset.xtm -- a glissando which rises (or falls) for ever and gets nowhere
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; The Shepard-Risset glissando: a tone which seems to climb without end,
+;; and is no higher after a minute than when it started. Roger Shepard made
+;; the stepped version in 1964, as a scale which could be gone up for ever,
+;; and Jean-Claude Risset made it continuous a few years later and wrote
+;; music with it.
+;;
+;; The tone is a stack of sine waves an octave apart, all sliding the same
+;; way at the same rate. Each one is loudest in the middle of the range and
+;; fades to nothing at the top and the bottom, so the one which slides out
+;; of the top is silent by the time it gets there, and comes back in at the
+;; bottom, silently. The ear follows the slide and can't hear the handover.
+;;
+;; `glide` is how fast the stack moves, in semitones a second: upwards, or
+;; downwards if it is negative, and at 0.0 it stays put (a hollow, organ-like
+;; chord of octaves, whose colour `tilt` then sets). `step` moves it in
+;; jumps of that many semitones and not smoothly, which is Shepard's
+;; staircase. The note is the middle of the range.
+;;
+;; `partials` is how many waves there are, and `interval` how far apart: at
+;; 12 semitones (octaves) the tone is one pitch class, clear and uncanny;
+;; at 7 or 5 it is a stack of fifths or fourths; at 6 (tritones), or
+;; anything which isn't a whole number, it is a dense metallic cluster
+;; which still goes up for ever. `tilt` moves the loudest part of the range
+;; up (brighter) or down (darker). `grit` bends each sine wave, more as it
+;; is turned up, into something harsh. `spread` puts every other wave on
+;; the other side.
+;;
+;; With `reset` at 1.0 each note starts the stack from the same place; at
+;; 0.0 it carries on from wherever that voice's last note left it. There
+;; are four voices, of up to twelve waves each.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-risset)
+(define *xtmlib-studio-risset-loaded* #t)
+
+(sys:load "libs/studio/api.xtm")
+
+(def-instrument risset
+  "the Shepard-Risset glissando: a stack of sine waves which rises or falls for ever"
+  (params
+   (glide 2.0 "how fast the stack moves, in semitones a second (negative falls, 0.0 stays put)")
+   (step 0.0 "0.0 glides smoothly; otherwise the stack moves in jumps of this many semitones")
+   (partials 8.0 "how many sine waves are in the stack, 2 to 12")
+   (interval 12.0 "semitones from each wave to the next")
+   (tilt 0.0 "where the loudest part of the range is, -1.0 (the bottom) to 1.0 (the top)")
+   (grit 0.0 "how far each sine wave is bent out of shape, 0.0 to 1.0")
+   (reset 1.0 "1.0: every note starts the stack from the same place; 0.0: it carries on")
+   (spread 0.6 "how far alternate waves are put to either side, 0.0 to 1.0")
+   (attack 0.3 "seconds to fade in")
+   (release 1.0 "seconds to fade out after the note ends")
+   (level 0.8 "output level"))
+  (presets
+   (rise)
+   (fall (glide -2.0))
+   (still (glide 0.0) (attack 0.05) (release 0.4))
+   (stairs (glide 4.0) (step 1.0) (attack 0.01))
+   (descent (glide -0.3) (partials 10.0) (tilt -0.4) (attack 3.0) (release 4.0))
+   (fifths (interval 7.0) (partials 12.0) (glide 1.0))
+   (cluster (interval 6.0) (partials 12.0) (glide 0.7) (tilt 0.3) (level 0.8))
+   (bent (interval 11.3) (partials 9.0) (glide -1.3) (grit 0.25))
+   (siren (glide 30.0) (partials 6.0) (attack 0.02) (release 0.3))
+   (drill (glide -90.0) (partials 5.0) (grit 0.5) (attack 0.01) (release 0.2) (level 1.0))
+   (grind (glide -0.6) (interval 7.0) (partials 10.0) (grit 0.8) (tilt -0.5) (attack 1.0)
+          (level 1.0))
+   (arcade (glide 24.0) (step 3.0) (partials 4.0) (grit 0.4) (attack 0.005) (release 0.1)
+           (level 1.3))
+   (bells (glide 12.0) (step 7.0) (interval 8.5) (partials 7.0) (tilt 0.4) (attack 0.005)
+          (release 1.5))))
+
+;;;;;;;;;;;;;;;
+;; the voice ;;
+;;;;;;;;;;;;;;;
+
+(bind-val RISSET_PARTIALS i64 12)
+;; frames between one reading of the parameters and the next
+(bind-val RISSET_BLOCK i64 16)
+
+(bind-func risset_voice_c
+  (lambda (p:SAMPLE*)
+    (let ((phases:SAMPLE* (zalloc RISSET_PARTIALS))
+          (incs:SAMPLE* (zalloc RISSET_PARTIALS))
+          ;; how loud each wave is, and how loud it is on its way to being
+          (amps:SAMPLE* (zalloc RISSET_PARTIALS))
+          (goals:SAMPLE* (zalloc RISSET_PARTIALS))
+          (amp_coeff:SAMPLE (smoothing_coeff 0.004))
+          ;; how far the stack has moved, in semitones
+          (pos:SAMPLE 0.0)
+          (n:i64 8) (span:SAMPLE 96.0) (interval:SAMPLE 12.0) (step:SAMPLE 0.0)
+          (tilt:SAMPLE 0.0) (drive:SAMPLE 0.0) (norm:SAMPLE 1.0) (grit:SAMPLE 0.0)
+          (spread:SAMPLE 0.0) (level:SAMPLE 0.0)
+          (vel:SAMPLE 0.0) (env:SAMPLE 0.0) (attack_coeff:SAMPLE 0.0) (release_coeff:SAMPLE 0.0)
+          (i:i64 0) (at:SAMPLE 0.0) (u:SAMPLE 0.0) (f:SAMPLE 0.0) (w:SAMPLE 0.0)
+          (x:SAMPLE 0.0) (l:SAMPLE 0.0) (r:SAMPLE 0.0) (total:SAMPLE 0.0) (amp:SAMPLE 0.0))
+      (dotimes (i RISSET_PARTIALS)
+        (pset! phases i 0.0) (pset! incs i 0.0) (pset! amps i 0.0) (pset! goals i 0.0))
+      (lambda (v:Voice* out:SAMPLE*)
+        (if (voice_start? v)
+            (begin
+              (set! vel (voice_vel v))
+              (if (> (risset_reset p) 0.5)
+                  (begin
+                    (set! pos 0.0)
+                    (dotimes (i RISSET_PARTIALS)
+                      ;; (the waves start out of step, so they don't pile up)
+                      (pset! phases i (wrap01 (* 0.381966 (convert i SAMPLE))))
+                      (pset! amps i 0.0))))))
+        (if (or (voice_start? v) (= (% (voice_age v) RISSET_BLOCK) 0))
+            (begin
+              (set! n (convert (clampf (+ 0.5 (risset_partials p)) 2.0 12.0) i64))
+              (set! interval (clampf (risset_interval p) 0.1 48.0))
+              (set! span (* interval (convert n SAMPLE)))
+              (set! pos (+ pos (/ (* (convert RISSET_BLOCK SAMPLE) (risset_glide p)) SRf)))
+              (if (>= pos span) (set! pos (- pos span)))
+              (if (< pos 0.0) (set! pos (+ pos span)))
+              (set! step (risset_step p))
+              (set! tilt (clampf (risset_tilt p) -1.0 1.0))
+              (set! grit (clampf (risset_grit p) 0.0 1.0))
+              ;; the grit mixes in the sine wave put through another sine
+              ;; wave, which folds it over, up to three times
+              (set! drive (* 0.25 (+ 1.0 (* 5.0 grit))))
+              (set! spread (clampf (risset_spread p) 0.0 1.0))
+              (set! total 0.0)
+              (dotimes (i RISSET_PARTIALS)
+                (if (< i n)
+                    (begin
+                      ;; where this wave is in the range, 0.0 (the bottom) to 1.0
+                      (set! at (if (> step 0.01) (* step (floor (/ pos step))) pos))
+                      (set! u (wrap01 (/ (+ at (* interval (convert i SAMPLE))) span)))
+                      (set! f (/ (* (voice_freq v) (semitones (* span (- u 0.5)))) SRf))
+                      (pset! incs i (if (< f 0.45) f 0.0))
+                      ;; a bell over the range, which the tilt leans to one side
+                      (set! w (- 0.5 (* 0.5 (sine_wrap (+ u 0.25)))))
+                      (set! w (* w w (+ 1.0 (* tilt (- (* 2.0 u) 1.0)))))
+                      (pset! goals i (if (< f 0.45) w 0.0))
+                      (set! total (+ total (* w w))))
+                    (pset! goals i 0.0)))
+              (set! norm (/ 1.0 (sqrt (if (< total 0.01) 0.01 total))))
+              (set! attack_coeff (smoothing_coeff (risset_attack p)))
+              (set! release_coeff (smoothing_coeff (risset_release p)))
+              (set! level (* 0.38 (risset_level p)))))
+        (set! env (+ env (* (if (> (voice_gate v) 0.5) attack_coeff release_coeff)
+                            (- (voice_gate v) env))))
+        (set! l 0.0)
+        (set! r 0.0)
+        (dotimes (i n)
+          (pset! phases i (wrap01 (+ (pref phases i) (pref incs i))))
+          (pset! amps i (+ (pref amps i) (* amp_coeff (- (pref goals i) (pref amps i)))))
+          (set! x (sine_at (pref phases i)))
+          (if (> grit 0.0)
+              (set! x (+ x (* grit (- (sine_wrap (* drive x)) x)))))
+          (set! x (* x (pref amps i)))
+          (if (= (% i 2) 0)
+              (set! l (+ l x))
+              (set! r (+ r x))))
+        ;; all of it in the middle, or the two halves moved apart
+        (set! x (* 0.7071 (+ l r)))
+        (set! amp (* vel level env norm))
+        (frame_add_stereo out
+                          (* amp (+ x (* spread (- l x))))
+                          (* amp (+ x (* spread (- r x)))))
+        (if (and (< (voice_gate v) 0.5) (< env 0.0002))
+            (voice_done v))
+        void))))
+
+(bind-func risset_make
+  (lambda ()
+    (let ((inst (inst_make "risset" 4 (risset_nparams)))
+          (i:i64 0))
+      (risset_defaults (inst_params inst))
+      (dotimes (i 4)
+        (inst_set_voice inst i (risset_voice_c (inst_voice_params inst i))))
+      inst)))

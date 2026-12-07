@@ -1,0 +1,65 @@
+;;; risset.xtm -- a tour of the risset's presets
+
+;; Evaluate the whole file to hear the glissando rise, fall, climb stairs
+;; and go both ways at once, or render it to a file:
+;;
+;;   extras/studio/render examples/studio/demos/risset.xtm /tmp/risset.wav 84
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(track 'ris 'risset)
+(score-ctl 0 'ris 'reverb 0.2)
+
+;; rise: twelve seconds, an octave gone up, and it ends where it started
+(score-preset 0.0 'ris 'rise)
+(score-note 0.0 'ris 60 0.8 12.0 'glide 1.0)
+
+;; fall, getting quicker
+(score-preset 13.5 'ris 'fall)
+(score-note 13.5 'ris 60 0.8 8.0)
+(score-ctl 16.5 'ris 'glide -5.0)
+(score-ctl 19.0 'ris 'glide -12.0)
+
+;; one going up and one going down, a fifth apart
+(score-preset 23.0 'ris 'rise)
+(score-note 23.0 'ris 55 0.7 8.0 'glide 1.5)
+(score-note 23.0 'ris 62 0.7 8.0 'glide -1.5)
+
+;; stairs: Shepard's scale, a semitone at a time
+(score-preset 32.5 'ris 'stairs)
+(score-note 32.5 'ris 60 0.8 6.0)
+
+;; still: no glide, so a chord of hollow notes, darker and then brighter
+(score-preset 39.5 'ris 'still)
+(score-note 39.5 'ris 48 0.8 0.9 'tilt -0.8)
+(score-note 40.5 'ris 55 0.8 0.9 'tilt -0.3)
+(score-note 41.5 'ris 51 0.8 0.9 'tilt 0.3)
+(score-note 42.5 'ris 46 0.8 1.4 'tilt 0.8)
+
+;; fifths, cluster and bent: other intervals between the waves
+(score-preset 44.5 'ris 'fifths)
+(score-note 44.5 'ris 60 0.8 5.0)
+(score-preset 50.5 'ris 'cluster)
+(score-note 50.5 'ris 60 0.8 5.0)
+(score-preset 56.5 'ris 'bent)
+(score-note 56.5 'ris 57 0.8 5.0)
+
+;; grind: a slow fall with the grit up
+(score-preset 62.5 'ris 'grind)
+(score-note 62.5 'ris 48 0.8 6.0)
+
+;; siren, drill and arcade: fast
+(score-preset 70.0 'ris 'siren)
+(score-note 70.0 'ris 60 0.8 2.5)
+(score-preset 73.0 'ris 'drill)
+(score-note 73.0 'ris 60 0.8 2.0)
+(score-preset 75.5 'ris 'arcade)
+(score-note 75.5 'ris 60 0.8 0.9)
+(score-note 76.5 'ris 67 0.8 0.9 'glide -24.0)
+
+;; bells: jumps of a fifth, in a stack which isn't octaves
+(score-preset 78.0 'ris 'bells)
+(score-note 78.0 'ris 60 0.8 3.5)
+
+(score-end)
