@@ -251,7 +251,7 @@
       (if static ;; static function or normal closure?
           (let* ((closure-type (cadr (xtc:codegen:ssa-temp)))
                  ;; compile scheme_ir specifically for static functions
-                 (scheme_ir (make_static_scheme_wrapper_ir (symbol->string symname) closure-type)))
+                 (scheme_ir (xtc:bind:make-static-scheme-wrapper-ir (symbol->string symname) closure-type)))
             (xtc:cache:register-new-nativefunc (symbol->string symname) (xtc:codegen:get-type-from-str closure-type) "" '())
             (if (string? scheme_ir) (llvm:compile-ir scheme_ir))
             (if (output-port? *xtc:aot:current-output-port*) ;; *xtc:aot:dll*)

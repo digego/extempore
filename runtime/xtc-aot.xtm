@@ -7,7 +7,7 @@
 ;; aborted compile can remove it
 (define *xtc:aot:current-output-path* #f)
 (define *xtc:aot:current-lib-name* "xtmdylib")
-;; link.exe takes forward slashes, so this needs no sanitize-platform-path
+;; link.exe takes forward slashes, so this needs no xtc:aot:sanitize-platform-path
 ;; (which is defined further down)
 (define *xtc:aot:win-link-libraries*
   (list (string-append "\"" (sys:lib-path "platform-shlibs/extempore.lib") "\"")))
@@ -24,7 +24,7 @@
   (lambda (libname)
     (if (not (string-contains? libname "opengl32"))
         (set! *xtc:aot:win-link-libraries*
-              (cons (regex:replace (sanitize-platform-path libname) "dll$" "lib")
+              (cons (regex:replace (xtc:aot:sanitize-platform-path libname) "dll$" "lib")
                     *xtc:aot:win-link-libraries*)))))
 
 (define xtc:aot:currently-compiling?
@@ -43,7 +43,7 @@
     (set! *xtc:aot:current-output-port* #f)
     (if (and (string? *xtc:aot:current-output-path*)
              (file-exists? *xtc:aot:current-output-path*))
-        (sys:command (string-append (unix-or-Windows "rm " "DEL ") *xtc:aot:current-output-path*)))
+        (sys:command (string-append (xtc:aot:unix-or-windows "rm " "DEL ") *xtc:aot:current-output-path*)))
     (quit 2)))
 
 ;; helpers for putting the correct info into the aot-header file
@@ -209,14 +209,14 @@
 ;; polytype
 ;; generictype
 
-(define get-llvm-path
+(define xtc:aot:get-llvm-path
   (lambda ()
-    (let ((path_from_env (sys:command-output (unix-or-Windows "echo $EXT_LLVM_DIR" "echo %EXT_LLVM_DIR%"))))
+    (let ((path_from_env (sys:command-output (xtc:aot:unix-or-windows "echo $EXT_LLVM_DIR" "echo %EXT_LLVM_DIR%"))))
       (cond
         ((not (or (string=? path_from_env "") (string=? path_from_env "%EXT_LLVM_DIR%")))
-         (sanitize-platform-path path_from_env))
+         (xtc:aot:sanitize-platform-path path_from_env))
         ((not (null? (sys:directory-list (string-append (sys:share-dir) "/llvm"))))
-         (sanitize-platform-path (string-append (sys:share-dir) "/llvm")))
+         (xtc:aot:sanitize-platform-path (string-append (sys:share-dir) "/llvm")))
         (else
          (log:emit 'warning 'compiler "could not find llvm path")
          #f)))))
@@ -255,9 +255,9 @@
 (define xtc:aot:compile-exe
   (lambda (module-name module libs asdll?)
     (let* ((platform (sys:platform))
-           (tmp-dir (unix-or-Windows "/tmp/extempore/" (string-append (sys:command-output "echo %TEMP%") "\\extempore\\")))
-           (asm-path (string-append tmp-dir module-name (unix-or-Windows ".o" ".obj")))
-           (output-dir (sanitize-platform-path (string-append (sys:cache-dir) "/builds/")))
+           (tmp-dir (xtc:aot:unix-or-windows "/tmp/extempore/" (string-append (sys:command-output "echo %TEMP%") "\\extempore\\")))
+           (asm-path (string-append tmp-dir module-name (xtc:aot:unix-or-windows ".o" ".obj")))
+           (output-dir (xtc:aot:sanitize-platform-path (string-append (sys:cache-dir) "/builds/")))
            (output-exe-path (string-append output-dir module-name
                                            (cond ((string=? platform "Linux") (if asdll? ".so" ""))
                                                  ((string=? platform "OSX") "")
@@ -267,32 +267,32 @@
                           *xtc:aot:unix-link-libraries-exe*))
            (optimize-compiles? #t)
            (link-command
-            (unix-or-Windows (string-append
-                              (cond ((string=? platform "Linux")
-                                     (string-append "gcc -L\"" (sys:lib-path "platform-shlibs") "\" "
-                                                    (if asdll? "-shared -fPIC " "")
-                                                    (if optimize-compiles? "-O3 -g " "-g -O0 ")
-                                                    ""))
-                                    ((string=? platform "OSX")
-                                     (string-append "clang "
-                                                    (if optimize-compiles? "-O3" "-g -O0")
-                                                    " ")))
-                              asm-path
-                              " -o " output-exe-path " " (string-join link-libs " "))
-                             (string-append
-                              "call link"
-                              (if asdll? " /DLL" "")
-                              " /LIBPATH:\"C:/Program Files (x86)/Microsoft Visual Studio/2017/Community/VC/Tools/MSVC/14.16.27023/lib/x64\""
-                              " /LIBPATH:\"C:/Program Files (x86)/Microsoft Visual Studio/2017/Community/SDK/ScopeCppSDK/SDK/lib\""
-                              " /MACHINE:x64"
-                              " /SUBSYSTEM:CONSOLE"
-                              " /OUT:" output-exe-path
-                              " " (string-join link-libs " ") " " libs
-                              " msvcrt.lib legacy_stdio_definitions.lib "
-                              asm-path))))
+            (xtc:aot:unix-or-windows (string-append
+                                      (cond ((string=? platform "Linux")
+                                             (string-append "gcc -L\"" (sys:lib-path "platform-shlibs") "\" "
+                                                            (if asdll? "-shared -fPIC " "")
+                                                            (if optimize-compiles? "-O3 -g " "-g -O0 ")
+                                                            ""))
+                                            ((string=? platform "OSX")
+                                             (string-append "clang "
+                                                            (if optimize-compiles? "-O3" "-g -O0")
+                                                            " ")))
+                                      asm-path
+                                      " -o " output-exe-path " " (string-join link-libs " "))
+                                     (string-append
+                                      "call link"
+                                      (if asdll? " /DLL" "")
+                                      " /LIBPATH:\"C:/Program Files (x86)/Microsoft Visual Studio/2017/Community/VC/Tools/MSVC/14.16.27023/lib/x64\""
+                                      " /LIBPATH:\"C:/Program Files (x86)/Microsoft Visual Studio/2017/Community/SDK/ScopeCppSDK/SDK/lib\""
+                                      " /MACHINE:x64"
+                                      " /SUBSYSTEM:CONSOLE"
+                                      " /OUT:" output-exe-path
+                                      " " (string-join link-libs " ") " " libs
+                                      " msvcrt.lib legacy_stdio_definitions.lib "
+                                      asm-path))))
       (log:emit 'info 'compiler "Exporting executable" asm-path)
-      (sys:command (string-append (unix-or-Windows "mkdir -p " "md ") tmp-dir))
-      (sys:command (string-append (unix-or-Windows "mkdir -p \"" "md \"") output-dir "\""))
+      (sys:command (string-append (xtc:aot:unix-or-windows "mkdir -p " "md ") tmp-dir))
+      (sys:command (string-append (xtc:aot:unix-or-windows "mkdir -p \"" "md \"") output-dir "\""))
       (if (not (llvm:emit-object-file module asm-path))
           (begin (log:emit 'error 'compiler "llvm:emit-object-file failed")
                  (quit 1)))
@@ -307,9 +307,9 @@
 (define xtc:aot:compile-module
   (lambda (module-name module)
     (let* ((platform (sys:platform))
-           (tmp-dir (unix-or-Windows "/tmp/extempore/" (string-append (sys:command-output "echo %TEMP%") "\\extempore\\")))
-           (asm-path (string-append tmp-dir module-name (unix-or-Windows ".o" ".obj")))
-           (output-dir (sanitize-platform-path (string-append (sys:aot-cache-output-dir) "/")))
+           (tmp-dir (xtc:aot:unix-or-windows "/tmp/extempore/" (string-append (sys:command-output "echo %TEMP%") "\\extempore\\")))
+           (asm-path (string-append tmp-dir module-name (xtc:aot:unix-or-windows ".o" ".obj")))
+           (output-dir (xtc:aot:sanitize-platform-path (string-append (sys:aot-cache-output-dir) "/")))
            (output-shlib-path (string-append output-dir module-name
                                              (cond ((string=? platform "Linux") ".so")
                                                    ((string=? platform "OSX") ".dylib")
@@ -319,26 +319,26 @@
                           '()))
            (optimize-compiles? #t)
            (link-command
-            (unix-or-Windows (string-append
-                              (cond ((string=? platform "Linux")
-                                     (string-append "gcc "
-                                                    (if optimize-compiles? "-O3 -g" "-g -O0")
-                                                    " --shared -fPIC "))
-                                    ((string=? platform "OSX")
-                                     (string-append "clang "
-                                                    (if optimize-compiles? "-O3" "-g -O0")
-                                                    " -dynamiclib -undefined dynamic_lookup ")))
-                              asm-path
-                              " -o " output-shlib-path)
-                             (string-append
-                              "call link"
-                              " /MACHINE:x64 /DLL"
-                              " /OUT:" output-shlib-path
-                              " " (string-join link-libs " ")
-                              " msvcrt.lib legacy_stdio_definitions.lib "
-                              asm-path))))
+            (xtc:aot:unix-or-windows (string-append
+                                      (cond ((string=? platform "Linux")
+                                             (string-append "gcc "
+                                                            (if optimize-compiles? "-O3 -g" "-g -O0")
+                                                            " --shared -fPIC "))
+                                            ((string=? platform "OSX")
+                                             (string-append "clang "
+                                                            (if optimize-compiles? "-O3" "-g -O0")
+                                                            " -dynamiclib -undefined dynamic_lookup ")))
+                                      asm-path
+                                      " -o " output-shlib-path)
+                                     (string-append
+                                      "call link"
+                                      " /MACHINE:x64 /DLL"
+                                      " /OUT:" output-shlib-path
+                                      " " (string-join link-libs " ")
+                                      " msvcrt.lib legacy_stdio_definitions.lib "
+                                      asm-path))))
       (log:emit 'info 'compiler "Exporting module" asm-path)
-      (sys:command (string-append (unix-or-Windows "mkdir -p " "md ") tmp-dir))
+      (sys:command (string-append (xtc:aot:unix-or-windows "mkdir -p " "md ") tmp-dir))
       (if (not (llvm:emit-object-file module asm-path))
           (begin (log:emit 'error 'compiler "llvm:emit-object-file failed")
                  (quit 1)))
@@ -414,24 +414,24 @@
     (log:emit 'info 'compiler "Generic functions:" (hashtable-count *xtc:cache:genericfunc-cache*))
     (log:emit 'info 'compiler "Function specialisations:" (hashtable-count *xtc:cache:polyfunc-cache*))))
 
-(define-macro (unix-or-Windows unix-expr win-expr)
+(define-macro (xtc:aot:unix-or-windows unix-expr win-expr)
   (if (string=? (sys:platform) "Windows")
       win-expr unix-expr))
 
-(define Windows-convert-unix-path
+(define xtc:aot:windows-convert-unix-path
   (lambda (unix-path)
     (regex:replace-all unix-path  "/" "\\")))
 
-(define sanitize-platform-path
+(define xtc:aot:sanitize-platform-path
   (lambda (path)
     (if (string=? (sys:platform) "Windows")
-        (Windows-convert-unix-path path)
+        (xtc:aot:windows-convert-unix-path path)
         path)))
 
 ;; The DLLs xtlang binds, and those AOT compilation wrote to the cache dir,
 ;; on PATH: AOT-compiled DLLs import from each other, and the lib dir's
 ;; aot-cache/ is the DLL directory already (openDynamicLib, src/ffi/sys.cpp).
-(define Windows-add-libdir-to-PATH
+(define xtc:aot:windows-add-libdir-to-path
   (lambda ()
     (let ((path (sys:command-output "echo %PATH%"))
           (dirs (list (sys:lib-path "platform-shlibs") (sys:aot-cache-output-dir))))
@@ -443,7 +443,7 @@
 
 ;; do it!
 (if (string=? (sys:platform) "Windows")
-    (Windows-add-libdir-to-PATH))
+    (xtc:aot:windows-add-libdir-to-path))
 
 (define xtc:aot:compile-xtm-exe
   (lambda (file-path)
@@ -452,7 +452,7 @@
            (asdll? (if (sys:cmdarg "dll") #t #f))
            (file-no-extension (filename-strip-extension (filename-from-path file-path)))
            (aot-compilation-file (string-append file-no-extension ".exe"))
-           (in-file-port (open-input-file (sanitize-platform-path file-path))))
+           (in-file-port (open-input-file (xtc:aot:sanitize-platform-path file-path))))
       (set! *xtc:aot:current-output-port* #t) ;;(open-output-file aot-compilation-file))
       (set! *xtc:aot:func-defs-in-mod* '())
       (if (xtc:aot:currently-compiling?)
@@ -570,18 +570,18 @@
     (set! *xtc:aot:dll* #f)
     (let ((start-time (clock:clock))
           (in-file-port (or
-                         (open-input-file (sanitize-platform-path lib-path))
-                         (open-input-file (sanitize-platform-path (string-append (sys:share-dir) "/" lib-path))))))
+                         (open-input-file (xtc:aot:sanitize-platform-path lib-path))
+                         (open-input-file (xtc:aot:sanitize-platform-path (string-append (sys:share-dir) "/" lib-path))))))
       (if (not in-file-port)
-          (log:emit 'error 'compiler "no .xtm file at" (sanitize-platform-path lib-path))
+          (log:emit 'error 'compiler "no .xtm file at" (xtc:aot:sanitize-platform-path lib-path))
           (let* ((res (close-port in-file-port))
                  (libname (if (null? cache-name)
-                              (sanitize-platform-path (filename-from-path lib-path))
+                              (xtc:aot:sanitize-platform-path (filename-from-path lib-path))
                               (string-append (car cache-name) ".xtm")))
                  (libname-no-extension (string-append "xtm" (filename-strip-extension libname)))
-                 (output-dir (sanitize-platform-path (sys:aot-cache-output-dir)))
-                 (aot-compilation-file-path (sanitize-platform-path (string-append output-dir "/" libname)))
-                 (ll-path (sanitize-platform-path (string-append output-dir "/" libname-no-extension ".ll"))))
+                 (output-dir (xtc:aot:sanitize-platform-path (sys:aot-cache-output-dir)))
+                 (aot-compilation-file-path (xtc:aot:sanitize-platform-path (string-append output-dir "/" libname)))
+                 (ll-path (xtc:aot:sanitize-platform-path (string-append output-dir "/" libname-no-extension ".ll"))))
             (if (not (sys:load-preload-check (string->symbol libname-no-extension)))
                 (begin (log:emit 'error 'compiler "AOT-compilation file not written for" libname)
                        (close-port *xtc:aot:current-output-port*)
@@ -589,13 +589,13 @@
                 (begin
                   ;; if the preload check passes, create aot-cache dir
                   ;; if it doesn't exist
-                  (sys:command (string-append (unix-or-Windows "mkdir -p \"" "md \"") output-dir "\""))
+                  (sys:command (string-append (xtc:aot:unix-or-windows "mkdir -p \"" "md \"") output-dir "\""))
                   ;; remove old AOT file if present
                   (if (file-exists? aot-compilation-file-path)
-                      (sys:command (string-append (unix-or-Windows "rm " "DEL ") aot-compilation-file-path)))
+                      (sys:command (string-append (xtc:aot:unix-or-windows "rm " "DEL ") aot-compilation-file-path)))
                   ;; remove old LL file if present
                   (if (file-exists? ll-path)
-                      (sys:command (string-append (unix-or-Windows "rm " "DEL ") ll-path)))
+                      (sys:command (string-append (xtc:aot:unix-or-windows "rm " "DEL ") ll-path)))
                   ;; open output file, ready for writing
                   (set! *xtc:aot:current-output-port* (open-output-file aot-compilation-file-path))
                   (set! *xtc:aot:current-output-path* aot-compilation-file-path)
@@ -632,15 +632,15 @@
     (set! *xtc:aot:dll* #t)
     (let ((start-time (clock:clock))
           (in-file-port (or
-                         (open-input-file (sanitize-platform-path lib-path))
-                         (open-input-file (sanitize-platform-path (string-append (sys:share-dir) "/" lib-path))))))
+                         (open-input-file (xtc:aot:sanitize-platform-path lib-path))
+                         (open-input-file (xtc:aot:sanitize-platform-path (string-append (sys:share-dir) "/" lib-path))))))
       (if (not in-file-port)
-          (log:emit 'error 'compiler "no .xtm file at" (sanitize-platform-path lib-path))
+          (log:emit 'error 'compiler "no .xtm file at" (xtc:aot:sanitize-platform-path lib-path))
           (let* ((res (close-port in-file-port))
-                 (libname (sanitize-platform-path (filename-from-path lib-path)))
+                 (libname (xtc:aot:sanitize-platform-path (filename-from-path lib-path)))
                  (libname-no-extension (string-append "xtm" (filename-strip-extension libname)))
-                 (output-dir (sanitize-platform-path (sys:aot-cache-output-dir)))
-                 (aot-compilation-file-path (sanitize-platform-path (string-append output-dir "/" libname)))
+                 (output-dir (xtc:aot:sanitize-platform-path (sys:aot-cache-output-dir)))
+                 (aot-compilation-file-path (xtc:aot:sanitize-platform-path (string-append output-dir "/" libname)))
                  (original-opt-level (llvm:optimization-level)))
             (if (not (sys:load-preload-check (string->symbol libname-no-extension)))
                 (begin (log:emit 'error 'compiler "AOT-compilation file not written for" libname)
@@ -649,10 +649,10 @@
                 (begin
                   ;; if the preload check passes, create aot-cache dir
                   ;; if it doesn't exist
-                  (sys:command (string-append (unix-or-Windows "mkdir -p \"" "md \"") output-dir "\""))
+                  (sys:command (string-append (xtc:aot:unix-or-windows "mkdir -p \"" "md \"") output-dir "\""))
                   ;; remove old AOT file if present
                   (if (file-exists? aot-compilation-file-path)
-                      (sys:command (string-append (unix-or-Windows "rm " "DEL ") aot-compilation-file-path)))
+                      (sys:command (string-append (xtc:aot:unix-or-windows "rm " "DEL ") aot-compilation-file-path)))
                   ;; open output file, ready for writing
                   (set! *xtc:aot:current-output-port* (open-output-file aot-compilation-file-path))
                   (set! *xtc:aot:current-output-path* aot-compilation-file-path)

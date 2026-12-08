@@ -242,7 +242,7 @@
 ;; What xtmdoc knows of NAME, as an association list, or #f.
 (define (index:xtmdoc name)
   (let ((doc (*s7-catch* #t
-                         (lambda () (xtmdoc-documentation-function name))
+                         (lambda () (xtmdoc:documentation-function name))
                          (lambda (tag info) #f))))
     (and (pair? doc) (eq? (car doc) 'xtmdoc-docstring) (cdr doc))))
 
@@ -250,7 +250,7 @@
 (define (index:lambda-args form)
   (cond ((not (pair? form)) #f)
         ((and (eq? (car form) 'lambda) (pair? (cdr form)) (list? (cadr form)))
-         (xtmdoc-strip-arg-type-annotations (cadr form)))
+         (xtmdoc:strip-arg-type-annotations (cadr form)))
         (else (let loop ((rest form))
                 (and (pair? rest)
                      (or (index:lambda-args (car rest))

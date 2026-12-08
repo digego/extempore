@@ -448,13 +448,13 @@
           (else ast))))
 
 
-(define *anonlambdanum* 0)
+(define *xtc:desugar:anonlambdanum* 0)
 
 ;; no anonymous lambdas !!!
 (define xtc:desugar:lambda
   (lambda (ast)
-    (set! *anonlambdanum* (+ 1 *anonlambdanum*))
-    (let* ((fname (string->symbol (string-append "_anon_lambda_" (number->string *anonlambdanum*))))
+    (set! *xtc:desugar:anonlambdanum* (+ 1 *xtc:desugar:anonlambdanum*))
+    (let* ((fname (string->symbol (string-append "_anon_lambda_" (number->string *xtc:desugar:anonlambdanum*))))
            (expr (ast:make-lambda (ast:lambda-tag ast)
                                   (xtc:desugar:first-transform (ast:lambda-params ast) #t)
                                   (ast:make-begin (xtc:desugar:first-transform (ast:lambda-body-forms ast) #t)))))
@@ -517,7 +517,7 @@
                  (cdr ast)
                  (make-list-with-proc (length ast) (lambda (i) i))))))
 
-(define *xtm_mz_num* 0)
+(define *xtc:desugar:memzone-num* 0)
 
 ;; #150: a builtin type string like "[void,!v...]*" has a void return type
 ;; exactly when it opens with "[void" immediately followed by "," or "]".
@@ -575,11 +575,11 @@
                   )
                 void)
         (begin
-          (define resname (string->symbol (string-append "res" (number->string (modulo *xtm_mz_num* 100)))))
-          (define zonename (string->symbol (string-append "zone" (number->string (modulo *xtm_mz_num* 100)))))
-          (define newzname (string->symbol (string-append "newz" (number->string (modulo *xtm_mz_num* 100)))))
-          (define rescopyname (string->symbol (string-append "rescopy" (number->string (modulo *xtm_mz_num* 100)))))
-          (set! *xtm_mz_num* (+ *xtm_mz_num* 1))
+          (define resname (string->symbol (string-append "res" (number->string (modulo *xtc:desugar:memzone-num* 100)))))
+          (define zonename (string->symbol (string-append "zone" (number->string (modulo *xtc:desugar:memzone-num* 100)))))
+          (define newzname (string->symbol (string-append "newz" (number->string (modulo *xtc:desugar:memzone-num* 100)))))
+          (define rescopyname (string->symbol (string-append "rescopy" (number->string (modulo *xtc:desugar:memzone-num* 100)))))
+          (set! *xtc:desugar:memzone-num* (+ *xtc:desugar:memzone-num* 1))
           (if (or (> (length ast) 4)
                   (< (length ast) 3))
               (xtc:diagnostics:print-bad-arity-error ast))
@@ -788,7 +788,7 @@ automatically bound as a temporary variable, see `doloop'."
 Continue executing `body' forms until `test-expression' returns #f"
  '(test-expression body))
 
-(define *unique-polynum* 0)
+(define *xtc:desugar:unique-polynum* 0)
 
 (define *xtc:globals:mathintrinsicslist* '(sin cos ceil floor exp pow log log2 log10 sqrt fabs round trunc nearbyint fma exp2 powi))
 (define *xtc:globals:mathbinaryaritylist* '(* - / + % modulo bitwise-and bitwise-or bitwise-eor bitwise-shift-left bitwise-shift-right))
@@ -1057,10 +1057,10 @@ Continue executing `body' forms until `test-expression' returns #f"
                    ((and (symbol? head)
                          (or (xtc:cache:get-polyfunc-candidate-types (symbol->string head))
                              (xtc:cache:genericfunc-exists? head)))
-                    (set! *unique-polynum* (+ 1 *unique-polynum*))
+                    (set! *xtc:desugar:unique-polynum* (+ 1 *xtc:desugar:unique-polynum*))
                     (cons (string->symbol (string-append (symbol->string head)
                                                          "##"
-                                                         (number->string *unique-polynum*)))
+                                                         (number->string *xtc:desugar:unique-polynum*)))
                           (xtc:desugar:first-transform (ast:call-args ast) inbody?)))
                    ((and (symbol? head)
                          (string-contains? (symbol->string head) ":[")
