@@ -14,18 +14,21 @@ inline char* slurp_file(const char* path) {
         std::fclose(fp);
         return nullptr;
     }
-    long sz = std::ftell(fp);
+    const long sz = std::ftell(fp);
     if (sz < 0) {
         std::fclose(fp);
         return nullptr;
     }
-    std::rewind(fp);
+    if (std::fseek(fp, 0, SEEK_SET) != 0) {
+        std::fclose(fp);
+        return nullptr;
+    }
     char* buf = static_cast<char*>(std::malloc(static_cast<size_t>(sz) + 1));
     if (!buf) {
         std::fclose(fp);
         return nullptr;
     }
-    size_t got = std::fread(buf, 1, static_cast<size_t>(sz), fp);
+    const size_t got = std::fread(buf, 1, static_cast<size_t>(sz), fp);
     std::fclose(fp);
     if (got != static_cast<size_t>(sz)) {
         std::free(buf);

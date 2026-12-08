@@ -33,8 +33,7 @@
  *
  */
 
-#ifndef EXT_THREAD
-#define EXT_THREAD
+#pragma once
 
 #include <atomic>
 #include <thread>
@@ -54,7 +53,7 @@ namespace extemp {
 // finished (the xthread.xtm join-then-destroy pattern) returns immediately.
 class EXTThread {
   public:
-    typedef void* (*function_type)(void*);
+    using function_type = void* (*)(void*);
 
   private:
     function_type m_function;
@@ -118,5 +117,3 @@ class EXTThread {
 };
 
 }  // namespace extemp
-
-#endif

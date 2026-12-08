@@ -33,8 +33,7 @@
  *
  */
 
-#ifndef TASK_SCHEDULER_H
-#define TASK_SCHEDULER_H
+#pragma once
 
 #include "PriorityQueue.h"
 #include "EXTThread.h"
@@ -105,12 +104,12 @@ class TaskScheduler {
     // True when no task is waiting for its time, housekeeping aside, and none
     // is being handed to its process.
     bool quiescent() {
-        std::lock_guard<std::recursive_mutex> lock(m_queueMutex);
+        const std::lock_guard<std::recursive_mutex> lock(m_queueMutex);
         return m_queue.size() == m_housekeeping && m_dispatching.load() == 0;
     }
 
     void add(TaskI* Task) {
-        std::lock_guard<std::recursive_mutex> lock(m_queueMutex);
+        const std::lock_guard<std::recursive_mutex> lock(m_queueMutex);
         m_queue.add(Task);
         m_housekeeping += Task->isHousekeeping();
     }
@@ -135,4 +134,3 @@ class TaskScheduler {
 };
 
 }  // namespace extemp
-#endif

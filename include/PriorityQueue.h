@@ -33,8 +33,7 @@
  *
  */
 
-#ifndef PRIORITY_QUEUE_H
-#define PRIORITY_QUEUE_H
+#pragma once
 
 // #define _DEBUG_QUEUE_
 
@@ -57,7 +56,7 @@ template <typename T> class PriorityQueue {
             return time != Other.time ? time > Other.time : added > Other.added;
         }
     };
-    typedef std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> queue_type;
+    using queue_type = std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>>;
 
   private:
     queue_type m_queue;
@@ -97,4 +96,3 @@ template <typename T> class PriorityQueue {
 };
 
 }  // namespace extemp
-#endif

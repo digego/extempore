@@ -95,7 +95,9 @@ template <typename Fn> inline void forEachIdentifier(std::string_view text, Fn f
         return std::isalpha(static_cast<unsigned char>(c)) || c == '_' || c == '$' || c == '.' ||
                c == '-';
     };
-    auto isBody = [&](char c) { return isStart(c) || std::isdigit(static_cast<unsigned char>(c)); };
+    const auto isBody = [&](char c) {
+        return isStart(c) || std::isdigit(static_cast<unsigned char>(c));
+    };
     for (size_t i = 0; i + 1 < text.size(); ++i) {
         if ((text[i] != '@' && text[i] != '%') || !isStart(text[i + 1])) {
             continue;
@@ -112,11 +114,11 @@ template <typename Fn> inline void forEachIdentifier(std::string_view text, Fn f
 // The name of the function a "declare ..." or "define ..." line introduces
 // (between '@' and '('), or empty.
 inline std::string_view functionName(std::string_view line) {
-    size_t at = line.find('@');
+    const size_t at = line.find('@');
     if (at == std::string_view::npos) {
         return {};
     }
-    size_t paren = line.find('(', at);
+    const size_t paren = line.find('(', at);
     if (paren == std::string_view::npos) {
         return {};
     }
@@ -137,17 +139,17 @@ inline OwnNames ownNames(std::string_view ir) {
             return;
         }
         if (line[0] == '%') {  // "%Name = type ..."
-            size_t eq = line.find(" = type ");
+            const size_t eq = line.find(" = type ");
             if (eq != std::string_view::npos) {
                 names.types.emplace(line.substr(1, eq - 1));
             }
-        } else if (line.substr(0, 7) == "declare" || line.substr(0, 6) == "define") {
-            std::string_view name = functionName(line);
+        } else if (line.starts_with("declare") || line.starts_with("define")) {
+            const std::string_view name = functionName(line);
             if (!name.empty()) {
                 names.funcs.emplace(name);
             }
         } else if (line[0] == '@') {  // "@name = ..."
-            size_t eq = line.find(" = ");
+            const size_t eq = line.find(" = ");
             if (eq != std::string_view::npos) {
                 names.globals.emplace(line.substr(1, eq - 1));
             }
@@ -161,16 +163,16 @@ inline OwnNames ownNames(std::string_view ir) {
 // types, so they are captured from the source text.
 inline void captureTypeDefs(Entries& entries, std::string_view ir) {
     forEachLine(ir, [&](std::string_view line) {
-        size_t start = line.find_first_not_of(" \t");
-        size_t end = line.find_last_not_of(" \t");
+        const size_t start = line.find_first_not_of(" \t");
+        const size_t end = line.find_last_not_of(" \t");
         if (start == std::string_view::npos) {
             return;
         }
-        std::string_view trimmed = line.substr(start, end - start + 1);
+        const std::string_view trimmed = line.substr(start, end - start + 1);
         if (trimmed.size() < 2 || trimmed[0] != '%') {
             return;
         }
-        size_t eq = trimmed.find(" = type ");
+        const size_t eq = trimmed.find(" = type ");
         if (eq != std::string_view::npos) {
             add(entries.types, std::string(trimmed.substr(1, eq - 1)), std::string(trimmed) + "\n");
         }
@@ -185,7 +187,7 @@ inline void captureExternalGlobals(Entries& entries, std::string_view ir) {
         if (line.size() < 2 || line[0] != '@') {
             return;
         }
-        size_t ext = line.find(" = external global ");
+        const size_t ext = line.find(" = external global ");
         if (ext != std::string_view::npos) {
             add(entries.globals, std::string(line.substr(1, ext - 1)), std::string(line) + "\n");
         }
@@ -208,8 +210,8 @@ inline void captureDeclaresAndDefines(Entries& entries, std::string_view text) {
             }
             return;
         }
-        const bool isDeclare = line.substr(0, 8) == "declare ";
-        const bool isDefine = line.substr(0, 7) == "define ";
+        const bool isDeclare = line.starts_with("declare ");
+        const bool isDefine = line.starts_with("define ");
         if (!isDeclare && !isDefine) {
             return;
         }
@@ -250,14 +252,14 @@ inline std::string select(const Entries& entries, std::string_view ir) {
         // Include the entry for `name` from `map` (if any, and not already
         // included), queueing the identifiers its text references. Returns
         // whether the map has the name at all.
-        auto include = [&](const std::map<std::string, std::string>& map,
-                           std::set<std::string>& chosen,
-                           const std::unordered_set<std::string>& ownSet) {
-            auto it = map.find(name);
+        const auto include = [&](const std::map<std::string, std::string>& map,
+                                 std::set<std::string>& chosen,
+                                 const std::unordered_set<std::string>& ownSet) {
+            const auto it = map.find(name);
             if (it == map.end()) {
                 return false;
             }
-            if (!ownSet.count(name) && chosen.insert(name).second) {
+            if (!ownSet.contains(name) && chosen.insert(name).second) {
                 forEachIdentifier(it->second, consider);
             }
             return true;
@@ -269,8 +271,8 @@ inline std::string select(const Entries& entries, std::string_view ir) {
         include(entries.globals, globals, own.globals);
     }
     std::string preamble;
-    auto emit = [&](const std::map<std::string, std::string>& map,
-                    const std::set<std::string>& names) {
+    const auto emit = [&](const std::map<std::string, std::string>& map,
+                          const std::set<std::string>& names) {
         for (const auto& n : names) {
             preamble += map.at(n);
         }

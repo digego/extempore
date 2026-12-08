@@ -56,7 +56,7 @@ user_cache_root(const std::function<std::string(const char*)>& getenv) {
     return home.empty() ? std::filesystem::path()
                         : std::filesystem::path(home) / "Library" / "Caches";
 #else
-    if (const auto xdg = getenv("XDG_CACHE_HOME"); !xdg.empty()) {
+    if (auto xdg = getenv("XDG_CACHE_HOME"); !xdg.empty()) {
         return xdg;
     }
     const auto home = getenv("HOME");

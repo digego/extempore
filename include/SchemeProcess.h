@@ -33,8 +33,7 @@
  *
  */
 
-#ifndef SCHEME_PROCESS_H
-#define SCHEME_PROCESS_H
+#pragma once
 
 #include "SchemeS7.h"
 #include "SchemeS7Private.h"
@@ -59,7 +58,7 @@ namespace extemp {
 
 class SchemeTask {
   public:
-    enum class Type {
+    enum class Type : uint8_t {
         REPL,
         SCHEME_CALLBACK,
         DESTROY_ENV,
@@ -79,7 +78,7 @@ class SchemeTask {
 
   public:
     SchemeTask(uint64_t Time, uint64_t MaxDuration, void* Ptr, const std::string& Label,
-               Type TaskType, void* Ptr2 = 0)
+               Type TaskType, void* Ptr2 = nullptr)
         : m_time(Time), m_maxDuration(MaxDuration), m_ptr(Ptr), m_label(Label), m_type(TaskType),
           m_ptr2(Ptr2) {}
 
@@ -105,7 +104,7 @@ class SchemeTask {
 
 class SchemeProcess {
   private:
-    typedef std::queue<SchemeTask> task_queue_type;
+    using task_queue_type = std::queue<SchemeTask>;
     static const unsigned SCHEME_OUTPORT_STRING_LENGTH = 256;
 
   private:
@@ -176,7 +175,7 @@ class SchemeProcess {
     // so the consumer's emptiness checks must take the same lock too, or they
     // race the push() on the deque's internals.
     bool taskQueueEmpty() {
-        std::lock_guard<std::recursive_mutex> lock(m_guardMutex);
+        const std::lock_guard<std::recursive_mutex> lock(m_guardMutex);
         return m_taskQueue.empty();
     }
     void resetOutportString() {
@@ -300,5 +299,3 @@ class SchemeObj {
 };
 
 }  // namespace extemp
-
-#endif

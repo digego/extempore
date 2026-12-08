@@ -33,8 +33,7 @@
  *
  */
 
-#ifndef _SCHEME_FFI_H
-#define _SCHEME_FFI_H
+#pragma once
 
 #include "SchemeS7.h"
 #include "SchemeS7Private.h"
@@ -52,5 +51,3 @@ void initSchemeFFI(scheme* Scheme);
 }  // namespace ffi
 
 }  // namespace extemp
-
-#endif

@@ -1,5 +1,4 @@
-#ifndef _SCHEME_S7_H
-#define _SCHEME_S7_H
+#pragma once
 
 #include <cstdio>
 #include <cstring>
@@ -172,5 +171,3 @@ class ScmRuntimeError : public std::exception {
     std::string msg;
     pointer p;
 };
-
-#endif

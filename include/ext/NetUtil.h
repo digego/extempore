@@ -43,7 +43,7 @@ inline uint32_t resolve_ipv4(const char* host) {
     struct addrinfo* res = nullptr;
     if (getaddrinfo(host, nullptr, &hints, &res) != 0 || !res)
         return 0;
-    uint32_t addr = reinterpret_cast<sockaddr_in*>(res->ai_addr)->sin_addr.s_addr;
+    const uint32_t addr = reinterpret_cast<sockaddr_in*>(res->ai_addr)->sin_addr.s_addr;
     freeaddrinfo(res);
     return addr;
 }

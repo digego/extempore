@@ -46,7 +46,7 @@ namespace extemp {
 
 class SchemeREPL {
   private:
-    typedef std::unordered_map<std::string, SchemeREPL*> repls_type;
+    using repls_type = std::unordered_map<std::string, SchemeREPL*>;
 
     static const int BUFLENGTH = 1024;
 

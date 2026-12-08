@@ -43,7 +43,7 @@ inline bool address_is_valid(std::string_view Address) {
     if (Address.empty() || Address.front() != '/' || Address.size() > 1024) {
         return false;
     }
-    for (char c : Address) {
+    for (char const c : Address) {
         if (!address_char_ok(static_cast<unsigned char>(c))) {
             return false;
         }
@@ -59,8 +59,8 @@ inline std::string scheme_string_literal(std::string_view Str) {
     std::string out;
     out.reserve(Str.size() + 2);
     out.push_back('"');
-    for (char ch : Str) {
-        auto c = static_cast<unsigned char>(ch);
+    for (char const ch : Str) {
+        const auto c = static_cast<unsigned char>(ch);
         if (c == '\\' || c == '"') {
             out.push_back('\\');
             out.push_back(static_cast<char>(c));

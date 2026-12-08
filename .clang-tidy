@@ -49,4 +49,7 @@ CheckOptions:
   misc-const-correctness.AnalyzePointers: false
   # Namespaces are the only names whose case is checked.
   readability-identifier-naming.NamespaceCase: lower_case
-HeaderFilterRegex: '^.*/(src|include)/(?!s7|linenoise).*'
+# The vendored headers are left out. (LLVM's regex has no lookahead, so the
+# exclusion needs its own option.)
+HeaderFilterRegex: '.*/(src|include)/.*'
+ExcludeHeaderFilterRegex: '.*/(include/s7\.h|src/linenoise/.*|src/oscpp/.*)'

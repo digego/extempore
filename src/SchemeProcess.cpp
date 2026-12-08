@@ -541,7 +541,7 @@ void* SchemeProcess::taskImpl() {
                 delete obj;
             } break;
             case SchemeTask::Type::EXTEMPORE_CALLBACK: {
-                auto s(reinterpret_cast<_llvm_callback_struct_*>(task.getPtr()));
+                auto s(reinterpret_cast<llvm_callback_struct_*>(task.getPtr()));
                 s->fptr(s->dat, s->zone);
             } break;
             case SchemeTask::Type::NREPL:

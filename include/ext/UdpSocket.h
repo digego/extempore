@@ -48,7 +48,7 @@ class UdpSocket {
     // Non-blocking, broadcast-capable UDP socket, unbound. Sending only.
     bool open() {
         close();
-        Handle handle = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        const Handle handle = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
         if (handle == INVALID) {
             return false;
         }

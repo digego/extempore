@@ -33,8 +33,7 @@
  *
  */
 
-#ifndef _SCHEME_FFI_REGISTRY_H
-#define _SCHEME_FFI_REGISTRY_H
+#pragma once
 
 #include "SchemeS7.h"
 #include "SchemeS7Private.h"
@@ -100,5 +99,3 @@ inline void ffiPrintError(std::string_view Message) {
 }  // namespace ffi
 
 }  // namespace extemp
-
-#endif

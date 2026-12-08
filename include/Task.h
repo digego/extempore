@@ -33,8 +33,7 @@
  *
  */
 
-#ifndef IMP_TASK_H
-#define IMP_TASK_H
+#pragma once
 
 #include <cstdint>
 #include <functional>
@@ -115,4 +114,3 @@ template <typename T = int> class Task : public TaskI {
 };
 
 }  // namespace extemp
-#endif

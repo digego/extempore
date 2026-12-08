@@ -1,5 +1,4 @@
-#ifndef _SCHEME_S7_PRIVATE_H
-#define _SCHEME_S7_PRIVATE_H
+#pragma once
 
 #include "SchemeS7.h"
 #include "EXTThread.h"
@@ -22,7 +21,7 @@ struct scheme {
 
     extemp::SchemeProcess* m_process;
 
-    typedef std::set<pointer> env_type;
+    using env_type = std::set<pointer>;
     env_type imp_env;
 
     pointer value;
@@ -170,5 +169,3 @@ inline void* argCptr(scheme* Scheme, pointer Args, int ArgN) {
     }
     return cptr_value(p);
 }
-
-#endif

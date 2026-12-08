@@ -49,13 +49,11 @@
 #include "llvm/ExecutionEngine/Orc/ThreadSafeModule.h"
 #include "llvm/Support/Error.h"
 
-struct _llvm_callback_struct_ {
+struct llvm_callback_struct_ {
     void (*fptr)(void*, llvm_zone_t*);
     void* dat;
     llvm_zone_t* zone;
 };
-
-struct closure_address_table;
 
 ///////////////////////////////////////////////////
 // this added for dogdy continuations support

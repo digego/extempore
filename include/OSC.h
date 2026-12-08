@@ -33,8 +33,7 @@
  *
  */
 
-#ifndef OSC_H
-#define OSC_H
+#pragma once
 
 #include "UNIV.h"
 #include <cstdio>
@@ -152,5 +151,3 @@ class OSC {
 };
 
 }  // namespace extemp
-
-#endif

@@ -33,8 +33,7 @@
  *
  */
 
-#ifndef UNIV_H
-#define UNIV_H
+#pragma once
 
 #include <atomic>
 #include <cstdint>
@@ -59,7 +58,7 @@
 
 struct scheme;
 struct s7_cell;
-typedef struct s7_cell* pointer;
+using pointer = struct s7_cell*;
 
 extern "C" {
 
@@ -178,5 +177,3 @@ extern "C" inline double getRealTime() {
     return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch())
         .count();
 }
-
-#endif

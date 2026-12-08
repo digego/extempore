@@ -33,8 +33,7 @@
  *
  */
 
-#ifndef _AUDIO_DEVICE_H
-#define _AUDIO_DEVICE_H
+#pragma once
 
 #include <portaudio.h>
 
@@ -52,18 +51,18 @@
 #include "EXTThread.h"
 #include "ext/AudioTap.h"
 
-typedef float SAMPLE;
+using SAMPLE = float;
 
-typedef SAMPLE (*dsp_f_ptr)(void*, void*, SAMPLE, uint64_t, uint64_t, const SAMPLE*);
-typedef SAMPLE (*dsp_f_ptr_sum)(void*, void*, SAMPLE*, uint64_t, uint64_t, const SAMPLE*);
+using dsp_f_ptr = SAMPLE (*)(void*, void*, SAMPLE, uint64_t, uint64_t, const SAMPLE*);
+using dsp_f_ptr_sum = SAMPLE (*)(void*, void*, SAMPLE*, uint64_t, uint64_t, const SAMPLE*);
 
-typedef SAMPLE (*closure_fn_type)(SAMPLE, uint64_t, uint64_t, const SAMPLE*);
+using closure_fn_type = SAMPLE (*)(SAMPLE, uint64_t, uint64_t, const SAMPLE*);
 
 namespace extemp {
 
 class AudioDevice {
   public:
-    typedef void* (*closure_getter_fn_type)();
+    using closure_getter_fn_type = void* (*)();
 
     static const unsigned MAX_RT_AUDIO_THREADS = 16;
 
@@ -216,7 +215,7 @@ class AudioDevice {
     // at which reclaiming it is provably safe. A dsp:set! is a human-scale
     // event, so the handful of small structs a session retires costs nothing.
     template <class Mutation> void publishDspState(Mutation&& Mutate) {
-        std::lock_guard<std::mutex> lock(m_dspPublishMutex);
+        const std::lock_guard<std::mutex> lock(m_dspPublishMutex);
         auto* next = new DspState(*m_dspState.load(std::memory_order_relaxed));
         Mutate(*next);
         m_dspState.store(next, std::memory_order_release);
@@ -238,4 +237,3 @@ class AudioDevice {
 };
 
 }  // namespace extemp
-#endif
