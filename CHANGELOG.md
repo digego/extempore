@@ -86,6 +86,10 @@ the rest of `analogue_midi.xtm`) are now `analogue_osc1_cc` and so on, and
 dlogue's `default_drum`, `default_snare` and `default_cym` are `dl_default_drum`
 and so on.
 
+The `xtmdoc` build target and its JSON export are gone. Nothing read the file,
+and the target failed on a build without the graphics libraries. Editors get
+docstrings and argument lists from the language server.
+
 An eval which only logs a warning has worked: `extempore send` exits 0 for it
 (it used to exit 1), and an editor on the language server shows the warning
 beside the value. One which logs an error has failed, as before, and nREPL now

@@ -90,7 +90,6 @@ and `ctest -L install` tests it. Code that reads the AOT cache goes through
 ```bash
 cmake --build build --target aot_core            # AOT compile the core stdlib
 cmake --build build --target clean_aot           # delete build/libs/aot-cache
-cmake --build build --target xtmdoc              # generate docs
 cmake --build build --target tidy                # clang-tidy; CI fails on any finding
 cmake --build build --target format              # clang-format the C++ (CI runs format-check)
 build/extempore --no-audio                       # run without audio

@@ -723,12 +723,3 @@ add_custom_target(clean_aot
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/extras/cmake/tests.cmake)
 
-##########
-# xtmdoc #
-##########
-
-add_custom_target(xtmdoc
-    COMMAND extempore exec extras/xtmdoc-export.xtm -- --out=/tmp/xtmdoc.json
-    COMMENT "Generating xtmdoc output in /tmp/xtmdoc.json"
-    VERBATIM)
-add_dependencies(xtmdoc extempore)
