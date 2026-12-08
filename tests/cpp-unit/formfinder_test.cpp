@@ -135,12 +135,17 @@ TEST(FormFinder, DefinitionsAreNamed) {
 (println 'not-a-definition)
 (bind-val gain SAMPLE 0.5)
 (define sys:tempo 120)
+(bind-func static svf_lp:[float,float]*
+  (lambda (x) x))
+(bind-func static
+  (lambda (x) x))
 )xtm";
     const auto defs = definitions(text);
-    ASSERT_EQ(defs.size(), 8u);
-    const char* names[] = {"osc", "tempo", "play", "Pair", "printf", "twice", "gain", "sys:tempo"};
-    const char* heads[] = {"bind-func", "define",       "define",   "bind-type",
-                           "bind-lib",  "define-macro", "bind-val", "define"};
+    ASSERT_EQ(defs.size(), 9u);
+    const char* names[] = {"osc",   "tempo", "play",      "Pair",  "printf",
+                           "twice", "gain",  "sys:tempo", "svf_lp"};
+    const char* heads[] = {"bind-func",    "define",   "define", "bind-type", "bind-lib",
+                           "define-macro", "bind-val", "define", "bind-func"};
     for (std::size_t i = 0; i < defs.size(); ++i) {
         EXPECT_EQ(defs[i].name, names[i]);
         EXPECT_EQ(defs[i].head, heads[i]);

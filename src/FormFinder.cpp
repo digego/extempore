@@ -189,6 +189,11 @@ std::vector<Definition> definitions(std::string_view Text) {
         if (!token(begin, end)) {
             continue;
         }
+        // (bind-func static name ...) says how the function is compiled first
+        if (head == "bind-func" && Text.substr(begin, end - begin) == "static" &&
+            !token(begin, end)) {
+            continue;
+        }
         std::string_view name = Text.substr(begin, end - begin);
         // an xtlang name may have its type after it; a Scheme name is all name
         if (!head.starts_with("define")) {
