@@ -689,6 +689,14 @@
                                (cons (pc:relative starting-pitch (car steps) pc) (car args)))))))
 
 
+;; The harmony the note-level libraries share: set-chord and fixed-chord
+;; (libs/core/instruments-scm.xtm) set it, and the pattern language's scale, qnt,
+;; rel and chrd read it.
+(define *root* 0)
+(define *chord* '(36 60 63 67))
+(define *scale* (pc:scale 0 'aeolian))
+
+
 (define ivl:melody-by-ivl
   (lambda (starting-pitch ivls . args)
     "A melody which starts on starting-pitch and moves by each of ivls in turn, in
@@ -811,6 +819,19 @@
 
 (define __ -1) ;; rest
 
+;; d1 to d8 are also the studio's pattern slots (libs/studio/pattern.xtm), which
+;; keep the names when the studio is loaded.
+(if (not (defined? '*xtmlib-studio-pattern-loaded*))
+    (begin
+      (define d1 (- 62 36))
+      (define d2 (- 62 24))
+      (define d3 (- 62 12))
+      (define d4 62)
+      (define d5 (+ 62 12))
+      (define d6 (+ 62 24))
+      (define d7 (+ 62 36))
+      (define d8 (+ 62 48))))
+
 (define c0 (- 60 48))
 (define c#0 (- 61 48))
 (define db0 (- 61 48))
@@ -833,7 +854,6 @@
 (define c1 (- 60 36))
 (define c#1 (- 61 36))
 (define db1 (- 61 36))
-(define d1 (- 62 36))
 (define d#1 (- 63 36))
 (define eb1 (- 63 36))
 (define e1 (- 64 36))
@@ -852,7 +872,6 @@
 (define c2 (- 60 24))
 (define c#2 (- 61 24))
 (define db2 (- 61 24))
-(define d2 (- 62 24))
 (define d#2 (- 63 24))
 (define eb2 (- 63 24))
 (define e2 (- 64 24))
@@ -871,7 +890,6 @@
 (define c3 (- 60 12))
 (define c#3 (- 61 12))
 (define db3 (- 61 12))
-(define d3 (- 62 12))
 (define d#3 (- 63 12))
 (define eb3 (- 63 12))
 (define e3 (- 64 12))
@@ -890,7 +908,6 @@
 (define c4 60)
 (define c#4 61)
 (define db4 61)
-(define d4 62)
 (define d#4 63)
 (define eb4 63)
 (define e4 64)
@@ -909,7 +926,6 @@
 (define c5 (+ 60 12))
 (define c#5 (+ 61 12))
 (define db5 (+ 61 12))
-(define d5 (+ 62 12))
 (define d#5 (+ 63 12))
 (define eb5 (+ 63 12))
 (define e5 (+ 64 12))
@@ -928,7 +944,6 @@
 (define c6 (+ 60 24))
 (define c#6 (+ 61 24))
 (define db6 (+ 61 24))
-(define d6 (+ 62 24))
 (define d#6 (+ 63 24))
 (define eb6 (+ 63 24))
 (define e6 (+ 64 24))
@@ -947,7 +962,6 @@
 (define c7 (+ 60 36))
 (define c#7 (+ 61 36))
 (define db7 (+ 61 36))
-(define d7 (+ 62 36))
 (define d#7 (+ 63 36))
 (define eb7 (+ 63 36))
 (define e7 (+ 64 36))
@@ -966,7 +980,6 @@
 (define c8 (+ 60 48))
 (define c#8 (+ 61 48))
 (define db8 (+ 61 48))
-(define d8 (+ 62 48))
 (define d#8 (+ 63 48))
 (define eb8 (+ 63 48))
 (define e8 (+ 64 48))

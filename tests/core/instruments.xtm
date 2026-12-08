@@ -95,9 +95,15 @@
 (xtmtest-result (fixed-chord 60 3 0 '- 'i) '(60 63 67) "fixed-chord")
 (xtmtest-result (fixed-chord 60 3 0 '- 'i '(0 2)) '(60 67) "fixed-chord-by-index")
 
-;; set-chord sets what the pattern language reads, and leaves the names it
-;; shares with the pattern language's functions alone
-(define test-scale-before scale)
+;; set-chord sets what the pattern language reads
 (set-chord 0 '- 'i7)
 (xtmtest-result (list *root* *chord* *scale*) '(0 (0 3 7 10) (0 2 3 5 7 8 10)) "set-chord")
-(xtmtest-result (eq? scale test-scale-before) #t "set-chord-leaves-scale-alone")
+
+;; the instruments define no scale or chord, and set-chord sets none: those are
+;; the pattern languages' functions, which an instrument library must leave alone
+(xtmtest-result (begin (sys:load "libs/core/pattern-language.xtm" 'quiet)
+                       (sys:load "libs/core/instruments-scm.xtm" 'quiet)
+                       (set-chord 0 '- 'i7)
+                       (procedure? scale))
+                #t
+                "instruments-leave-the-pattern-languages-scale")

@@ -291,17 +291,9 @@
 ;; Some list manipulation bits and pieces.
 (define filter
   (lambda (pred lst)
+    "The elements of lst for which pred is true: (filter odd? '(1 2 3 4 5)) is (1 3 5)."
     (foldr (lambda (x acc)
              (if (apply pred (list x)) (cons x acc) acc))
-           (list)
-           lst)))
-
-(define flatten
-  (lambda (lst)
-    (foldr (lambda (x acc)
-             (if (list? x)
-                 (append (flatten x) acc)
-                 (cons x acc)))
            (list)
            lst)))
 

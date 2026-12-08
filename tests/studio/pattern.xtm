@@ -200,3 +200,11 @@
 (xtmtest-result (events (late '(<0 1/4>) '(a b)) 1 2) '((5/4 7/4 a) (7/4 9/4 b)) "late-takes-a-pattern")
 (xtmtest-result (values-of (every '(<2 3>) rev '(a b)) 0 1) '(b a) "every-takes-a-pattern")
 (xtmtest-result (length (events (degrade-by '(0 1) '(a a a a)))) 2 "degrade-by-takes-a-pattern")
+
+;; d1 to d8 stay the pattern slots when a library which loads pc_ivl.xtm (any of
+;; the core instruments) comes after the studio: pc_ivl.xtm has notes of those
+;; names
+(xtmtest-result (begin (sys:load "libs/core/pc_ivl.xtm" 'quiet)
+                       (list (procedure? d1) (procedure? d8) d#1 c1))
+                '(#t #t 27 24)
+                "pc_ivl-leaves-the-pattern-slots")

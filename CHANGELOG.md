@@ -71,6 +71,16 @@ error). `set-chord` sets `*root*`, `*chord*` and `*scale*`, which the pattern
 language reads; it used to set `root`, `chord` and `scale`, and so replaced the
 pattern language's `scale` function.
 
+Libraries no longer take each other's names. `libs/core/instruments.xtm` doesn't
+define `scale`, `root`, `key` and `chord` (nothing read them, and loading it
+replaced the pattern languages' `scale` and `chord` functions). Loading
+`libs/core/pc_ivl.xtm` after the studio leaves `d1` to `d8` as the pattern
+slots; without the studio they are still the notes. `*root*`, `*chord*` and
+`*scale*` are defined once, in `pc_ivl.xtm`, with the values the pattern
+language gave them. `pattern-language.xtm` no longer defines `bd2`, `bd3`,
+`bd4`, `mt2`, `ht2`, `rc2`, `rc3` and `ma2`: `pc_ivl.xtm`'s drum numbers of
+those names always replaced them.
+
 An eval which only logs a warning has worked: `extempore send` exits 0 for it
 (it used to exit 1), and an editor on the language server shows the warning
 beside the value. One which logs an error has failed, as before, and nREPL now

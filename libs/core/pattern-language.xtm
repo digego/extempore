@@ -174,9 +174,6 @@
 
 ;; short forms for convenience
 (define bd 36) ;; bass drum
-(define bd2 53)
-(define bd3 59)
-(define bd4 65)
 (define rs 37) ;; rim shot
 (define sn 38) ;; snare
 (define sn2 62)
@@ -186,29 +183,20 @@
 (define ch2 44)
 (define ch3 60)
 (define mt 43) ;; mid tom
-(define mt2 47)
 (define ht 45) ;; high tom
-(define ht2 48)
 (define oh 46) ;; open hat
 (define rc 49) ;; ride cymbol
-(define rc2 55)
-(define rc3 64)
 (define wb 50) ;; wood block
 (define wb2 63)
 (define ma 51) ;; maraccas
-(define ma2 52)
 (define cb 61) ;; cow bell
 
 ;; ok, here's some pitch class helpers
 
 (sys:load "libs/core/pc_ivl.xtm")
 
-;; global variables harmony/melody variables
-(define *root* 0) ;; root
-(define *chord* '(36 60 63 67)) ;; chord
-(define *scale* (pc:scale 0 'aeolian)) ;; scale
-
-;; scale, qnt and rel take an optional *scale* argument
+;; scale, qnt and rel take an optional *scale* argument (*root*, *chord* and
+;; *scale* are defined in pc_ivl.xtm)
 (define get-scale-stepsize
   (lambda (args)
     (cond ((null? args) 1)
@@ -354,14 +342,6 @@
     "The num elements of lst starting at position at, counting from 0: (sub 2 1 '(a b c
      d)) is (b c)."
     (cl:butnthcdr num (cl:nthcdr at lst))))
-
-(define filter
-  (lambda (pred lst)
-    "The elements of lst for which pred is true: (filter odd? '(1 2 3 4 5)) is (1 3 5)."
-    (foldr (lambda (x acc)
-             (if (apply pred (list x)) (cons x acc) acc))
-           (list)
-           lst)))
 
 (define take-while
   (lambda (pred lst)
