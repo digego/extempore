@@ -90,6 +90,11 @@ The `xtmdoc` build target and its JSON export are gone. Nothing read the file,
 and the target failed on a build without the graphics libraries. Editors get
 docstrings and argument lists from the language server.
 
+`extempore compile --exe` and its `--link` option are gone, with the
+`native_app`, `native_app_with_xtm` and `native_dll` examples. Building an
+executable from xtlang had stopped working: it linked against a `libextempore`
+which the build no longer makes. The old `--compile` option says so too.
+
 An eval which only logs a warning has worked: `extempore send` exits 0 for it
 (it used to exit 1), and an editor on the language server shows the warning
 beside the value. One which logs an error has failed, as before, and nREPL now

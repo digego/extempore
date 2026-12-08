@@ -107,11 +107,14 @@ TEST(CommandLine, RenderNeedsAnOutputAndADuration) {
 }
 
 TEST(CommandLine, CompileOptions) {
-    const auto inv = parse({"compile", "--exe", "a.xtm", "--attr", "+avx", "--attr", "+fma"});
+    const auto inv = parse({"compile", "a.xtm", "--name", "b", "--attr", "+avx", "--attr", "+fma"});
     EXPECT_TRUE(inv.error.empty()) << inv.error;
     EXPECT_EQ(inv.all("attr").size(), 2u);
-    EXPECT_FALSE(parse({"compile", "a.xtm", "--link", "-lm"}).error.empty());
-    EXPECT_FALSE(parse({"compile", "--exe", "a.xtm", "--name", "b"}).error.empty());
+    // it built executables once
+    EXPECT_NE(parse({"compile", "--exe", "a.xtm"}).error.find("--exe is gone"), std::string::npos);
+    EXPECT_NE(parse({"compile", "a.xtm", "--link", "-lm"}).error.find("--link is gone"),
+              std::string::npos);
+    EXPECT_NE(parse({"--compile", "app.xtm"}).error.find("--compile is gone"), std::string::npos);
 }
 
 TEST(CommandLine, BufferTakesAFileAndAnEdit) {
@@ -215,10 +218,6 @@ TEST(CommandLine, OldModeOptionsBecomeTheSubcommandWhichReplacesThem) {
     EXPECT_EQ(inv.command, Command::Render);
     EXPECT_EQ(inv.files, std::vector<std::string>{"a.xtm"});
     EXPECT_EQ(inv.get("o"), "a.wav");
-
-    inv = parse({"--compile", "app.xtm"});
-    EXPECT_EQ(inv.command, Command::Compile);
-    EXPECT_TRUE(inv.has("exe"));
 
     EXPECT_EQ(parse({"--print-devices"}).command, Command::Devices);
 }

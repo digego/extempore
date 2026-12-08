@@ -525,7 +525,7 @@
             (if (and *xtc:globals:compile* compile-stub?)
                 (begin (xtc:codegen:queue-ir-for-compilation stub-ir)
                        (xtc:codegen:queue-ir-for-compilation native-ir)
-                       (if (and scheme-stub-valid? *xtc:globals:scheme-stubs*)
+                       (if scheme-stub-valid?
                            (xtc:codegen:queue-ir-for-compilation scheme-stub-ir) #t)))
             (if *xtc:globals:print*
                 (println '----------------------------compiling 'callback----------------------------------->))

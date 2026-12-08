@@ -282,8 +282,6 @@
 ;; --------
 ;;
 (define *xtc:cache:closure-cache* (make-hashtable 512))
-;; insertion-order list of closure names for AOT init ordering
-(define *xtc:cache:closure-cache-order* '())
 ;;
 ;; each entry maps name -> #(type docstring zone-size body)
 
@@ -303,9 +301,7 @@
               (if (equal? t type)
                   #t
                   (xtc:diagnostics:print-already-bound-error closure-name (xtc:cache:get-closure-type closure-name))))
-            (begin
-              (hashtable-set! *xtc:cache:closure-cache* closure-name (vector type docstring zone-size body))
-              (set! *xtc:cache:closure-cache-order* (cons closure-name *xtc:cache:closure-cache-order*)))))))
+            (hashtable-set! *xtc:cache:closure-cache* closure-name (vector type docstring zone-size body))))))
 
 (define xtc:cache:get-closure-type
   (lambda (closure-name)
@@ -447,7 +443,6 @@
             ("exit" . #((213 -1 4) "" ())) ;; libc
             ("expm1" . #((213 0 0) "" ())) ;; libm
             ("expm1f" . #((213 1 1) "" ())) ;; libm
-            ("extempore_init" . #((213 4 4 208))) ;; libextempore
             ("extitoa" . #((213 108 2) "" ())) ;; xtlang (for kinect only?)
             ("fclose" . #((213 4 108) "" ())) ;; libc
             ("fdim" . #((213 0 0 0) "" ())) ;; libm

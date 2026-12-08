@@ -576,7 +576,7 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
     } break;
     case Command::Compile:
         univ::MODE = univ::Mode::Compile;
-        univ::EXT_LOADBASE = false;  // a library loads what it needs; an executable never has base
+        univ::EXT_LOADBASE = false;  // a library loads what it needs
         settings.exit_when_done = true;
         if (const auto arch = Inv.get("arch")) {
             univ::ARCH = std::string(*arch);
@@ -587,16 +587,7 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
         for (const auto attr : Inv.all("attr")) {
             univ::ATTRS.emplace_back(attr);
         }
-        if (Inv.has("exe")) {
-            // xtc:aot:compile-xtm-exe reads these two with sys:cmdarg
-            if (const auto link = Inv.get("link")) {
-                univ::CMDPARAMS["link"] = std::string(*link);
-            }
-            if (Inv.has("dll")) {
-                univ::CMDPARAMS["dll"] = "";
-            }
-            settings.initexpr = "(xtc:aot:compile-xtm-exe " + scheme_string(file) + ")";
-        } else if (Inv.has("dll")) {
+        if (Inv.has("dll")) {
             settings.initexpr = "(xtc:aot:compile-xtm-file " + scheme_string(file) + " #t)";
         } else if (const auto name = Inv.get("name")) {
             settings.initexpr = "(xtc:aot:compile-xtm-file " + scheme_string(file) + " #f " +

@@ -142,14 +142,12 @@ const std::vector<Subcommand>& subcommands() {
              {"seed", Kind::Whole, "N", "seed for the random number generators [0]"},
          }),
          1, 1},
-        {Command::Compile, "compile", "compile FILE [--exe]",
-         "compile a library ahead of time into the cache, or --exe an executable",
+        {Command::Compile, "compile", "compile FILE",
+         "compile a library ahead of time into the cache",
          with(
              {
-                 {"exe", Kind::Flag, "", "build a native executable"},
                  {"name", Kind::Text, "NAME", "name the cache entry NAME, not after the file"},
                  {"dll", Kind::Flag, "", "build a shared library"},
-                 {"link", Kind::Text, "LIBS", "with --exe: extra arguments for the linker"},
                  {"arch", Kind::Text, "ARCH", "target architecture [this host's]"},
                  {"cpu", Kind::Text, "CPU", "target CPU [this host's]"},
                  {"attr", Kind::Text, "ATTR", "a target attribute; may be given more than once",
@@ -260,9 +258,12 @@ struct Removed {
     std::string_view name;
     std::string_view reason;
 };
-constexpr std::array<Removed, 2> kRemoved{{
+constexpr std::array<Removed, 5> kRemoved{{
     {"timediv", "the scheduler's time division is no longer an option"},
     {"runtime", "use --share-dir"},
+    {"compile", "extempore no longer builds native executables"},
+    {"exe", "extempore no longer builds native executables"},
+    {"link", "extempore no longer builds native executables"},
 }};
 
 // The old mode options, and what to type instead of each.
@@ -271,12 +272,11 @@ struct OldMode {
     std::string_view now;
     bool takesValue = true;
 };
-enum : std::uint8_t { kRun, kEval, kBatch, kCompile, kOutfile, kDevices };
-constexpr std::array<OldMode, 6> kOldModes{{
+enum : std::uint8_t { kRun, kEval, kBatch, kOutfile, kDevices };
+constexpr std::array<OldMode, 5> kOldModes{{
     {"--run", "extempore FILE"},
     {"--eval", "extempore -e EXPR"},
     {"--batch", "extempore exec -e EXPR (add --wait if the code ends by calling (quit))"},
-    {"--compile", "extempore compile --exe FILE"},
     {"--audio-outfile", "extempore render FILE -o OUT.wav --duration SECONDS"},
     {"--print-devices", "extempore devices", false},
 }};
@@ -397,17 +397,12 @@ std::optional<Rewritten> rewriteOldModes(std::span<const std::string_view> Args)
     const auto& run = given[kRun];
     const auto& eval = given[kEval];
     const auto& batch = given[kBatch];
-    const auto& compile = given[kCompile];
     const auto& outfile = given[kOutfile];
     bool session = false;
-    if (int(run.has_value()) + int(eval.has_value()) + int(batch.has_value()) +
-            int(compile.has_value()) >
-        1) {
-        result.error = "give one of --run, --eval, --batch and --compile";
+    if (int(run.has_value()) + int(eval.has_value()) + int(batch.has_value()) > 1) {
+        result.error = "give one of --run, --eval and --batch";
     } else if (given[kDevices]) {
         result.args = {"devices"};
-    } else if (compile) {
-        result.args = {"compile", "--exe", *compile};
     } else if (outfile && run) {
         result.args = {"render", *run, "-o", *outfile};
     } else if (outfile) {
@@ -603,14 +598,6 @@ Invocation parseCurrent(std::span<const std::string_view> Args) {
             return fail("--duration must be more than 0");
         }
         break;
-    case Command::Compile:
-        if (inv.has("exe") && inv.has("name")) {
-            return fail("--name is for a library, not with --exe");
-        }
-        if (inv.has("link") && !inv.has("exe")) {
-            return fail("--link needs --exe");
-        }
-        break;
     case Command::Send:
         if (inv.has("file") && !inv.files.empty()) {
             return fail("extempore send takes code or --file (one of them)");
@@ -647,6 +634,7 @@ Invocation parseCurrent(std::span<const std::string_view> Args) {
             return fail("--repl talks to the nREPL server, so not with --no-nrepl");
         }
         break;
+    case Command::Compile:
     case Command::Repl:
     case Command::Lsp:
     case Command::Status:
