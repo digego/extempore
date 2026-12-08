@@ -26,8 +26,10 @@ was written, in the colours of
 [tree-sitter-extempore](https://github.com/extemporelang/tree-sitter-extempore)'s
 highlights, under a line for each of the three before it. Each eval sits behind
 a thin bar in a colour for whoever sent it, so two people's (or a person's and
-an agent's) can be told apart. It uses block characters in 24-bit colour, so it
-runs in a pane of the terminal you perform in. It needs
+an agent's) can be told apart. Where the code has a lane's name, the name is
+underlined in the lane's colour and lit as each of the lane's events starts,
+which shows the code that is sounding. It uses block characters in 24-bit
+colour, so it runs in a pane of the terminal you perform in. It needs
 [uv](https://docs.astral.sh/uv/), which builds the grammar the first time the
 display runs, and for that a C compiler.
 

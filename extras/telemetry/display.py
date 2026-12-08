@@ -14,7 +14,8 @@ output, a lane for each name which has events (a function which is being called
 back, a pattern), and the code as it is evaluated: the newest eval as it was
 written, in the colours of tree-sitter-extempore's highlights, under a line for
 each of the few before it, each with a bar in the colour of whoever sent it.
-Run it in a terminal pane:
+A lane's name is underlined in the lane's colour wherever the code has it, and
+lit with the lane as each event starts. Run it in a terminal pane:
 
     extras/telemetry/display.py
 
@@ -84,6 +85,8 @@ MAX_EVENTS = 512  # in one lane
 
 RESET = "\x1b[0m"
 ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+UNDERLINE = "\x1b[4m"
+PLAIN = "\x1b[24m"
 DIM = "\x1b[38;2;110;110;120m"
 BRIGHT = "\x1b[38;2;230;230;235m"
 GOOD = "\x1b[38;2;120;200;140m"
@@ -460,25 +463,91 @@ def byte_colours(code: bytes) -> list[str]:
     return colours
 
 
-@functools.lru_cache(maxsize=4)
-def code_lines(code: str) -> list[list[tuple[str, str]]]:
-    """Code as lines of (colour, text) runs. It is asked for on every frame,
-    and worked out once."""
+# A string, a comment or an atom, which is how the reader divides code: an atom
+# ends at a bracket, a double quote, a semicolon or whitespace.
+TOKENS = re.compile(
+    rb'"(?:\\.|[^"\\])*"?|;[^\n]*|#\|.*?(?:\|#|\Z)|[^\s()";]+', re.DOTALL
+)
+
+
+def byte_atoms(code: bytes) -> list[str | None]:
+    """For each byte of some code, the atom it is part of, if it is part of
+    one: what a lane could be named after. The quote before a quoted symbol
+    is no part of it."""
+    atoms: list[str | None] = [None] * len(code)
+    for token in TOKENS.finditer(code):
+        if token.group().startswith((b'"', b";", b"#|")):
+            continue
+        name = token.group().lstrip(b"'`,@")
+        atoms[token.end() - len(name) : token.end()] = [
+            name.decode("utf-8", "replace")
+        ] * len(name)
+    return atoms
+
+
+@functools.lru_cache(maxsize=MAX_EVALS)
+def code_lines(code: str) -> list[list[tuple[str, str, str | None]]]:
+    """Code as lines of (colour, text, atom) runs, where a run which is an
+    atom has it and any other has None. It is asked for on every frame, and
+    worked out once."""
     data = tidy(code).encode()
-    colours = byte_colours(data)
-    lines: list[list[tuple[str, str]]] = []
+    marks = list(zip(byte_colours(data), byte_atoms(data)))
+    lines: list[list[tuple[str, str, str | None]]] = []
     offset = 0
     for line in data.split(b"\n"):
-        runs: list[tuple[str, str]] = []
+        runs: list[tuple[str, str, str | None]] = []
         start = 0
         for at in range(1, len(line) + 1):
-            if at == len(line) or colours[offset + at] != colours[offset + start]:
+            if at == len(line) or marks[offset + at] != marks[offset + start]:
                 text = line[start:at].decode("utf-8", "replace")
-                runs.append((colours[offset + start], text))
+                runs.append((marks[offset + start][0], text, marks[offset + start][1]))
                 start = at
         lines.append(runs)
         offset += len(line) + 1
     return lines
+
+
+def tinted(
+    runs: list[tuple[str, str, str | None]], tints: dict[str, str]
+) -> list[tuple[str, str]]:
+    """The runs as (colour, text), with each atom which is a lane's name in
+    that lane's colour."""
+    return [(tints.get(atom, tint), text) for tint, text, atom in runs]
+
+
+def summary_runs(
+    lines: list[list[tuple[str, str, str | None]]], tints: dict[str, str], width: int
+) -> list[tuple[str, str]]:
+    """The start of some code as one line of (colour, text) runs: dim but for
+    the lanes' names, each stretch of whitespace one space, and no more of it
+    than it takes to fill the width."""
+    runs: list[tuple[str, str]] = []
+    plain = ""
+    length = 0
+
+    def flush() -> None:
+        nonlocal plain, length
+        text = re.sub(r"\s+", " ", plain)
+        text = text.lstrip() if not runs else text
+        if text:
+            runs.append((DIM, text))
+            length += len(text)
+        plain = ""
+
+    for line in lines:
+        for _, text, atom in line:
+            if atom in tints:
+                flush()
+                runs.append((tints[atom], text))
+                length += len(text)
+            else:
+                plain += text
+        plain += "\n"
+        if length + len(re.sub(r"\s+", " ", plain)) > width + 1:
+            break
+    plain = plain.rstrip()
+    flush()
+    return runs
 
 
 def clip_runs(runs: list[tuple[str, str]], width: int) -> str:
@@ -490,7 +559,11 @@ def clip_runs(runs: list[tuple[str, str]], width: int) -> str:
             kept.append((tint, text[:room]))
             room -= len(text[:room])
         runs = [*kept, (DIM, "…" if width > 0 else "")]
-    return "".join(tint + text for tint, text in runs if text)
+    return "".join(
+        tint + text + (PLAIN if tint.startswith(UNDERLINE) else "")
+        for tint, text in runs
+        if text
+    )
 
 
 EVAL_MARKS = {"running": ("…", BUSY), "ok": ("✓", GOOD), "error": ("✗", BAD)}
@@ -502,23 +575,28 @@ def client_bar(entry: Eval) -> str:
     return shade(entry.colour, 1.0) + "▎" if entry.colour else " "
 
 
-def eval_summary(entry: Eval, width: int) -> str:
+def eval_summary(entry: Eval, width: int, tints: dict[str, str]) -> str:
     """One line for an eval which is no longer the newest: its client's bar,
     its mark, the start of its code and, if it went wrong, how."""
     mark, tint = EVAL_MARKS.get(entry.status, ("?", DIM))
     room = width - 3
     failed = entry.status == "error" and entry.detail
-    code = clip(one_line(entry.code), room // 2 if failed else room)
-    row = f"{client_bar(entry)}{tint}{mark} {DIM}{code}"
+    code_room = room // 2 if failed else room
+    code = summary_runs(code_lines(entry.code), tints, code_room)
+    row = f"{client_bar(entry)}{tint}{mark} {clip_runs(code, code_room)}"
     if failed:
-        row += f"  {BAD}{clip(one_line(entry.detail), room - len(code) - 2)}"
+        used = min(sum(len(text) for _, text in code), code_room)
+        row += f"  {BAD}{clip(one_line(entry.detail), room - used - 2)}"
     return row
 
 
-def eval_rows(evals: list[Eval], width: int, height: int) -> list[str]:
+def eval_rows(
+    evals: list[Eval], width: int, height: int, tints: dict[str, str]
+) -> list[str]:
     """The newest eval as it was written, with a line for what went wrong if
     it failed, under a line each for the few before it. They sit at the
-    bottom, each row behind its client's bar."""
+    bottom, each row behind its client's bar. tints has the colour for each
+    lane's name."""
     if not evals or height <= 0:
         return [""] * max(height, 0)
     *older, newest = evals
@@ -527,14 +605,14 @@ def eval_rows(evals: list[Eval], width: int, height: int) -> list[str]:
     code = code_lines(newest.code)
     room = max(min(NEWEST_ROWS, height - (1 if failed else 0)), 1)
     bar = client_bar(newest)
-    rows = [clip_runs(runs, width - 3) for runs in code[:room]]
+    rows = [clip_runs(tinted(runs, tints), width - 3) for runs in code[:room]]
     if len(code) > room > 1:
         rows[-1] = f"{DIM}… {len(code) - room + 1} more lines"
     rows = [f"{bar}{tint}{mark} {rows[0]}"] + [f"{bar}  {row}" for row in rows[1:]]
     if failed:
         rows.append(f"{bar}  {BAD}{clip(one_line(newest.detail), width - 3)}")
     before = older[len(older) - min(OLDER_EVALS, len(older), height - len(rows)) :]
-    rows = [eval_summary(entry, width) for entry in before] + rows
+    rows = [eval_summary(entry, width, tints) for entry in before] + rows
     return [""] * (height - len(rows)) + rows[:height]
 
 
@@ -597,6 +675,14 @@ def timeline(lane: Lane, width: int, clock: int, rate: int) -> str:
     return "".join(cells)
 
 
+def lane_tint(lane: Lane, clock: int, rate: int) -> str:
+    """The colour of a lane's name: the lane's, lit as each event starts."""
+    started = [start for start, _ in lane.events if start <= clock]
+    since = (clock - max(started)) / rate if started else FLASH_SECONDS
+    lit = max(1.0 - since / FLASH_SECONDS, 0.0)
+    return shade(lane.colour, 0.6 + 0.9 * lit)
+
+
 def lane_rows(
     lanes: list[Lane], width: int, height: int, clock: int, rate: int
 ) -> list[str]:
@@ -612,10 +698,7 @@ def lane_rows(
     strip_width = width - name_width - 1 - (args_width + 1 if args_width else 0)
     rows = []
     for lane in shown:
-        started = [start for start, _ in lane.events if start <= clock]
-        since = (clock - max(started)) / rate if started else FLASH_SECONDS
-        lit = max(1.0 - since / FLASH_SECONDS, 0.0)
-        row = shade(lane.colour, 0.6 + 0.9 * lit) + clip(lane.name, name_width).ljust(
+        row = lane_tint(lane, clock, rate) + clip(lane.name, name_width).ljust(
             name_width
         )
         if args_width:
@@ -651,7 +734,13 @@ def frame(state: State | None, width: int, height: int, port: int) -> str:
         lines += lane_rows(
             lanes, width, height - len(lines) - 3, state.clock, state.rate
         )
-        lines += eval_rows(state.evals, width, height - len(lines))
+        # in the code, a lane's name is underlined and in the colour its lane
+        # has it in
+        tints = {
+            lane.name: UNDERLINE + lane_tint(lane, state.clock, state.rate)
+            for lane in lanes
+        }
+        lines += eval_rows(state.evals, width, height - len(lines), tints)
     # Home, then each line and a clear to its end: nothing is erased before it
     # is redrawn, so there is nothing to flicker. A line which fills the width
     # leaves the cursor on its last column, where a clear would take the last

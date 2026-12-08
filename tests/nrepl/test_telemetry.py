@@ -776,6 +776,59 @@ class Display(unittest.TestCase):
         self.assertEqual(lines[-2], f"   … {42 - rows + 1} more lines")
         self.assertEqual(lines[-1], "   5 is no pair")
 
+    def test_a_lanes_name_in_the_code_has_the_lanes_colour(self) -> None:
+        display = self.display
+        loop = (
+            "(define (bass-loop beat)\n"
+            "  (callback (*metro* beat) 'bass-loop (+ beat 1)))"
+        )
+        # nothing here is the lane's name: a longer atom, a string, a comment
+        other = '(define bass-loop-2 "bass-loop") ; bass-loop'
+        state = self.evals((loop, "ok", ""), (other, "ok", ""), (loop, "ok", ""))
+        state.clock, state.rate = 48000, 48000
+        display.apply(state, "/extempore/event", ["bass-loop", 2 * 48000, 0])
+        lane = state.lanes["bass-loop"]
+
+        def named(clock: int) -> str:
+            return (
+                display.UNDERLINE
+                + display.lane_tint(lane, clock, 48000)
+                + "bass-loop"
+                + display.PLAIN
+            )
+
+        frame = display.frame(state, 100, 24, 7770)
+        rows = frame.split("\r\n")
+        # where it is defined and where it is called back, and once in the
+        # line for the same code before
+        self.assertEqual([row.count(named(48000)) for row in rows[-4:]], [2, 0, 1, 1])
+        self.assertEqual(
+            plain_lines(frame)[-4:],
+            [
+                " ✓ (define (bass-loop beat) (callback (*metro* beat) 'bass-loop (+ beat 1)))",
+                ' ✓ (define bass-loop-2 "bass-loop") ; bass-loop',
+                " ✓ (define (bass-loop beat)",
+                "     (callback (*metro* beat) 'bass-loop (+ beat 1)))",
+            ],
+        )
+        # it is lit as the lane's event starts, with the lane's own name
+        state.clock = 2 * 48000
+        self.assertNotEqual(named(2 * 48000), named(48000))
+        lit = display.frame(state, 100, 24, 7770)
+        self.assertEqual(lit.count(named(2 * 48000)), 4)
+        self.assertIn(display.lane_tint(lane, 2 * 48000, 48000) + "bass-loop", lit)
+
+    def test_a_line_for_an_eval_has_no_more_than_its_room(self) -> None:
+        code = "(begin\n" + "".join(f"  (step {n})\n" for n in range(400)) + ")"
+        state = self.evals((code, "error", "went wrong " * 20), ("(after)", "ok", ""))
+        display = self.display
+        display.apply(state, "/extempore/event", ["step", 0, 0])
+        for width in (20, 61, 110):
+            row = plain_lines(display.frame(state, width, 24, 7770))[-2]
+            self.assertEqual(len(row), width)
+            self.assertTrue(row.startswith(" ✗ (begin "), row)
+            self.assertIn("…  went w", row)
+
     @unittest.skipUnless(
         importlib.util.find_spec("tree_sitter_extempore"),
         "needs the display's own dependencies (uv run --script installs them)",
