@@ -137,7 +137,7 @@ static void install_signal_handlers() {
     if (sigaction(SIGTERM, &sa, nullptr) != 0) {
         extemp::log::warn("can't catch SIGTERM");
     }
-    extemp::HangReport::install();
+    extemp::hang_report::install();
 }
 
 #endif
@@ -198,7 +198,7 @@ bool set_whole(const extemp::cli::Invocation& Inv, std::string_view Name, T& Out
 // extempore test with several files: each runs in a process of its own, so no
 // file's result depends on the ones before it.
 int run_test_files(const extemp::cli::Invocation& Inv) {
-    const std::string self = extemp::UNIV::executable_file();
+    const std::string self = extemp::univ::executable_file();
     if (self.empty()) {
         std::cerr << "extempore: can't find the extempore executable to run each test file with"
                   << std::endl;
@@ -312,7 +312,7 @@ void print_greeting() {
 // subcommands only what goes wrong; then EXTEMPORE_LOG, then -q and -v.
 void configure_logging(const extemp::cli::Invocation& Inv) {
     using namespace extemp;
-    const bool session = UNIV::MODE == UNIV::Mode::Session;
+    const bool session = univ::MODE == univ::Mode::Session;
     log::Settings logging;
     logging.filter.base = session ? log::Level::Info : log::Level::Warning;
     if (const char* spec = std::getenv("EXTEMPORE_LOG")) {
@@ -431,14 +431,14 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
         settings.sharedir = std::string(*dir);
     }
     if (Inv.has("no-base")) {
-        UNIV::EXT_LOADBASE = false;
+        univ::EXT_LOADBASE = false;
     }
-    bool ok = set_whole(Inv, "opt-level", EXTLLVM::OPTIMIZATION_LEVEL) &&
-              set_whole(Inv, "sample-rate", UNIV::SAMPLE_RATE) &&
-              set_whole(Inv, "channels", UNIV::CHANNELS) &&
-              set_whole(Inv, "frames", UNIV::NUM_FRAMES) &&
-              set_whole(Inv, "in-channels", UNIV::IN_CHANNELS);
-    if (ok && (UNIV::SAMPLE_RATE == 0 || UNIV::NUM_FRAMES == 0 || UNIV::CHANNELS == 0)) {
+    bool ok = set_whole(Inv, "opt-level", jit::OPTIMIZATION_LEVEL) &&
+              set_whole(Inv, "sample-rate", univ::SAMPLE_RATE) &&
+              set_whole(Inv, "channels", univ::CHANNELS) &&
+              set_whole(Inv, "frames", univ::NUM_FRAMES) &&
+              set_whole(Inv, "in-channels", univ::IN_CHANNELS);
+    if (ok && (univ::SAMPLE_RATE == 0 || univ::NUM_FRAMES == 0 || univ::CHANNELS == 0)) {
         std::cerr << "extempore: --sample-rate, --frames and --channels must be more than 0"
                   << std::endl;
         ok = false;
@@ -448,7 +448,7 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
         return ParseResult::Exit;
     }
     for (const auto& [name, value] : Inv.scriptArgs) {
-        UNIV::CMDPARAMS[name] = value;
+        univ::CMDPARAMS[name] = value;
     }
     const std::string file = Inv.files.empty() ? std::string() : Inv.files.front();
     settings.file = file;
@@ -477,15 +477,15 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
                 }
             }
         };
-        device("device", UNIV::AUDIO_DEVICE, UNIV::AUDIO_DEVICE_NAME);
-        device("in-device", UNIV::AUDIO_IN_DEVICE, UNIV::AUDIO_IN_DEVICE_NAME);
+        device("device", univ::AUDIO_DEVICE, univ::AUDIO_DEVICE_NAME);
+        device("in-device", univ::AUDIO_IN_DEVICE, univ::AUDIO_IN_DEVICE_NAME);
         int latency = 0;
         if (!set_whole(Inv, "latency", latency)) {
             status = 2;
             return ParseResult::Exit;
         }
-        UNIV::AUDIO_OUTPUT_LATENCY = latency / 1000.0;
-        UNIV::AUDIO_NONE = Inv.has("no-audio");
+        univ::AUDIO_OUTPUT_LATENCY = latency / 1000.0;
+        univ::AUDIO_NONE = Inv.has("no-audio");
         if (Inv.has("realtime")) {
 #ifdef _WIN32
             SetPriorityClass(GetCurrentProcess(), REALTIME_PRIORITY_CLASS);
@@ -531,16 +531,16 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
             settings.telemetry_host = std::string(*host);
         }
         if (Inv.has("no-legacy-server")) {
-            UNIV::LEGACY_SERVER = false;
+            univ::LEGACY_SERVER = false;
         }
     } break;
     case Command::Exec:
-        UNIV::MODE = UNIV::Mode::Exec;
+        univ::MODE = univ::Mode::Exec;
         settings.exit_when_done = !Inv.has("wait");
         settings.initexpr = file.empty() ? std::string(Inv.get("e").value_or("")) : load(file);
         break;
     case Command::Test: {
-        UNIV::MODE = UNIV::Mode::Test;
+        univ::MODE = univ::Mode::Test;
         std::string report;
         if (const auto dir = Inv.get("junit")) {
             std::error_code ec;
@@ -556,37 +556,37 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
         settings.initexpr = "(xtmtest-run-tests " + scheme_string(file) + " #t #t" + report + ")";
     } break;
     case Command::Render: {
-        UNIV::MODE = UNIV::Mode::Render;
-        UNIV::AUDIO_OUTFILE_PATH = std::string(Inv.get("o").value_or(""));
-        UNIV::AUDIO_OUTFILE_DURATION =
+        univ::MODE = univ::Mode::Render;
+        univ::AUDIO_OUTFILE_PATH = std::string(Inv.get("o").value_or(""));
+        univ::AUDIO_OUTFILE_DURATION =
             std::strtod(std::string(Inv.get("duration").value_or("0")).c_str(), nullptr);
-        UNIV::SEEDED = true;
-        if (!set_whole(Inv, "seed", UNIV::SEED)) {
+        univ::SEEDED = true;
+        if (!set_whole(Inv, "seed", univ::SEED)) {
             status = 2;
             return ParseResult::Exit;
         }
         settings.initexpr = load(file);
     } break;
     case Command::Compile:
-        UNIV::MODE = UNIV::Mode::Compile;
-        UNIV::EXT_LOADBASE = false;  // a library loads what it needs; an executable never has base
+        univ::MODE = univ::Mode::Compile;
+        univ::EXT_LOADBASE = false;  // a library loads what it needs; an executable never has base
         settings.exit_when_done = true;
         if (const auto arch = Inv.get("arch")) {
-            UNIV::ARCH = std::string(*arch);
+            univ::ARCH = std::string(*arch);
         }
         if (const auto cpu = Inv.get("cpu")) {
-            UNIV::CPU = std::string(*cpu);
+            univ::CPU = std::string(*cpu);
         }
         for (const auto attr : Inv.all("attr")) {
-            UNIV::ATTRS.emplace_back(attr);
+            univ::ATTRS.emplace_back(attr);
         }
         if (Inv.has("exe")) {
             // xtc:aot:compile-xtm-exe reads these two with sys:cmdarg
             if (const auto link = Inv.get("link")) {
-                UNIV::CMDPARAMS["link"] = std::string(*link);
+                univ::CMDPARAMS["link"] = std::string(*link);
             }
             if (Inv.has("dll")) {
-                UNIV::CMDPARAMS["dll"] = "";
+                univ::CMDPARAMS["dll"] = "";
             }
             settings.initexpr = "(xtc:aot:compile-xtm-exe " + scheme_string(file) + ")";
         } else if (Inv.has("dll")) {
@@ -610,8 +610,8 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
     }
 
     // only a session and a render have an audio device (the render's is a file)
-    if (UNIV::MODE != UNIV::Mode::Session && UNIV::MODE != UNIV::Mode::Render) {
-        UNIV::AUDIO_NONE = true;
+    if (univ::MODE != univ::Mode::Session && univ::MODE != univ::Mode::Render) {
+        univ::AUDIO_NONE = true;
     }
     configure_logging(Inv);
     return ParseResult::Continue;
@@ -639,42 +639,42 @@ EXPORT int extempore_init(int argc, char** argv) {
     if (apply_invocation(extemp::cli::parse(args), settings, status) == ParseResult::Exit) {
         return status;
     }
-    extemp::UNIV::resolve_dirs(settings.sharedir);
+    extemp::univ::resolve_dirs(settings.sharedir);
     if (!settings.file.empty()) {
         // sys:load looks in the working directory, then in the share dir
         std::error_code ec;
         const std::filesystem::path file(settings.file);
         if (!std::filesystem::exists(file, ec) &&
-            !std::filesystem::exists(std::filesystem::path(extemp::UNIV::SHARE_DIR) / file, ec)) {
+            !std::filesystem::exists(std::filesystem::path(extemp::univ::SHARE_DIR) / file, ec)) {
             std::cerr << "extempore: can't find " << settings.file << std::endl;
             return 2;
         }
     }
     const int primary_port = settings.primary_port;
     const int utility_port = primary_port - 1;
-    const bool session = extemp::UNIV::MODE == extemp::UNIV::Mode::Session;
+    const bool session = extemp::univ::MODE == extemp::univ::Mode::Session;
 #ifdef _WIN32
     // on Windows with MCJIT we need to add "-elf" to the target triple, see
     // http://lists.cs.uiuc.edu/pipermail/llvmdev/2013-December/068407.html
-    if (extemp::UNIV::ARCH.empty()) {
-        extemp::UNIV::ARCH = llvm::sys::getProcessTriple() + "-elf";
+    if (extemp::univ::ARCH.empty()) {
+        extemp::univ::ARCH = llvm::sys::getProcessTriple() + "-elf";
     }
 #endif
 
-    if (extemp::UNIV::AUDIO_NONE) {
-        if (extemp::UNIV::TIME_DIVISION == 1) {
-            extemp::UNIV::TIME_DIVISION = 4;
+    if (extemp::univ::AUDIO_NONE) {
+        if (extemp::univ::TIME_DIVISION == 1) {
+            extemp::univ::TIME_DIVISION = 4;
         }
-        extemp::TaskScheduler::I()->setFrames(extemp::UNIV::NUM_FRAMES);
+        extemp::TaskScheduler::I()->setFrames(extemp::univ::NUM_FRAMES);
     }
     // an offline render runs the scheduler itself, from its render thread
-    if (extemp::UNIV::MODE != extemp::UNIV::Mode::Render) {
+    if (extemp::univ::MODE != extemp::univ::Mode::Render) {
         extemp::TaskScheduler::I()->start();
     }
     if (session) {
         print_greeting();
     }
-    extemp::EXTLLVM::initLLVM();
+    extemp::jit::initLLVM();
 #ifdef __APPLE__
     // we need to instantiate NSApp before potentially
     // calling something OSXy (like a window) inside
@@ -683,7 +683,7 @@ EXPORT int extempore_init(int argc, char** argv) {
     // never exits - do that below
     [NSApplication sharedApplication];
 #endif
-    if (!extemp::UNIV::AUDIO_NONE) {
+    if (!extemp::univ::AUDIO_NONE) {
         extemp::AudioDevice* dev = extemp::AudioDevice::I();
         dev->start();
     } else if (session) {
@@ -695,14 +695,14 @@ EXPORT int extempore_init(int argc, char** argv) {
     // process with _Exit, so they are deliberately leaked rather than owned.
     if (!session) {
         // every subcommand: a single process, no servers, no utility process
-        auto* primary = new extemp::SchemeProcess(extemp::UNIV::SHARE_DIR, primary_name,
+        auto* primary = new extemp::SchemeProcess(extemp::univ::SHARE_DIR, primary_name,
                                                   primary_port, false, settings.initexpr);
         extemp::AudioDevice::startFileDriver();
         if (settings.exit_when_done) {
             std::thread([] {
                 const std::atomic<bool> never{false};
                 extemp::SchemeProcess::waitAllDone(never);
-                extemp::SchemeFFI::exitExtempore(extemp::UNIV::failed() ? 1 : 0);
+                extemp::ffi::exitExtempore(extemp::univ::failed() ? 1 : 0);
             }).detach();
         }
         primary->start(true);  // this will not return
@@ -711,13 +711,13 @@ EXPORT int extempore_init(int argc, char** argv) {
 
     // a session: utility + primary processes with server threads
     auto* utility =
-        new extemp::SchemeProcess(extemp::UNIV::SHARE_DIR, utility_name, utility_port, false);
+        new extemp::SchemeProcess(extemp::univ::SHARE_DIR, utility_name, utility_port, false);
     if (!utility->start()) {
         extemp::log::error("the utility process failed to start");
         extemp::log::flush();
         exit(1);
     }
-    auto* primary = new extemp::SchemeProcess(extemp::UNIV::SHARE_DIR, primary_name, primary_port,
+    auto* primary = new extemp::SchemeProcess(extemp::univ::SHARE_DIR, primary_name, primary_port,
                                               false, settings.initexpr);
 
     // The default port being taken (usually by another extempore) costs only

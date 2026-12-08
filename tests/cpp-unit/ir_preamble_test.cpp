@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-using namespace extemp::IRPreamble;
+using namespace extemp::ir_preamble;
 
 namespace {
 
@@ -75,9 +75,9 @@ TEST(IRPreamble, CaptureTypeDefsAndExternalGlobals) {
     EXPECT_EQ(e.types.at("mzone"), "%mzone = type {i8*}\n");
     EXPECT_EQ(e.types.size(), 2u);
 
-    captureExternalGlobals(e, "@TIME = external global i64 ; extemp::UNIV::TIME\n"
+    captureExternalGlobals(e, "@TIME = external global i64 ; extemp::univ::TIME\n"
                               "@foo_var = dllexport global [1 x i8*] [ i8* null ]\n");
-    EXPECT_EQ(e.globals.at("TIME"), "@TIME = external global i64 ; extemp::UNIV::TIME\n");
+    EXPECT_EQ(e.globals.at("TIME"), "@TIME = external global i64 ; extemp::univ::TIME\n");
     EXPECT_EQ(e.globals.size(), 1u);
 
     // first definition wins

@@ -179,14 +179,14 @@ void* audioCallbackMT(void* Args) {
     // worker: initMTAudio() publishes them before starting us and refuses to
     // change them afterwards.
     auto cache_wrapper(device->getDspState()->wrapper);
-    auto zone(extemp::EXTZones::llvm_peek_zone_stack());
+    auto zone(extemp::zones::llvm_peek_zone_stack());
     const std::span<SAMPLE> slice(device->getMTOutSlice(idx));
-    const size_t blockSamples = size_t(UNIV::CHANNELS) * UNIV::NUM_FRAMES;
+    const size_t blockSamples = size_t(univ::CHANNELS) * univ::NUM_FRAMES;
     SAMPLE* outbufs[2] = {slice.data(), slice.data() + blockSamples};
     const std::span<SAMPLE> inbuf(device->getMTInBuffer());
     // per-worker scratch buffer for one frame of input, sized once before the
     // realtime loop so the loop stays allocation-free
-    std::vector<SAMPLE> indata(UNIV::IN_CHANNELS);
+    std::vector<SAMPLE> indata(univ::IN_CHANNELS);
     const bool zerolatency = device->getDspState()->zeroLatency;
     bool toggle = false;
     log::debug(log::audio, "starting multi-threaded audio worker {}", idx);
@@ -205,30 +205,30 @@ void* audioCallbackMT(void* Args) {
         }
         auto cache_closure(getter());
         auto closure = *reinterpret_cast<closure_fn_type*>(cache_closure);
-        const uint64_t LTIME = UNIV::DEVICE_TIME;
-        for (uint32_t i = 0; i < UNIV::NUM_FRAMES; i++) {
-            const uint32_t iout = i * UNIV::CHANNELS;
-            const uint32_t iin = i * UNIV::IN_CHANNELS;
-            for (unsigned k = 0; k < UNIV::IN_CHANNELS; k++) {
+        const uint64_t LTIME = univ::DEVICE_TIME;
+        for (uint32_t i = 0; i < univ::NUM_FRAMES; i++) {
+            const uint32_t iout = i * univ::CHANNELS;
+            const uint32_t iin = i * univ::IN_CHANNELS;
+            for (unsigned k = 0; k < univ::IN_CHANNELS; k++) {
                 indata[k] = inbuf[iin + k];
             }
-            if (UNIV::IN_CHANNELS == UNIV::CHANNELS) {
-                for (uint64_t k = 0; k < UNIV::CHANNELS; k++) {
+            if (univ::IN_CHANNELS == univ::CHANNELS) {
+                for (uint64_t k = 0; k < univ::CHANNELS; k++) {
                     outbuf[iout + k] = audio_sanity(cache_wrapper(
                         zone, (void*)closure, inbuf[iin + k], (i + LTIME), k, indata.data()));
-                    extemp::EXTZones::llvm_zone_reset(zone);
+                    extemp::zones::llvm_zone_reset(zone);
                 }
-            } else if (UNIV::IN_CHANNELS == 1) {
-                for (uint64_t k = 0; k < UNIV::CHANNELS; k++) {
+            } else if (univ::IN_CHANNELS == 1) {
+                for (uint64_t k = 0; k < univ::CHANNELS; k++) {
                     outbuf[iout + k] = audio_sanity(cache_wrapper(zone, (void*)closure, inbuf[iin],
                                                                   (i + LTIME), k, indata.data()));
-                    extemp::EXTZones::llvm_zone_reset(zone);
+                    extemp::zones::llvm_zone_reset(zone);
                 }
             } else {
-                for (uint64_t k = 0; k < UNIV::CHANNELS; k++) {
+                for (uint64_t k = 0; k < univ::CHANNELS; k++) {
                     outbuf[iout + k] = audio_sanity(
                         cache_wrapper(zone, (void*)closure, 0.0, (i + LTIME), k, indata.data()));
-                    extemp::EXTZones::llvm_zone_reset(zone);
+                    extemp::zones::llvm_zone_reset(zone);
                 }
             }
         }
@@ -240,20 +240,20 @@ void* audioCallbackMT(void* Args) {
 void AudioDevice::processFrames(const float* InputBuffer, float* OutputBuffer,
                                 uint64_t FramesPerBuffer, void* UserData) {
     auto sched(reinterpret_cast<TaskScheduler*>(UserData));
-    UNIV::DEVICE_TIME += FramesPerBuffer;
-    if (UNIV::TIME_DIVISION == 1) [[likely]] {
-        UNIV::TIME.store(UNIV::DEVICE_TIME.load());
+    univ::DEVICE_TIME += FramesPerBuffer;
+    if (univ::TIME_DIVISION == 1) [[likely]] {
+        univ::TIME.store(univ::DEVICE_TIME.load());
     }
     if (AudioDevice::CLOCKBASE < 1.0) [[unlikely]] {
         AudioDevice::CLOCKBASE = getRealTime();
-        UNIV::AUDIO_CLOCK_BASE.store(AudioDevice::CLOCKBASE.load());
+        univ::AUDIO_CLOCK_BASE.store(AudioDevice::CLOCKBASE.load());
     }
     AudioDevice::REALTIME = getRealTime();
-    UNIV::AUDIO_CLOCK_NOW.store(AudioDevice::REALTIME.load());
+    univ::AUDIO_CLOCK_NOW.store(AudioDevice::REALTIME.load());
     sched->setFrames(FramesPerBuffer);
     sched->tick();
     renderFrames(InputBuffer, OutputBuffer, FramesPerBuffer);
-    m_tap.write(OutputBuffer, FramesPerBuffer, UNIV::CHANNELS);
+    m_tap.write(OutputBuffer, FramesPerBuffer, univ::CHANNELS);
 }
 
 void AudioDevice::renderFrames(const float* InputBuffer, float* OutputBuffer,
@@ -264,62 +264,62 @@ void AudioDevice::renderFrames(const float* InputBuffer, float* OutputBuffer,
     // all -- there is no ordering contract between the setters to get wrong.
     const DspState* state = getDspState();
     if (!state->closure) [[unlikely]] {
-        memset(OutputBuffer, 0, UNIV::CHANNELS * FramesPerBuffer * sizeof(float));
+        memset(OutputBuffer, 0, univ::CHANNELS * FramesPerBuffer * sizeof(float));
         return;
     }
     auto cache_closure(state->closure());
     if (state->wrapper && !state->sumWrapper) [[likely]] {  // sample by sample
         auto cache_wrapper(state->wrapper);
         auto closure = *((SAMPLE(**)(SAMPLE, uint64_t, uint64_t, SAMPLE*))cache_closure);
-        llvm_zone_t* zone = extemp::EXTZones::llvm_peek_zone_stack();
+        llvm_zone_t* zone = extemp::zones::llvm_peek_zone_stack();
         auto dat(OutputBuffer);
         auto in(InputBuffer);
-        uint64_t time(UNIV::DEVICE_TIME);
-        if (!UNIV::IN_CHANNELS) [[likely]] {
+        uint64_t time(univ::DEVICE_TIME);
+        if (!univ::IN_CHANNELS) [[likely]] {
             const float dummy(0.0);
             for (uint64_t i = 0; i < FramesPerBuffer; ++i, ++time) {
-                for (uint64_t k = 0; k < UNIV::CHANNELS; ++k) {
+                for (uint64_t k = 0; k < univ::CHANNELS; ++k) {
                     *(dat++) = audio_sanity(float(cache_wrapper(
                         zone, reinterpret_cast<void*>(closure), 0.0, time, k, &dummy)));
-                    extemp::EXTZones::llvm_zone_reset(zone);
+                    extemp::zones::llvm_zone_reset(zone);
                 }
             }
-        } else if (UNIV::IN_CHANNELS == UNIV::CHANNELS) {
+        } else if (univ::IN_CHANNELS == univ::CHANNELS) {
             for (uint64_t i = 0; i < FramesPerBuffer; ++i, ++time) {
                 auto indata(in);
-                for (uint64_t k = 0; k < UNIV::CHANNELS; ++k) {
+                for (uint64_t k = 0; k < univ::CHANNELS; ++k) {
                     *(dat++) = audio_sanity(float(cache_wrapper(
                         zone, reinterpret_cast<void*>(closure), *(in++), time, k, indata)));
-                    extemp::EXTZones::llvm_zone_reset(zone);
+                    extemp::zones::llvm_zone_reset(zone);
                 }
             }
-        } else if (UNIV::IN_CHANNELS == 1) {
+        } else if (univ::IN_CHANNELS == 1) {
             for (uint64_t i = 0; i < FramesPerBuffer; ++i, ++time) {
-                for (uint64_t k = 0; k < UNIV::CHANNELS; k++) {
+                for (uint64_t k = 0; k < univ::CHANNELS; k++) {
                     *(dat++) = audio_sanity(float(
                         cache_wrapper(zone, reinterpret_cast<void*>(closure), *in, time, k, in)));
-                    extemp::EXTZones::llvm_zone_reset(zone);
+                    extemp::zones::llvm_zone_reset(zone);
                 }
                 ++in;
             }
         } else {  // for when in channels & out channels don't match
             auto indata(in);
             for (uint64_t i = 0; i < FramesPerBuffer; ++i, ++time) {
-                for (uint64_t k = 0; k < UNIV::CHANNELS; ++k) {
+                for (uint64_t k = 0; k < univ::CHANNELS; ++k) {
                     *(dat++) = audio_sanity(
                         float(cache_wrapper(zone, reinterpret_cast<void*>(closure), 0.0, time, k,
-                                            &indata[i * UNIV::IN_CHANNELS])));
-                    extemp::EXTZones::llvm_zone_reset(zone);
+                                            &indata[i * univ::IN_CHANNELS])));
+                    extemp::zones::llvm_zone_reset(zone);
                 }
             }
         }
         return;
     }
     if (state->sumWrapper && state->mtReady) {  // multi-threaded sample-by-sample
-        // The worker slices are sized from UNIV::NUM_FRAMES, so a host buffer
+        // The worker slices are sized from univ::NUM_FRAMES, so a host buffer
         // of a different size would read past them.
-        if (FramesPerBuffer != UNIV::NUM_FRAMES) [[unlikely]] {
-            memset(OutputBuffer, 0, UNIV::CHANNELS * FramesPerBuffer * sizeof(float));
+        if (FramesPerBuffer != univ::NUM_FRAMES) [[unlikely]] {
+            memset(OutputBuffer, 0, univ::CHANNELS * FramesPerBuffer * sizeof(float));
             return;
         }
         const unsigned numthreads = state->numThreads;
@@ -341,27 +341,27 @@ void AudioDevice::renderFrames(const float* InputBuffer, float* OutputBuffer,
         }
         dsp_f_ptr_sum cache_wrapper = state->sumWrapper;
         auto closure = *((SAMPLE(**)(SAMPLE*, uint64_t, uint64_t, SAMPLE*))cache_closure);
-        llvm_zone_t* zone = extemp::EXTZones::llvm_peek_zone_stack();
+        llvm_zone_t* zone = extemp::zones::llvm_peek_zone_stack();
         const bool toggle = getToggle();
         // if we are NOT running zerolatency and toggle is FALSE then the
         // workers wrote into the second half of their slice
         const size_t half =
-            (!zerolatency && !toggle) ? size_t(UNIV::NUM_FRAMES) * UNIV::CHANNELS : 0;
+            (!zerolatency && !toggle) ? size_t(univ::NUM_FRAMES) * univ::CHANNELS : 0;
         SAMPLE* indats[AudioDevice::MAX_RT_AUDIO_THREADS];
         for (unsigned jj = 0; jj < numthreads; jj++) {
             indats[jj] = getMTOutSlice(jj).data() + half;
         }
-        for (uint64_t i = 0; i < UNIV::NUM_FRAMES; i++) {
-            const uint32_t iout = i * UNIV::CHANNELS;
+        for (uint64_t i = 0; i < univ::NUM_FRAMES; i++) {
+            const uint32_t iout = i * univ::CHANNELS;
             float* dat = OutputBuffer;
 
-            for (uint64_t k = 0; k < UNIV::CHANNELS; k++) {
+            for (uint64_t k = 0; k < univ::CHANNELS; k++) {
                 for (unsigned jj = 0; jj < numthreads; jj++) {
                     in[jj] = indats[jj][iout + k];
                 }
                 dat[iout + k] = audio_sanity((float)cache_wrapper(
-                    zone, (void*)closure, in, (i + UNIV::DEVICE_TIME), k, nullptr));
-                extemp::EXTZones::llvm_zone_reset(zone);
+                    zone, (void*)closure, in, (i + univ::DEVICE_TIME), k, nullptr));
+                extemp::zones::llvm_zone_reset(zone);
             }
         }
         if (!zerolatency) {
@@ -374,7 +374,7 @@ void AudioDevice::renderFrames(const float* InputBuffer, float* OutputBuffer,
         }
     } else {
         // no wrapper registered -- emit silence
-        memset(OutputBuffer, 0, UNIV::CHANNELS * FramesPerBuffer * sizeof(float));
+        memset(OutputBuffer, 0, univ::CHANNELS * FramesPerBuffer * sizeof(float));
     }
 }
 
@@ -449,8 +449,8 @@ bool FileAudioDriver::openWav(const std::string& path) {
 void FileAudioDriver::finalizeWav() {
     if (!m_file)
         return;
-    const uint32_t channels = UNIV::CHANNELS;
-    const uint32_t sampleRate = UNIV::SAMPLE_RATE;
+    const uint32_t channels = univ::CHANNELS;
+    const uint32_t sampleRate = univ::SAMPLE_RATE;
     const uint32_t bitsPerSample = 32;
     const uint32_t blockAlign = channels * (bitsPerSample / 8);
     const uint32_t byteRate = sampleRate * blockAlign;
@@ -508,9 +508,9 @@ bool FileAudioDriver::open(const std::string& path, double maxSeconds) {
     }
     m_path = path;
     m_framesWritten = 0;
-    m_maxFrames = static_cast<uint64_t>(maxSeconds * UNIV::SAMPLE_RATE);
-    m_inBuf.assign(size_t{UNIV::IN_CHANNELS} * UNIV::NUM_FRAMES, 0.0f);
-    m_outBuf.assign(size_t{UNIV::CHANNELS} * UNIV::NUM_FRAMES, 0.0f);
+    m_maxFrames = static_cast<uint64_t>(maxSeconds * univ::SAMPLE_RATE);
+    m_inBuf.assign(size_t{univ::IN_CHANNELS} * univ::NUM_FRAMES, 0.0f);
+    m_outBuf.assign(size_t{univ::CHANNELS} * univ::NUM_FRAMES, 0.0f);
     return true;
 }
 
@@ -523,8 +523,8 @@ void FileAudioDriver::showProgress() {
         return;
     }
     m_progressDrawn = now;
-    fprintf(stderr, "\rrendering %.1f of %.1f s", double(m_framesWritten) / UNIV::SAMPLE_RATE,
-            double(m_maxFrames) / UNIV::SAMPLE_RATE);
+    fprintf(stderr, "\rrendering %.1f of %.1f s", double(m_framesWritten) / univ::SAMPLE_RATE,
+            double(m_maxFrames) / univ::SAMPLE_RATE);
     std::fflush(stderr);
 }
 
@@ -544,10 +544,10 @@ void FileAudioDriver::start() {
 }
 
 void FileAudioDriver::run() {
-    const uint32_t frames = UNIV::NUM_FRAMES;
+    const uint32_t frames = univ::NUM_FRAMES;
     TaskScheduler::I()->setFrames(frames);
     AudioDevice::CLOCKBASE = getRealTime();
-    UNIV::AUDIO_CLOCK_BASE.store(AudioDevice::CLOCKBASE.load());
+    univ::AUDIO_CLOCK_BASE.store(AudioDevice::CLOCKBASE.load());
     bool reachedDuration = false;
     while (!m_stop.load(std::memory_order_acquire)) {
         if (m_framesWritten >= m_maxFrames) {
@@ -560,19 +560,19 @@ void FileAudioDriver::run() {
         if (!SchemeProcess::waitAllIdle(m_stop)) {
             break;
         }
-        TaskScheduler::I()->runDue(UNIV::TIME + frames);
+        TaskScheduler::I()->runDue(univ::TIME + frames);
         if (!SchemeProcess::waitAllIdle(m_stop)) {
             break;
         }
         AudioDevice::REALTIME = getRealTime();
-        UNIV::AUDIO_CLOCK_NOW.store(AudioDevice::REALTIME.load());
+        univ::AUDIO_CLOCK_NOW.store(AudioDevice::REALTIME.load());
         std::ranges::fill(m_outBuf, 0.0f);
         m_dspSeen = m_dspSeen || AudioDevice::I()->getDspState()->closure != nullptr;
         AudioDevice::I()->renderFrames(m_inBuf.empty() ? nullptr : m_inBuf.data(), m_outBuf.data(),
                                        frames);
         // the last block is cut at --duration, so the file is exactly that long
         const uint64_t keep = std::min<uint64_t>(frames, m_maxFrames - m_framesWritten);
-        const size_t samples = size_t(keep) * UNIV::CHANNELS;
+        const size_t samples = size_t(keep) * univ::CHANNELS;
         if (std::fwrite(m_outBuf.data(), sizeof(float), samples, m_file) != samples) {
             log::error(log::audio, "can't write {}: {}; stopping the render", m_path,
                        std::strerror(errno));
@@ -580,8 +580,8 @@ void FileAudioDriver::run() {
         }
         m_framesWritten += keep;
         showProgress();
-        UNIV::DEVICE_TIME += frames;
-        UNIV::TIME.store(UNIV::DEVICE_TIME.load());
+        univ::DEVICE_TIME += frames;
+        univ::TIME.store(univ::DEVICE_TIME.load());
     }
 
     // If we stopped because --duration was reached (rather than an external
@@ -599,10 +599,10 @@ void FileAudioDriver::run() {
             log::flush();
             // what extempore render made: the command's own summary, always shown
             std::fprintf(stderr, "extempore: wrote %s (%.2f s, %u ch, %u Hz)\n", m_path.c_str(),
-                         double(m_framesWritten) / UNIV::SAMPLE_RATE, unsigned(UNIV::CHANNELS),
-                         unsigned(UNIV::SAMPLE_RATE));
+                         double(m_framesWritten) / univ::SAMPLE_RATE, unsigned(univ::CHANNELS),
+                         unsigned(univ::SAMPLE_RATE));
             std::fflush(stdout);
-            std::_Exit(UNIV::failed() ? 1 : 0);
+            std::_Exit(univ::failed() ? 1 : 0);
         }
     }
 }
@@ -668,7 +668,7 @@ AudioDevice::~AudioDevice() {
             t->detach();
         }
     }
-    if (stream && !UNIV::AUDIO_NONE) {
+    if (stream && !univ::AUDIO_NONE) {
         PaError err;
         err = Pa_StopStream(stream);
         if (err != paNoError) {
@@ -714,12 +714,12 @@ void AudioDevice::start() {
     if (m_started) {
         return;
     }
-    if (UNIV::AUDIO_NONE) {
+    if (univ::AUDIO_NONE) {
         log::error(log::audio, "cannot set the audio device in --noaudio mode");
         return;
     }
-    if (UNIV::MODE == UNIV::Mode::Render) {
-        if (!sFileDriver.open(UNIV::AUDIO_OUTFILE_PATH, UNIV::AUDIO_OUTFILE_DURATION)) {
+    if (univ::MODE == univ::Mode::Render) {
+        if (!sFileDriver.open(univ::AUDIO_OUTFILE_PATH, univ::AUDIO_OUTFILE_DURATION)) {
             log::flush();
             std::_Exit(1);
         }
@@ -733,11 +733,11 @@ void AudioDevice::start() {
         std::_Exit(1);
     }
     const int numDevices = Pa_GetDeviceCount();
-    if (!UNIV::AUDIO_DEVICE_NAME.empty()) {
-        UNIV::AUDIO_DEVICE = findDevice(UNIV::AUDIO_DEVICE_NAME);
+    if (!univ::AUDIO_DEVICE_NAME.empty()) {
+        univ::AUDIO_DEVICE = findDevice(univ::AUDIO_DEVICE_NAME);
     }
-    if (!UNIV::AUDIO_IN_DEVICE_NAME.empty()) {
-        UNIV::AUDIO_IN_DEVICE = findDevice(UNIV::AUDIO_IN_DEVICE_NAME);
+    if (!univ::AUDIO_IN_DEVICE_NAME.empty()) {
+        univ::AUDIO_IN_DEVICE = findDevice(univ::AUDIO_IN_DEVICE_NAME);
     }
     if (numDevices < 0) {
         log::error(log::audio, "no audio devices found (Pa_GetDeviceCount returned {})",
@@ -745,53 +745,53 @@ void AudioDevice::start() {
         log::flush();
         std::_Exit(1);
     }
-    if (int(UNIV::AUDIO_DEVICE) < -1 || int(UNIV::AUDIO_DEVICE) >= numDevices) {
+    if (int(univ::AUDIO_DEVICE) < -1 || int(univ::AUDIO_DEVICE) >= numDevices) {
         log::error(log::audio, "output device {} is not valid; see `extempore devices`",
-                   int(UNIV::AUDIO_DEVICE));
+                   int(univ::AUDIO_DEVICE));
         log::flush();
         std::_Exit(1);
     }
-    if (int(UNIV::AUDIO_IN_DEVICE) < -1 || int(UNIV::AUDIO_IN_DEVICE) >= numDevices) {
+    if (int(univ::AUDIO_IN_DEVICE) < -1 || int(univ::AUDIO_IN_DEVICE) >= numDevices) {
         log::error(log::audio, "input device {} is not valid; see `extempore devices`",
-                   int(UNIV::AUDIO_IN_DEVICE));
+                   int(univ::AUDIO_IN_DEVICE));
         log::flush();
         std::_Exit(1);
     }
-    if (UNIV::IN_CHANNELS != UNIV::CHANNELS && UNIV::IN_CHANNELS != 1 && UNIV::IN_CHANNELS > 0) {
+    if (univ::IN_CHANNELS != univ::CHANNELS && univ::IN_CHANNELS != 1 && univ::IN_CHANNELS > 0) {
         log::warn(log::audio, "dsp input will be 0.0, use data* for channel data");
     }
     int inputDevice = Pa_GetDefaultInputDevice();
     const PaDeviceInfo* deviceInfo;
-    if (UNIV::AUDIO_DEVICE == unsigned(-1)) {
-        UNIV::AUDIO_DEVICE = Pa_GetDefaultOutputDevice();
+    if (univ::AUDIO_DEVICE == unsigned(-1)) {
+        univ::AUDIO_DEVICE = Pa_GetDefaultOutputDevice();
     }
     PaStreamParameters pain;
     PaStreamParameters paout;
-    deviceInfo = Pa_GetDeviceInfo(UNIV::AUDIO_DEVICE);
-    pain.device = UNIV::AUDIO_DEVICE;
-    if (UNIV::AUDIO_IN_DEVICE != unsigned(-1)) {
-        deviceInfo = Pa_GetDeviceInfo(UNIV::AUDIO_IN_DEVICE);
-        inputDevice = UNIV::AUDIO_IN_DEVICE;
-        pain.device = UNIV::AUDIO_IN_DEVICE;
+    deviceInfo = Pa_GetDeviceInfo(univ::AUDIO_DEVICE);
+    pain.device = univ::AUDIO_DEVICE;
+    if (univ::AUDIO_IN_DEVICE != unsigned(-1)) {
+        deviceInfo = Pa_GetDeviceInfo(univ::AUDIO_IN_DEVICE);
+        inputDevice = univ::AUDIO_IN_DEVICE;
+        pain.device = univ::AUDIO_IN_DEVICE;
     }
-    pain.channelCount = UNIV::IN_CHANNELS;
+    pain.channelCount = univ::IN_CHANNELS;
     pain.hostApiSpecificStreamInfo = nullptr;
-    pain.sampleFormat = paFloat32;  //|((UNIV::INTERLEAVED==0) ? 0 : paNonInterleaved);
+    pain.sampleFormat = paFloat32;  //|((univ::INTERLEAVED==0) ? 0 : paNonInterleaved);
     pain.suggestedLatency = deviceInfo->defaultLowInputLatency;
-    PaStreamParameters* painptr = (UNIV::IN_CHANNELS < 1) ? nullptr : &pain;
-    deviceInfo = Pa_GetDeviceInfo(UNIV::AUDIO_DEVICE);
-    paout.channelCount = UNIV::CHANNELS;
-    paout.device = UNIV::AUDIO_DEVICE;
-    paout.sampleFormat = paFloat32;  //|((UNIV::INTERLEAVED==0) ? 0 : paNonInterleaved);
+    PaStreamParameters* painptr = (univ::IN_CHANNELS < 1) ? nullptr : &pain;
+    deviceInfo = Pa_GetDeviceInfo(univ::AUDIO_DEVICE);
+    paout.channelCount = univ::CHANNELS;
+    paout.device = univ::AUDIO_DEVICE;
+    paout.sampleFormat = paFloat32;  //|((univ::INTERLEAVED==0) ? 0 : paNonInterleaved);
     paout.suggestedLatency =
-        std::max(UNIV::AUDIO_OUTPUT_LATENCY, deviceInfo->defaultLowOutputLatency);
+        std::max(univ::AUDIO_OUTPUT_LATENCY, deviceInfo->defaultLowOutputLatency);
     paout.hostApiSpecificStreamInfo = nullptr;
-    PaStreamParameters* paoutptr = (UNIV::CHANNELS < 1) ? nullptr : &paout;
-    err = Pa_OpenStream(&stream, painptr, paoutptr, UNIV::SAMPLE_RATE, UNIV::NUM_FRAMES, paNoFlag,
+    PaStreamParameters* paoutptr = (univ::CHANNELS < 1) ? nullptr : &paout;
+    err = Pa_OpenStream(&stream, painptr, paoutptr, univ::SAMPLE_RATE, univ::NUM_FRAMES, paNoFlag,
                         audioCallback, TaskScheduler::I());
     if (err != paNoError) {
         log::error(log::audio, "could not open the audio stream on '{}': {}",
-                   Pa_GetDeviceInfo(UNIV::AUDIO_DEVICE)->name, Pa_GetErrorText(err));
+                   Pa_GetDeviceInfo(univ::AUDIO_DEVICE)->name, Pa_GetErrorText(err));
         log::flush();
         std::_Exit(1);
     }
@@ -800,7 +800,7 @@ void AudioDevice::start() {
 
     if (err != paNoError) {
         log::error(log::audio, "could not start the audio stream on '{}': {}",
-                   Pa_GetDeviceInfo(UNIV::AUDIO_DEVICE)->name, Pa_GetErrorText(err));
+                   Pa_GetDeviceInfo(univ::AUDIO_DEVICE)->name, Pa_GetErrorText(err));
         log::flush();
         std::_Exit(1);
     }
@@ -809,15 +809,15 @@ void AudioDevice::start() {
 
     const PaStreamInfo* info = Pa_GetStreamInfo(stream);
     std::string input;
-    if (UNIV::IN_CHANNELS > 0) {
-        input = std::format(", {} in", UNIV::IN_CHANNELS);
-        if (UNIV::AUDIO_IN_DEVICE != unsigned(-1)) {
+    if (univ::IN_CHANNELS > 0) {
+        input = std::format(", {} in", univ::IN_CHANNELS);
+        if (univ::AUDIO_IN_DEVICE != unsigned(-1)) {
             input += std::format(" from {}", Pa_GetDeviceInfo(inputDevice)->name);
         }
     }
     log::info(log::audio, "Audio: {}, {} out{}, {} Hz, {} frames, {} ms latency",
-              Pa_GetDeviceInfo(UNIV::AUDIO_DEVICE)->name, UNIV::CHANNELS, input, UNIV::SAMPLE_RATE,
-              UNIV::NUM_FRAMES, std::lround(info->outputLatency * 1000.0));
+              Pa_GetDeviceInfo(univ::AUDIO_DEVICE)->name, univ::CHANNELS, input, univ::SAMPLE_RATE,
+              univ::NUM_FRAMES, std::lround(info->outputLatency * 1000.0));
 }
 
 void AudioDevice::stop() {
@@ -864,9 +864,9 @@ bool AudioDevice::initMTAudio(int Num, bool ZeroLatency, std::string& Reason) {
         next.zeroLatency = ZeroLatency;
     });
     m_toggle.store(1, std::memory_order_relaxed);
-    m_inbuf.assign(size_t(UNIV::IN_CHANNELS) * UNIV::NUM_FRAMES, 0.0f);
+    m_inbuf.assign(size_t(univ::IN_CHANNELS) * univ::NUM_FRAMES, 0.0f);
     // two blocks per worker, for double buffering
-    m_outbuf.assign(size_t(UNIV::CHANNELS) * UNIV::NUM_FRAMES * n * 2, 0.0f);
+    m_outbuf.assign(size_t(univ::CHANNELS) * univ::NUM_FRAMES * n * 2, 0.0f);
     for (unsigned i = 0; i < n; ++i) {
         m_threads[i] =
             std::make_unique<EXTThread>(audioCallbackMT, reinterpret_cast<void*>(uintptr_t(i)),
@@ -880,7 +880,7 @@ bool AudioDevice::initMTAudio(int Num, bool ZeroLatency, std::string& Reason) {
 }
 
 std::span<SAMPLE> AudioDevice::getMTOutSlice(unsigned Index) {
-    const size_t block = size_t(UNIV::CHANNELS) * UNIV::NUM_FRAMES * 2;
+    const size_t block = size_t(univ::CHANNELS) * univ::NUM_FRAMES * 2;
     const size_t offset = block * Index;
     if (offset + block > m_outbuf.size()) {
         return std::span<SAMPLE>();

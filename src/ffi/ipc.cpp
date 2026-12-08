@@ -45,7 +45,7 @@
 
 namespace extemp {
 
-namespace SchemeFFI {
+namespace ffi {
 
 // ipc stuff
 
@@ -69,7 +69,7 @@ static bool sendExpr(const std::string& Name, std::string&& Expr) {
 static pointer newSchemeProcess(scheme* Scheme, pointer Args) {
     const std::string proc_name(argString(Scheme, Args, 1));
     const int port = int(argInt(Scheme, Args, 2));
-    SchemeProcess* sp = new SchemeProcess(UNIV::SHARE_DIR, proc_name, port, false);
+    SchemeProcess* sp = new SchemeProcess(univ::SHARE_DIR, proc_name, port, false);
     // A failed start means another process holds the port.
     if (!sp->start()) {
         delete sp;
@@ -94,7 +94,7 @@ static bool appendArg(scheme* Scheme, std::stringstream& Stream, pointer Value) 
     Stream << ' ';
     if (is_pair(Value) || is_vector(Value) || is_symbol(Value)) {
         Stream << "'";
-        UNIV::printSchemeCell(Scheme, Stream, Value, true);
+        univ::printSchemeCell(Scheme, Stream, Value, true);
     } else if (Scheme->NIL == Value) {
         Stream << "'()";
     } else if (Value == Scheme->F) {
@@ -108,10 +108,10 @@ static bool appendArg(scheme* Scheme, std::stringstream& Stream, pointer Value) 
         pointer cargs = s7_closure_args(Scheme->sc, Value);
         pointer cbody = s7_closure_body(Scheme->sc, Value);
         pointer code = cons(Scheme, cargs, cbody);
-        UNIV::printSchemeCell(Scheme, tmp, code, true);
+        univ::printSchemeCell(Scheme, tmp, code, true);
         Stream << "(lambda " << tmp.str().substr(1);
     } else if (is_string(Value) || is_number(Value) || is_symbol(Value)) {
-        UNIV::printSchemeCell(Scheme, Stream, Value, true);
+        univ::printSchemeCell(Scheme, Stream, Value, true);
     } else {
         ffiPrintError("extempore's IPC mechanism cannot serialise this type (this may also be "
                       "the return type, not just the arguments)");
@@ -192,6 +192,6 @@ std::span<const FFIEntry> ipcDefs() {
     return defs;
 }
 
-}  // namespace SchemeFFI
+}  // namespace ffi
 
 }  // namespace extemp

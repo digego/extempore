@@ -112,7 +112,7 @@ static int64_t steady_nanoseconds() {
 static void set_call_times(scheme* sc, uint64_t start_time, uint64_t end_time) {
     sc->call_start_time = start_time;
     sc->call_end_time = end_time;
-    if (extemp::UNIV::MODE == extemp::UNIV::Mode::Render) [[unlikely]] {
+    if (extemp::univ::MODE == extemp::univ::Mode::Render) [[unlikely]] {
         sc->call_wall_start = steady_nanoseconds();
     }
 }
@@ -133,17 +133,17 @@ static void begin_hook(s7_scheme* raw_sc, bool* val) {
         *val = true;
         return;
     }
-    uint64_t now = extemp::UNIV::TIME;
-    if (extemp::UNIV::MODE == extemp::UNIV::Mode::Render) [[unlikely]] {
+    uint64_t now = extemp::univ::TIME;
+    if (extemp::univ::MODE == extemp::univ::Mode::Render) [[unlikely]] {
         // An offline render holds audio time still while a task runs, so the
         // limit is counted in wall time from the start of the call.
         const double elapsed = double(steady_nanoseconds() - wrapper->call_wall_start) / 1e9;
-        now = wrapper->call_start_time + uint64_t(elapsed * extemp::UNIV::SAMPLE_RATE);
+        now = wrapper->call_start_time + uint64_t(elapsed * extemp::univ::SAMPLE_RATE);
     }
     if (wrapper->call_end_time > 0 && now > wrapper->call_end_time) {
         // s7 abandons the evaluation without raising an error, so say so here.
         extemp::log::error("evaluation stopped at its time limit ({} ms over)",
-                           (now - wrapper->call_end_time) * 1000 / extemp::UNIV::SAMPLE_RATE);
+                           (now - wrapper->call_end_time) * 1000 / extemp::univ::SAMPLE_RATE);
         wrapper->stop_reason = scheme::StopReason::TimeLimit;
         *val = true;
     }
@@ -194,11 +194,11 @@ scheme* scheme_init_new() {
     s7_gc_protect(sc->sc, no_input);
     s7_set_current_input_port(sc->sc, no_input);
 
-    if (extemp::UNIV::SEEDED) {
+    if (extemp::univ::SEEDED) {
         // s7's own generator (Scheme's random is xtlang's, see EXTLLVM.cpp),
         // a different stream for each interpreter
         static std::atomic<uint64_t> made{0};
-        s7_set_default_random_state(sc->sc, s7_int(extemp::UNIV::SEED + made.fetch_add(1)),
+        s7_set_default_random_state(sc->sc, s7_int(extemp::univ::SEED + made.fetch_add(1)),
                                     1675393560);
     }
 
@@ -398,7 +398,7 @@ void scheme_load_file(scheme* sc, FILE* fin) {
     }
     fclose(fin);
 
-    const uint64_t now = extemp::UNIV::TIME;
+    const uint64_t now = extemp::univ::TIME;
     set_call_times(sc, now, now + sc->call_default_time * 10);
 
     sc->retcode = 0;
@@ -905,6 +905,6 @@ void load_file(scheme* sc, FILE* fin) {
 }
 
 void load_string(scheme* sc, const char* input) {
-    const uint64_t now = extemp::UNIV::TIME;
+    const uint64_t now = extemp::univ::TIME;
     scheme_load_string(sc, input, now, now + sc->call_default_time);
 }

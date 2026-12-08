@@ -40,30 +40,30 @@
 
 namespace extemp {
 
-namespace SchemeFFI {
+namespace ffi {
 
 static pointer setClockOffset(scheme* Scheme, pointer Args) {
-    UNIV::CLOCK_OFFSET = argReal(Scheme, Args, 1);
+    univ::CLOCK_OFFSET = argReal(Scheme, Args, 1);
     return pair_car(Args);
 }
 
 static pointer getClockOffset(scheme* Scheme, pointer Args) {
-    return mk_real(Scheme, UNIV::CLOCK_OFFSET);
+    return mk_real(Scheme, univ::CLOCK_OFFSET);
 }
 
 static pointer adjustClockOffset(scheme* Scheme, pointer Args) {
-    UNIV::CLOCK_OFFSET = argReal(Scheme, Args, 1) + UNIV::CLOCK_OFFSET;
-    return mk_real(Scheme, UNIV::CLOCK_OFFSET);
+    univ::CLOCK_OFFSET = argReal(Scheme, Args, 1) + univ::CLOCK_OFFSET;
+    return mk_real(Scheme, univ::CLOCK_OFFSET);
 }
 
 static pointer getClockTime(scheme* Scheme, pointer Args) {
-    return mk_real(Scheme, getRealTime() + UNIV::CLOCK_OFFSET);
+    return mk_real(Scheme, getRealTime() + univ::CLOCK_OFFSET);
 }
 
 static pointer lastSampleBlockClock(scheme* Scheme, pointer Args) {
-    pointer p1 = mk_integer(Scheme, UNIV::TIME);
+    pointer p1 = mk_integer(Scheme, univ::TIME);
     const EnvInjector inject1(Scheme, p1);
-    pointer p2 = mk_real(Scheme, AudioDevice::REALTIME + UNIV::CLOCK_OFFSET);
+    pointer p2 = mk_real(Scheme, AudioDevice::REALTIME + univ::CLOCK_OFFSET);
     const EnvInjector inject2(Scheme, p2);
     return cons(Scheme, p1, p2);
 }
@@ -79,6 +79,6 @@ std::span<const FFIEntry> clockDefs() {
     return defs;
 }
 
-}  // namespace SchemeFFI
+}  // namespace ffi
 
 }  // namespace extemp

@@ -43,7 +43,7 @@ constexpr uint64_t LLVM_ZONE_ALIGNPAD = LLVM_ZONE_ALIGN - 1;
 static_assert((LLVM_ZONE_ALIGN & LLVM_ZONE_ALIGNPAD) == 0, "LLVM_ZONE_ALIGN must be a power of 2");
 
 namespace extemp {
-namespace EXTZones {
+namespace zones {
 // Memory aligned to Align (a power of 2), or nullptr. It must be released with
 // aligned_free: plain free() is undefined for it on Windows.
 void* aligned_malloc(size_t Size, size_t Align);
@@ -67,5 +67,5 @@ EXPORT llvm_zone_t* llvm_peek_zone_stack_extern();
 EXPORT void llvm_push_zone_stack_extern(llvm_zone_t* Zone);
 EXPORT llvm_zone_t* llvm_zone_create_extern(uint64_t Size);
 EXPORT llvm_zone_t* llvm_zone_callback_setup();
-}  // namespace EXTZones
+}  // namespace zones
 }  // namespace extemp

@@ -29,7 +29,7 @@ constexpr bool DEBUG_ZONE_STACK = false;
 thread_local llvm_zone_stack* tls_llvm_zone_stack = nullptr;
 
 namespace extemp {
-namespace EXTZones {
+namespace zones {
 
 void* aligned_malloc(size_t Size, size_t Align) {
 #ifdef _WIN32
@@ -311,5 +311,5 @@ EXPORT llvm_zone_t* llvm_zone_callback_setup() {
     return llvm_zone_reset(zone);
 }
 
-}  // namespace EXTZones
+}  // namespace zones
 }  // namespace extemp

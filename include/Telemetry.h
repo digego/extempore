@@ -47,7 +47,7 @@ inline constexpr std::size_t MAX_DATAGRAM = 8192;
 // Messages past this many bytes waiting for one frame are dropped.
 inline constexpr std::size_t MAX_PENDING = std::size_t(1) << 20;
 
-// Extempore's clock (UNIV::TIME, which Scheme reads as (now)) moves on a block
+// Extempore's clock (univ::TIME, which Scheme reads as (now)) moves on a block
 // of audio at a time, which is too coarse to animate against. This is the
 // time between blocks: Time, plus the frames which have gone by since the
 // wall clock read AnchorSeconds, as the block began, and no more than Limit

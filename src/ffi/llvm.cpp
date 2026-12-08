@@ -106,7 +106,7 @@
 
 namespace extemp {
 
-namespace SchemeFFI {
+namespace ffi {
 
 static llvm::Module* jitCompile(const std::string& String);
 
@@ -142,18 +142,18 @@ static std::mutex sExternalLibFunctionNamesMutex;
 // with just the entries its IR transitively references, so parsing cost
 // scales with the IR being compiled rather than with everything compiled
 // before it.
-static IRPreamble::Entries sPreamble;
+static ir_preamble::Entries sPreamble;
 static std::mutex sPreambleMutex;
 static bool sRuntimeHelpersLoaded = false;
 
 static pointer optimizeCompiles(scheme* Scheme, pointer Args) {
-    EXTLLVM::OPTIMIZE_COMPILES = (argAt(Scheme, Args, 1) == Scheme->T);
+    jit::OPTIMIZE_COMPILES = (argAt(Scheme, Args, 1) == Scheme->T);
     return Scheme->T;
 }
 
 static pointer optimizationLevel(scheme* Scheme, pointer Args) {
     if (Args == Scheme->NIL) {
-        return mk_integer(Scheme, EXTLLVM::OPTIMIZATION_LEVEL);
+        return mk_integer(Scheme, jit::OPTIMIZATION_LEVEL);
     }
     // Set optimization level (0-3)
     int level = int(argInt(Scheme, Args, 1));
@@ -161,7 +161,7 @@ static pointer optimizationLevel(scheme* Scheme, pointer Args) {
         level = 0;
     if (level > 3)
         level = 3;
-    EXTLLVM::OPTIMIZATION_LEVEL = level;
+    jit::OPTIMIZATION_LEVEL = level;
     return mk_integer(Scheme, level);
 }
 
@@ -232,7 +232,7 @@ static pointer ff_get_name(scheme* Scheme, pointer Args) {
 }
 
 static pointer get_function(scheme* Scheme, pointer Args) {
-    auto func(extemp::EXTLLVM::getFunction(argString(Scheme, Args, 1)));
+    auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
     if (!func) {
         return Scheme->F;
     }
@@ -240,7 +240,7 @@ static pointer get_function(scheme* Scheme, pointer Args) {
 }
 
 static pointer get_globalvar(scheme* Scheme, pointer Args) {
-    auto var(extemp::EXTLLVM::getGlobalVariable(argString(Scheme, Args, 1)));
+    auto var(extemp::jit::getGlobalVariable(argString(Scheme, Args, 1)));
     if (!var) {
         return Scheme->F;
     }
@@ -254,14 +254,14 @@ static pointer get_globalvar(scheme* Scheme, pointer Args) {
 static pointer get_type_size(scheme* Scheme, pointer Args) {
     const char* type_str = argString(Scheme, Args, 1);
     long size = -1;
-    EXTLLVM::getThreadSafeContext().withContextDo([&](llvm::LLVMContext* ctx) {
+    jit::getThreadSafeContext().withContextDo([&](llvm::LLVMContext* ctx) {
         const llvm::Module scratch("xtm_type_size", *ctx);
         llvm::SMDiagnostic err;
         auto type(llvm::parseType(type_str, err, scratch));
         if (!type || !type->isSized()) {
             return;
         }
-        size = EXTLLVM::JIT->getDataLayout().getTypeAllocSize(type).getFixedValue();
+        size = jit::JIT->getDataLayout().getTypeAllocSize(type).getFixedValue();
     });
     if (size < 0) {
         return Scheme->F;
@@ -271,7 +271,7 @@ static pointer get_type_size(scheme* Scheme, pointer Args) {
 
 static llvm::StructType* getNamedType(const char* name) {
     llvm::StructType* result = nullptr;
-    EXTLLVM::getThreadSafeContext().withContextDo(
+    jit::getThreadSafeContext().withContextDo(
         [&](llvm::LLVMContext* ctx) { result = llvm::StructType::getTypeByName(*ctx, name); });
     return result;
 }
@@ -281,13 +281,13 @@ static pointer get_named_struct_size(scheme* Scheme, pointer Args) {
     if (!type) {
         return Scheme->F;
     }
-    auto& DL = EXTLLVM::JIT->getDataLayout();
+    auto& DL = jit::JIT->getDataLayout();
     const long size = DL.getStructLayout(type)->getSizeInBytes();
     return mk_integer(Scheme, size);
 }
 
 static pointer get_function_args(scheme* Scheme, pointer Args) {
-    auto func(extemp::EXTLLVM::getFunction(argString(Scheme, Args, 1)));
+    auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
     if (!func) {
         return Scheme->F;
     }
@@ -305,12 +305,12 @@ static pointer get_function_args(scheme* Scheme, pointer Args) {
 }
 
 static pointer get_function_varargs(scheme* Scheme, pointer Args) {
-    auto func(extemp::EXTLLVM::getFunction(argString(Scheme, Args, 1)));
+    auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
     return (func && func->isVarArg()) ? Scheme->T : Scheme->F;
 }
 
 static pointer get_function_type(scheme* Scheme, pointer Args) {
-    auto func(extemp::EXTLLVM::getFunction(argString(Scheme, Args, 1)));
+    auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
     if (!func) {
         return Scheme->F;
     }
@@ -321,7 +321,7 @@ static pointer get_function_type(scheme* Scheme, pointer Args) {
 }
 
 static pointer get_function_calling_conv(scheme* Scheme, pointer Args) {
-    auto func(extemp::EXTLLVM::getFunction(argString(Scheme, Args, 1)));
+    auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
     if (!func) {
         return Scheme->F;
     }
@@ -330,7 +330,7 @@ static pointer get_function_calling_conv(scheme* Scheme, pointer Args) {
 
 static pointer get_global_variable_type(scheme* Scheme, pointer Args) {
     using namespace llvm;
-    auto var(extemp::EXTLLVM::getGlobalVariable(argString(Scheme, Args, 1)));
+    auto var(extemp::jit::getGlobalVariable(argString(Scheme, Args, 1)));
     if (!var) {
         return Scheme->F;
     }
@@ -342,7 +342,7 @@ static pointer get_global_variable_type(scheme* Scheme, pointer Args) {
 
 static pointer get_function_pointer(scheme* Scheme, pointer Args) {
     auto name(argString(Scheme, Args, 1));
-    const auto addr = EXTLLVM::getFunctionAddress(name);
+    const auto addr = jit::getFunctionAddress(name);
     if (!addr) {
         return Scheme->F;
     }
@@ -355,8 +355,8 @@ static pointer get_function_pointer(scheme* Scheme, pointer Args) {
 // an argument error from any of them reports the first.
 static pointer remove_symbol_and_global(scheme* Scheme, pointer Args) {
     const char* name = argString(Scheme, Args, 1);
-    if (EXTLLVM::removeSymbol(name)) {
-        EXTLLVM::removeFromGlobalMap(name);
+    if (jit::removeSymbol(name)) {
+        jit::removeFromGlobalMap(name);
         return Scheme->T;
     }
     return Scheme->F;
@@ -365,10 +365,10 @@ static pointer remove_symbol_and_global(scheme* Scheme, pointer Args) {
 static pointer llvm_call_void_native(scheme* Scheme, pointer Args) {
     const std::string name(argString(Scheme, Args, 1));
 
-    auto addr = EXTLLVM::getFunctionAddress(name + "_native");
+    auto addr = jit::getFunctionAddress(name + "_native");
     if (!addr) {
         // Try without _native suffix.
-        addr = EXTLLVM::getFunctionAddress(name);
+        addr = jit::getFunctionAddress(name);
         if (!addr) {
             return Scheme->F;
         }
@@ -397,16 +397,16 @@ static pointer call_compiled(scheme* Scheme, pointer Args) {
         return Scheme->F;
     }
 
-    if (!extemp::EXTLLVM::JIT) {
+    if (!extemp::jit::JIT) {
         log::error(log::jit, "call-compiled: the JIT is not initialised");
         return Scheme->F;
     }
 
     // Resolve the compiled function address (try with and without _native suffix)
     const std::string name = func->getName().str();
-    auto addr = EXTLLVM::getFunctionAddress(name);
+    auto addr = jit::getFunctionAddress(name);
     if (!addr) {
-        addr = EXTLLVM::getFunctionAddress(name + "_native");
+        addr = jit::getFunctionAddress(name + "_native");
         if (!addr) {
             return Scheme->F;
         }
@@ -477,12 +477,12 @@ static pointer call_compiled(scheme* Scheme, pointer Args) {
         }
     }
 
-    const auto& DL = extemp::EXTLLVM::JIT->getDataLayout();
+    const auto& DL = extemp::jit::JIT->getDataLayout();
     std::string stubName = "__extemp_call_stub_" + std::to_string(CALL_STUB_COUNTER.fetch_add(1));
     std::unique_ptr<llvm::Module> module;
 
     // Build a tiny stub inside the thread-safe context.
-    extemp::EXTLLVM::getThreadSafeContext().withContextDo([&](llvm::LLVMContext* ctx) {
+    extemp::jit::getThreadSafeContext().withContextDo([&](llvm::LLVMContext* ctx) {
         auto ptrIntTy = llvm::Type::getIntNTy(*ctx, DL.getPointerSizeInBits());
 
         std::vector<llvm::Value*> argConsts;
@@ -539,9 +539,8 @@ static pointer call_compiled(scheme* Scheme, pointer Args) {
     }
 
     // JIT the stub; it is removed again once the call has returned.
-    auto TSM =
-        llvm::orc::ThreadSafeModule(std::move(module), extemp::EXTLLVM::getThreadSafeContext());
-    auto stubTracker = extemp::EXTLLVM::addTransientModule(std::move(TSM));
+    auto TSM = llvm::orc::ThreadSafeModule(std::move(module), extemp::jit::getThreadSafeContext());
+    auto stubTracker = extemp::jit::addTransientModule(std::move(TSM));
     if (!stubTracker) {
         log::error(log::jit, "failed to JIT call stub: {}",
                    llvm::toString(stubTracker.takeError()));
@@ -549,7 +548,7 @@ static pointer call_compiled(scheme* Scheme, pointer Args) {
     }
 
     pointer result = Scheme->F;
-    const auto stubAddr = EXTLLVM::getFunctionAddress(stubName);
+    const auto stubAddr = jit::getFunctionAddress(stubName);
     if (!stubAddr) {
         log::error(log::jit, "failed to resolve call stub");
     } else {
@@ -594,7 +593,7 @@ static pointer call_compiled(scheme* Scheme, pointer Args) {
             log::error(log::jit, "call-compiled: unsupported return type");
         }
     }
-    extemp::EXTLLVM::removeTransientModule(std::move(*stubTracker));
+    extemp::jit::removeTransientModule(std::move(*stubTracker));
     return result;
 }
 
@@ -632,16 +631,16 @@ static pointer llvm_convert_double_constant(scheme* Scheme, pointer Args) {
 }
 
 static pointer llvm_count(scheme* Scheme, pointer Args) {
-    return mk_integer(Scheme, EXTLLVM::LLVM_COUNT);
+    return mk_integer(Scheme, jit::LLVM_COUNT);
 }
 
 static pointer llvm_count_set(scheme* Scheme, pointer Args) {
-    EXTLLVM::LLVM_COUNT = argInt(Scheme, Args, 1);
+    jit::LLVM_COUNT = argInt(Scheme, Args, 1);
     return llvm_count(Scheme, Args);
 }
 
 static pointer llvm_count_inc(scheme* Scheme, pointer Args) {
-    ++EXTLLVM::LLVM_COUNT;
+    ++jit::LLVM_COUNT;
     return llvm_count(Scheme, Args);
 }
 
@@ -656,7 +655,7 @@ static pointer callClosure(scheme* Scheme, pointer Args) {
 
 static pointer printLLVMFunction(scheme* Scheme, pointer Args) {
     const char* name = argString(Scheme, Args, 1);
-    auto func(extemp::EXTLLVM::getFunction(name));
+    auto func(extemp::jit::getFunction(name));
     if (!func) {
         throw ScmRuntimeError(std::string("llvm:print-function: no such function: ") + name, Args);
     }
@@ -671,7 +670,7 @@ static pointer llvm_print_all_closures(scheme* Scheme, pointer Args)  // TODO
 {
     std::string rgx(argString(Scheme, Args, 1));
     rgx += "_.*";
-    for (auto module : EXTLLVM::getModules()) {
+    for (auto module : jit::getModules()) {
         for (const auto& func : module->getFunctionList()) {
             if (func.hasName() && rmatch(rgx.data(), func.getName().str().c_str())) {
                 std::string str;
@@ -687,7 +686,7 @@ static pointer llvm_print_all_closures(scheme* Scheme, pointer Args)  // TODO
 
 static pointer llvm_print_all_modules(scheme* Scheme, pointer Args)  // TODO
 {
-    for (auto module : EXTLLVM::getModules()) {
+    for (auto module : jit::getModules()) {
         std::string str;
         llvm::raw_string_ostream ss(str);
         ss << *module;
@@ -699,7 +698,7 @@ static pointer llvm_print_all_modules(scheme* Scheme, pointer Args)  // TODO
 static pointer llvm_print_closure(scheme* Scheme, pointer Args)  // TODO
 {
     auto fname(argString(Scheme, Args, 1));
-    for (auto module : EXTLLVM::getModules()) {
+    for (auto module : jit::getModules()) {
         for (const auto& func : module->getFunctionList()) {
             if (func.hasName() && func.getName() == fname) {
                 std::string str;
@@ -719,7 +718,7 @@ static pointer llvm_closure_last_name(scheme* Scheme, pointer Args) {
     rgx += "__[0-9]*";
     std::string last_name;
     bool found = false;
-    for (auto module : EXTLLVM::getModules()) {
+    for (auto module : jit::getModules()) {
         for (const auto& func : module->getFunctionList()) {
             if (func.hasName() && rmatch(rgx.data(), func.getName().str().c_str())) {
                 last_name = func.getName().str();
@@ -755,13 +754,13 @@ static pointer llvm_disasm(scheme* Scheme, pointer Args) {
             std::string("llvm:disassemble: no function pointer for ") + string_value(name), Args);
     }
     auto fptr(reinterpret_cast<unsigned char*>(cptr_value(fp)));
-    return mk_string(Scheme, extemp::EXTLLVM::llvm_disassemble(fptr, syntax).c_str());
+    return mk_string(Scheme, extemp::jit::llvm_disassemble(fptr, syntax).c_str());
 }
 
 // Map a symbol name to a process address for future compiles, replacing any
 // earlier mapping. Reports failure to the console and returns false.
 static bool defineJITSymbol(const char* name, void* addr) {
-    if (auto err = EXTLLVM::defineAbsoluteSymbol(name, addr)) {
+    if (auto err = jit::defineAbsoluteSymbol(name, addr)) {
         log::error(log::jit, "could not bind symbol {}: {}", name, llvm::toString(std::move(err)));
         return false;
     }
@@ -851,7 +850,7 @@ static pointer get_named_type(scheme* Scheme, pointer Args) {
 static pointer list_modules(scheme* Scheme, pointer Args) {
     // ORC keeps multiple modules. Expose the stored metadata clones.
     pointer p = Scheme->NIL;
-    for (auto module : EXTLLVM::getModules()) {
+    for (auto module : jit::getModules()) {
         const EnvInjector injector(Scheme, p);
         pointer c = mk_cptr(Scheme, module);
         const EnvInjector injector2(Scheme, c);
@@ -926,7 +925,7 @@ static pointer emitModuleToObjectFile(scheme* Scheme, pointer Args) {
 
     // Get CPU and features
     const std::string cpu =
-        extemp::UNIV::CPU.empty() ? std::string(llvm::sys::getHostCPUName()) : extemp::UNIV::CPU;
+        extemp::univ::CPU.empty() ? std::string(llvm::sys::getHostCPUName()) : extemp::univ::CPU;
 
     std::string features;
     auto hostFeatures = llvm::sys::getHostCPUFeatures();
@@ -1042,7 +1041,7 @@ static bool loadRuntimeHelpersLockless(llvm::LLVMContext& ctx) {
     if (sRuntimeHelpersLoaded) {
         return true;
     }
-    const std::ifstream inStream(UNIV::SHARE_DIR + "/runtime/bitcode.ll");
+    const std::ifstream inStream(univ::SHARE_DIR + "/runtime/bitcode.ll");
     std::stringstream ss;
     ss << inStream.rdbuf();
     const std::string text = ss.str();
@@ -1053,9 +1052,9 @@ static bool loadRuntimeHelpersLockless(llvm::LLVMContext& ctx) {
         return false;
     }
 
-    IRPreamble::captureTypeDefs(sPreamble, text);
-    IRPreamble::captureExternalGlobals(sPreamble, text);
-    IRPreamble::captureDeclaresAndDefines(sPreamble, text);
+    ir_preamble::captureTypeDefs(sPreamble, text);
+    ir_preamble::captureExternalGlobals(sPreamble, text);
+    ir_preamble::captureDeclaresAndDefines(sPreamble, text);
     sRuntimeHelpersLoaded = true;
     return true;
 }
@@ -1075,13 +1074,13 @@ static llvm::Module* jitCompile(const std::string& irString) {
 
     Module* modulePtr = nullptr;
 
-    EXTLLVM::getThreadSafeContext().withContextDo([&](LLVMContext* ctx) {
+    jit::getThreadSafeContext().withContextDo([&](LLVMContext* ctx) {
         auto mod = std::make_unique<Module>(modname, *ctx);
-        if (!extemp::UNIV::ARCH.empty()) {
-            mod->setTargetTriple(Triple(extemp::UNIV::ARCH));
+        if (!extemp::univ::ARCH.empty()) {
+            mod->setTargetTriple(Triple(extemp::univ::ARCH));
         }
-        if (EXTLLVM::JIT) {
-            mod->setDataLayout(EXTLLVM::JIT->getDataLayout());
+        if (jit::JIT) {
+            mod->setDataLayout(jit::JIT->getDataLayout());
         }
 
         // Parse the IR with the preamble it needs prepended.
@@ -1091,7 +1090,7 @@ static llvm::Module* jitCompile(const std::string& irString) {
             if (!loadRuntimeHelpersLockless(*ctx)) {
                 return;
             }
-            fullIR = IRPreamble::select(sPreamble, irString);
+            fullIR = ir_preamble::select(sPreamble, irString);
         }
         fullIR += irString;
         SMDiagnostic diag;
@@ -1104,7 +1103,7 @@ static llvm::Module* jitCompile(const std::string& irString) {
         }
         // Verify now, so malformed IR is a diagnostic rather than something the
         // optimiser trips over.
-        if (EXTLLVM::VERIFY_COMPILES) {
+        if (jit::VERIFY_COMPILES) {
             std::string verifyErrors;
             raw_string_ostream verifyStream(verifyErrors);
             if (verifyModule(*mod, &verifyStream)) {
@@ -1135,7 +1134,7 @@ static llvm::Module* jitCompile(const std::string& irString) {
                     registerExternalLibFunction(name);
                 }
 
-                IRPreamble::add(sPreamble.funcDecls, name, functionDeclaration(func));
+                ir_preamble::add(sPreamble.funcDecls, name, functionDeclaration(func));
             }
         }
 
@@ -1150,7 +1149,7 @@ static llvm::Module* jitCompile(const std::string& irString) {
             const std::string name = func.getName().str();
 
             // Look up in global map of compiled functions.
-            auto gv = EXTLLVM::getGlobalValue(name.c_str());
+            auto gv = jit::getGlobalValue(name.c_str());
             if (!gv)
                 continue;
 
@@ -1175,7 +1174,7 @@ static llvm::Module* jitCompile(const std::string& irString) {
 
             const std::string name = global.getName().str();
 
-            auto gv = EXTLLVM::getGlobalValue(name.c_str());
+            auto gv = jit::getGlobalValue(name.c_str());
             if (!gv)
                 continue;
 
@@ -1185,7 +1184,7 @@ static llvm::Module* jitCompile(const std::string& irString) {
         }
 
         // Optimise.
-        if (EXTLLVM::OPTIMIZE_COMPILES) {
+        if (jit::OPTIMIZE_COMPILES) {
             LoopAnalysisManager LAM;
             FunctionAnalysisManager FAM;
             CGSCCAnalysisManager CGAM;
@@ -1193,7 +1192,7 @@ static llvm::Module* jitCompile(const std::string& irString) {
 
             // With the target machine the passes know the host's vector
             // registers and costs; without it the loop vectoriser does nothing.
-            PassBuilder PB(EXTLLVM::TM.get());
+            PassBuilder PB(jit::TM.get());
             PB.registerModuleAnalyses(MAM);
             PB.registerCGSCCAnalyses(CGAM);
             PB.registerFunctionAnalyses(FAM);
@@ -1201,7 +1200,7 @@ static llvm::Module* jitCompile(const std::string& irString) {
             PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
 
             OptimizationLevel optLevel;
-            switch (EXTLLVM::OPTIMIZATION_LEVEL) {
+            switch (jit::OPTIMIZATION_LEVEL) {
             case 0:
                 optLevel = OptimizationLevel::O0;
                 break;
@@ -1225,14 +1224,14 @@ static llvm::Module* jitCompile(const std::string& irString) {
 
         // Work out what the module exports and imports, clone it for
         // the metadata view, and hand both to the JIT under one tracker.
-        auto symbols = EXTLLVM::collectModuleSymbols(*mod);
+        auto symbols = jit::collectModuleSymbols(*mod);
         const auto exportedNames = symbols.exports;
         auto metadataModule = CloneModule(*mod);
         llvm::Module* metadata = metadataModule.get();
 
-        auto TSM = orc::ThreadSafeModule(std::move(mod), EXTLLVM::getThreadSafeContext());
-        auto err = EXTLLVM::addTrackedModule(std::move(TSM), std::move(symbols),
-                                             std::move(metadataModule));
+        auto TSM = orc::ThreadSafeModule(std::move(mod), jit::getThreadSafeContext());
+        auto err =
+            jit::addTrackedModule(std::move(TSM), std::move(symbols), std::move(metadataModule));
 
         if (err) {
             log::error(log::jit, "failed to add module {} to JIT: {}", modname,
@@ -1242,7 +1241,7 @@ static llvm::Module* jitCompile(const std::string& irString) {
             modulePtr = metadata;
 
             for (const auto& name : exportedNames) {
-                EXTLLVM::registerAdhocAlias(name);
+                jit::registerAdhocAlias(name);
             }
 
             // Add declarations for newly defined symbols to the IR preamble.
@@ -1282,7 +1281,7 @@ static llvm::Module* jitCompile(const std::string& irString) {
                             ts << " }";
                         }
                         ts << "\n";
-                        IRPreamble::add(sPreamble.types, name, ts.str());
+                        ir_preamble::add(sPreamble.types, name, ts.str());
                     }
                 }
 
@@ -1296,7 +1295,7 @@ static llvm::Module* jitCompile(const std::string& irString) {
                         continue;
                     }
 
-                    IRPreamble::add(sPreamble.funcDecls, name, functionDeclaration(func));
+                    ir_preamble::add(sPreamble.funcDecls, name, functionDeclaration(func));
                 }
 
                 for (const auto& glob : metadata->globals()) {
@@ -1320,14 +1319,14 @@ static llvm::Module* jitCompile(const std::string& irString) {
                     glob.getValueType()->print(ss, false, true);
                     ss << "\n";
 
-                    IRPreamble::add(sPreamble.globals, name, ss.str());
+                    ir_preamble::add(sPreamble.globals, name, ss.str());
                 }
 
                 // Also extract external global declarations from the original IR string.
                 // LLVM drops unused external declarations during parsing, so we need to
                 // capture them from the source IR to make them available to subsequent modules.
-                IRPreamble::captureExternalGlobals(sPreamble, irString);
-                IRPreamble::captureTypeDefs(sPreamble, irString);
+                ir_preamble::captureExternalGlobals(sPreamble, irString);
+                ir_preamble::captureTypeDefs(sPreamble, irString);
             }
         }
     });
@@ -1381,6 +1380,6 @@ std::span<const FFIEntry> llvmDefs() {
     return defs;
 }
 
-}  // namespace SchemeFFI
+}  // namespace ffi
 
 }  // namespace extemp

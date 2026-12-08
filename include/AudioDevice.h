@@ -92,12 +92,12 @@ class AudioDevice {
     void start();
     void stop();
 
-    // The PortAudio callback's work: advances UNIV::DEVICE_TIME/TIME, signals
+    // The PortAudio callback's work: advances univ::DEVICE_TIME/TIME, signals
     // the task scheduler, and renders the block.
     void processFrames(const float* InputBuffer, float* OutputBuffer, uint64_t FramesPerBuffer,
                        void* UserData);
     // Invokes the registered DSP wrapper (sample-by-sample or MT-sum) for the
-    // block which starts at UNIV::DEVICE_TIME. Also called by the offline file
+    // block which starts at univ::DEVICE_TIME. Also called by the offline file
     // driver, which keeps the clock itself.
     void renderFrames(const float* InputBuffer, float* OutputBuffer, uint64_t FramesPerBuffer);
 
@@ -193,7 +193,7 @@ class AudioDevice {
     }
 
     // FileAudioDriver hooks (extempore render). These are no-ops
-    // unless start() opened the file named by UNIV::AUDIO_OUTFILE_PATH.
+    // unless start() opened the file named by univ::AUDIO_OUTFILE_PATH.
     // startFileDriver() begins rendering, and is called once the primary
     // process exists, since the render waits for it to load before the first
     // block. stopFileDriver() finalizes the WAV header; must be called before

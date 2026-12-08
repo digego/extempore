@@ -18,7 +18,7 @@
 #include <sys/syscall.h>
 #endif
 
-namespace extemp::HangReport {
+namespace extemp::hang_report {
 
 Line& Line::operator<<(const char* Text) {
     while (*Text && m_len < sizeof(m_buf) - 1) {
@@ -45,7 +45,7 @@ Line& Line::seconds(int64_t Samples) {
         *this << "-";
         Samples = -Samples;
     }
-    const uint64_t tenths = uint64_t(Samples) * 10 / UNIV::SAMPLE_RATE;
+    const uint64_t tenths = uint64_t(Samples) * 10 / univ::SAMPLE_RATE;
     return *this << tenths / 10 << "." << tenths % 10 << " s";
 }
 
@@ -202,12 +202,12 @@ void install() {
 #endif
 }
 
-}  // namespace extemp::HangReport
+}  // namespace extemp::hang_report
 
 #else  // _WIN32
 
-namespace extemp::HangReport {
+namespace extemp::hang_report {
 void install() {}
-}  // namespace extemp::HangReport
+}  // namespace extemp::hang_report
 
 #endif

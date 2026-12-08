@@ -74,7 +74,7 @@ static bool poll_interrupted() {
 static const char TERMINATION_CHAR = 23;
 
 namespace extemp {
-namespace EXTZones {
+namespace zones {
 llvm_zone_t* llvm_zone_create(uint64_t);
 }
 }  // namespace extemp
@@ -117,8 +117,8 @@ SchemeProcess::SchemeProcess(const std::string& LoadPath, const std::string& Nam
     }
     m_scheme = scheme_init_new();
     m_scheme->m_process = this;
-    m_defaultZone = extemp::EXTZones::llvm_zone_create(uint64_t{50} * 1024 *
-                                                       1024);  // allocate default zone of 50M
+    m_defaultZone = extemp::zones::llvm_zone_create(uint64_t{50} * 1024 *
+                                                    1024);  // allocate default zone of 50M
     strcpy(m_scheme->name, m_name.c_str());
     m_maxDuration = m_scheme->call_default_time;
     memset(m_schemeOutportString, 0, SCHEME_OUTPORT_STRING_LENGTH);
@@ -148,7 +148,7 @@ SchemeProcess::SchemeProcess(const std::string& LoadPath, const std::string& Nam
     scheme_define(m_scheme, m_scheme->global_env, mk_symbol(m_scheme, "*callback*"),
                   mk_cptr(m_scheme, mk_cb(this, SchemeProcess, schemeCallback)));
     m_extemporeCallback = mk_cb(this, SchemeProcess, extemporeCallback);
-    SchemeFFI::initSchemeFFI(m_scheme);
+    ffi::initSchemeFFI(m_scheme);
     for (auto& slot : sm_live) {
         SchemeProcess* empty = nullptr;
         if (slot.compare_exchange_strong(empty, this)) {
@@ -180,7 +180,7 @@ SchemeProcess* SchemeProcess::find(const std::string& Name) {
 // The session's last startup line: where an editor can send code.
 static std::string readyMessage(int LegacyPort) {
     const std::uint16_t nreplPort = nrepl::boundPort();
-    if (nreplPort != 0 && UNIV::LEGACY_SERVER) {
+    if (nreplPort != 0 && univ::LEGACY_SERVER) {
         return std::format(
             "Ready: connect your editor to nREPL port {} (or the legacy server on {})", nreplPort,
             LegacyPort);
@@ -188,14 +188,14 @@ static std::string readyMessage(int LegacyPort) {
     if (nreplPort != 0) {
         return std::format("Ready: connect your editor to nREPL port {}", nreplPort);
     }
-    if (UNIV::LEGACY_SERVER) {
+    if (univ::LEGACY_SERVER) {
         return std::format("Ready: connect your editor to port {}", LegacyPort);
     }
     return "Ready";
 }
 
 bool SchemeProcess::start(bool subsume) {
-    const bool serve = UNIV::MODE == UNIV::Mode::Session && UNIV::LEGACY_SERVER;
+    const bool serve = univ::MODE == univ::Mode::Session && univ::LEGACY_SERVER;
     if (serve) {
         log::debug(log::server, "starting {} process", m_name);
         // set socket options
@@ -255,7 +255,7 @@ SchemeProcess::~SchemeProcess() {
         closesocket(m_serverSocket);
     }
     scheme_deinit(m_scheme);
-    extemp::EXTZones::llvm_zone_destroy(m_defaultZone);
+    extemp::zones::llvm_zone_destroy(m_defaultZone);
     delete m_extemporeCallback;
 }
 
@@ -273,7 +273,7 @@ void SchemeProcess::addCallback(TaskI* TaskAdd, SchemeTask::Type Type) {
 }
 
 void SchemeProcess::createSchemeTask(void* Arg, const std::string& Label, SchemeTask::Type Type) {
-    pushTask(SchemeTask(extemp::UNIV::TIME, m_maxDuration, Arg, Label, Type));
+    pushTask(SchemeTask(extemp::univ::TIME, m_maxDuration, Arg, Label, Type));
 }
 
 // Called by the task thread, holding m_guardMutex, as it finds its queue empty.
@@ -358,18 +358,18 @@ bool SchemeProcess::loadFile(const std::string& File, const std::string& Path) {
 void* SchemeProcess::taskImpl() {
     sm_current = this;
     OSC::schemeInit(this);
-    loadFile("runtime/index.xtm", UNIV::SHARE_DIR);  // first: sys:load notes definitions in it
-    loadFile("runtime/scheme.xtm", UNIV::SHARE_DIR);
-    loadFile("runtime/xtc-globals.xtm", UNIV::SHARE_DIR);
-    loadFile("runtime/xtc-caches.xtm", UNIV::SHARE_DIR);
-    loadFile("runtime/xtc-aot.xtm", UNIV::SHARE_DIR);
-    loadFile("runtime/xtc-transforms.xtm", UNIV::SHARE_DIR);
-    loadFile("runtime/xtc-ast.xtm", UNIV::SHARE_DIR);
-    loadFile("runtime/xtc-typecheck.xtm", UNIV::SHARE_DIR);
-    loadFile("runtime/xtc-driver.xtm", UNIV::SHARE_DIR);
-    loadFile("runtime/xtc-bind.xtm", UNIV::SHARE_DIR);
-    loadFile("runtime/xtc-codegen.xtm", UNIV::SHARE_DIR);
-    loadFile("runtime/nrepl.xtm", UNIV::SHARE_DIR);
+    loadFile("runtime/index.xtm", univ::SHARE_DIR);  // first: sys:load notes definitions in it
+    loadFile("runtime/scheme.xtm", univ::SHARE_DIR);
+    loadFile("runtime/xtc-globals.xtm", univ::SHARE_DIR);
+    loadFile("runtime/xtc-caches.xtm", univ::SHARE_DIR);
+    loadFile("runtime/xtc-aot.xtm", univ::SHARE_DIR);
+    loadFile("runtime/xtc-transforms.xtm", univ::SHARE_DIR);
+    loadFile("runtime/xtc-ast.xtm", univ::SHARE_DIR);
+    loadFile("runtime/xtc-typecheck.xtm", univ::SHARE_DIR);
+    loadFile("runtime/xtc-driver.xtm", univ::SHARE_DIR);
+    loadFile("runtime/xtc-bind.xtm", univ::SHARE_DIR);
+    loadFile("runtime/xtc-codegen.xtm", univ::SHARE_DIR);
+    loadFile("runtime/nrepl.xtm", univ::SHARE_DIR);
     scheme_enable_stops(m_scheme);  // after the compiler: see scheme_enable_stops
     // only load extempore.xtm in primary process
     if (m_name == "primary") {
@@ -377,28 +377,28 @@ void* SchemeProcess::taskImpl() {
         // The startup tasks' deadlines are in audio time, which an offline
         // render runs many times faster than the wall clock, so they get an
         // hour rather than the default timeout.
-        const uint64_t startupBudget = uint64_t{60} * 60 * UNIV::SECOND();
-        pushTask(SchemeTask(extemp::UNIV::TIME, startupBudget,
+        const uint64_t startupBudget = uint64_t{60} * 60 * univ::SECOND();
+        pushTask(SchemeTask(extemp::univ::TIME, startupBudget,
                             new std::string("(sys:compile-init-ll)"), "file_init",
                             SchemeTask::Type::LOCAL_PROCESS_STRING));
 
-        if (extemp::UNIV::EXT_LOADBASE) {
-            pushTask(SchemeTask(extemp::UNIV::TIME, startupBudget,
+        if (extemp::univ::EXT_LOADBASE) {
+            pushTask(SchemeTask(extemp::univ::TIME, startupBudget,
                                 new std::string("(sys:load \"libs/base/base.xtm\" 'quiet)"),
                                 "file_init", SchemeTask::Type::LOCAL_PROCESS_STRING));
         }
         // the base library is in, and the servers are listening
-        if (UNIV::MODE == UNIV::Mode::Session) {
+        if (univ::MODE == univ::Mode::Session) {
             pushTask(
-                SchemeTask(extemp::UNIV::TIME, startupBudget,
+                SchemeTask(extemp::univ::TIME, startupBudget,
                            new std::string("(log:info \"" + readyMessage(m_serverPort) + "\")"),
                            "file_init", SchemeTask::Type::LOCAL_PROCESS_STRING));
         }
         if (!m_initExpr.empty()) {
-            if (UNIV::MODE == UNIV::Mode::Session) {
+            if (univ::MODE == univ::Mode::Session) {
                 log::info("Evaluating {}", m_initExpr);
             }
-            pushTask(SchemeTask(extemp::UNIV::TIME + 1000, startupBudget,
+            pushTask(SchemeTask(extemp::univ::TIME + 1000, startupBudget,
                                 new std::string(m_initExpr), "file_init",
                                 SchemeTask::Type::LOCAL_PROCESS_STRING));
         }
@@ -423,7 +423,7 @@ void* SchemeProcess::taskImpl() {
                 return t;
             }();
             m_taskType.store(int(task.getType()));
-            m_taskStart.store(std::max<uint64_t>(UNIV::TIME, 1));
+            m_taskStart.store(std::max<uint64_t>(univ::TIME, 1));
             switch (task.getType()) {
             case SchemeTask::Type::DESTROY_ENV:
                 m_scheme->imp_env.erase(reinterpret_cast<pointer>(task.getPtr()));
@@ -433,7 +433,7 @@ void* SchemeProcess::taskImpl() {
             {
                 auto evalString(reinterpret_cast<std::string*>(task.getPtr()));
                 if (evalString->length() > 2) {
-                    const uint64_t now(UNIV::TIME);
+                    const uint64_t now(univ::TIME);
                     scheme_load_string(m_scheme, evalString->c_str(), now,
                                        now + task.getMaxDuration());
                     if (m_scheme->retcode) [[unlikely]] {  // scheme error
@@ -442,10 +442,10 @@ void* SchemeProcess::taskImpl() {
                         // expression failed before reaching its (quit). A
                         // session carries on, and so does a render, which
                         // ends at its duration.
-                        if (UNIV::MODE != UNIV::Mode::Session && UNIV::MODE != UNIV::Mode::Render &&
+                        if (univ::MODE != univ::Mode::Session && univ::MODE != univ::Mode::Render &&
                             task.getLabel() == "file_init") {
                             log::debug("the startup expression failed, so exiting");
-                            SchemeFFI::exitExtempore(1);
+                            ffi::exitExtempore(1);
                         }
                     }
                 }
@@ -462,7 +462,7 @@ void* SchemeProcess::taskImpl() {
                     if ((*evalString)[evalString->length() - 1] == TERMINATION_CHAR) {
                         evalString->erase(--evalString->end());
                     }
-                    const uint64_t now(UNIV::TIME);
+                    const uint64_t now(univ::TIME);
                     scheme_load_string(m_scheme, (const char*)evalString->c_str(), now,
                                        now + task.getMaxDuration());
                     if (m_scheme->retcode) [[unlikely]] {  // scheme error
@@ -478,16 +478,16 @@ void* SchemeProcess::taskImpl() {
                         resetOutportString();
                     } else {
                         if (m_banner) {
-                            uint64_t time(UNIV::TIME);
-                            const auto hours(time / UNIV::HOUR());
-                            time -= hours * UNIV::HOUR();
-                            const auto minutes(time / UNIV::MINUTE());
-                            time -= minutes * UNIV::MINUTE();
-                            const auto seconds(time / UNIV::SECOND());
+                            uint64_t time(univ::TIME);
+                            const auto hours(time / univ::HOUR());
+                            time -= hours * univ::HOUR();
+                            const auto minutes(time / univ::MINUTE());
+                            time -= minutes * univ::MINUTE();
+                            const auto seconds(time / univ::SECOND());
                             ss << std::format("\n[extempore {:02}:{:02}:{:02}]: ", hours % 100,
                                               minutes % 60, seconds % 60);
                         }
-                        UNIV::printSchemeCell(m_scheme, ss, m_scheme->value);
+                        univ::printSchemeCell(m_scheme, ss, m_scheme->value);
                         if (write_reply) {
                             const auto res(ss.str());
                             send(returnSocket, res.c_str(), int(res.length() + 1), 0);
@@ -503,14 +503,14 @@ void* SchemeProcess::taskImpl() {
                 auto args(pair_cdr(pair));
                 if (is_closure(func) || is_macro(func) || is_continuation(func) || is_proc(func) ||
                     is_foreign(func)) {
-                    const uint64_t now(UNIV::TIME);
+                    const uint64_t now(univ::TIME);
                     scheme_call(m_scheme, func, args, now, task.getMaxDuration());
                     if (m_scheme->retcode) [[unlikely]] {  // scheme error
                         resetOutportString();
                     }
                 } else {
                     std::stringstream ss;
-                    UNIV::printSchemeCell(m_scheme, ss, pair);
+                    univ::printSchemeCell(m_scheme, ss, pair);
                     log::error(log::scheme, "ignoring a callback request: {} is not callable",
                                ss.str());
                 }
@@ -526,14 +526,14 @@ void* SchemeProcess::taskImpl() {
                 pointer args = m_scheme->NIL;
                 if (is_closure(func) || is_continuation(func) || is_proc(func) ||
                     is_foreign(func)) {
-                    const uint64_t now(UNIV::TIME);
+                    const uint64_t now(univ::TIME);
                     scheme_call(m_scheme, func, args, now, task.getMaxDuration());
                     if (m_scheme->retcode) {  // scheme error
                         resetOutportString();
                     }
                 } else {
                     std::stringstream ss;
-                    extemp::UNIV::printSchemeCell(m_scheme, ss, func);
+                    extemp::univ::printSchemeCell(m_scheme, ss, func);
                     log::error(log::scheme,
                                "ignoring a callback request by symbol: {} is not callable",
                                ss.str());
@@ -573,7 +573,7 @@ void SchemeProcess::writeHangReports() {
         if (!process) {
             continue;
         }
-        HangReport::Line line;
+        hang_report::Line line;
         line << "process " << process->m_name.c_str() << ": ";
         const uint64_t start = process->m_taskStart.load();
         if (start == 0) {
@@ -582,14 +582,14 @@ void SchemeProcess::writeHangReports() {
             const int type = process->m_taskType.load();
             line << "evaluating a " << (type >= 0 && type <= 7 ? typeNames[type] : "?")
                  << " task for ";
-            line.seconds(int64_t(UNIV::TIME) - int64_t(start));
+            line.seconds(int64_t(univ::TIME) - int64_t(start));
             line << ", its time limit ";
             const uint64_t end = process->m_scheme->call_end_time;
             if (end == 0) {
                 line << "unset";
             } else {
                 line << "in ";
-                line.seconds(int64_t(end) - int64_t(UNIV::TIME));
+                line.seconds(int64_t(end) - int64_t(univ::TIME));
             }
         }
         if (process->m_guardMutex.try_lock()) {
@@ -651,12 +651,12 @@ void* SchemeProcess::serverImpl() {
                 std::string outString;
                 if (m_banner) {
                     outString += sm_banner;
-                    uint64_t time(UNIV::TIME);
-                    const auto hours(time / UNIV::HOUR());
-                    time -= hours * UNIV::HOUR();
-                    const auto minutes(time / UNIV::MINUTE());
-                    time -= minutes * UNIV::MINUTE();
-                    const auto seconds(time / UNIV::SECOND());
+                    uint64_t time(univ::TIME);
+                    const auto hours(time / univ::HOUR());
+                    time -= hours * univ::HOUR();
+                    const auto minutes(time / univ::MINUTE());
+                    time -= minutes * univ::MINUTE();
+                    const auto seconds(time / univ::SECOND());
                     outString += std::format("[extempore {:02}:{:02}:{:02}]: ", hours % 100,
                                              minutes % 60, seconds % 60);
                 } else {
@@ -698,7 +698,7 @@ void* SchemeProcess::serverImpl() {
                     for (auto end = client.buffer.find("\r\n", pos); end != std::string::npos;
                          pos = end + 2, end = client.buffer.find("\r\n", pos)) {
                         auto* s = new std::string(client.buffer.substr(pos, end - pos + 1));
-                        pushTask(SchemeTask(extemp::UNIV::TIME, m_maxDuration, s,
+                        pushTask(SchemeTask(extemp::univ::TIME, m_maxDuration, s,
                                             std::to_string(client.fd), SchemeTask::Type::REPL));
                     }
                     client.buffer.erase(0, pos);

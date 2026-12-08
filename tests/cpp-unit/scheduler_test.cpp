@@ -10,11 +10,11 @@
 #include "PriorityQueue.h"
 #include "Task.h"
 
-// EXTThread::setPriority reads UNIV::SAMPLE_RATE on macOS; the rest of UNIV.cpp
+// EXTThread::setPriority reads univ::SAMPLE_RATE on macOS; the rest of UNIV.cpp
 // drags in the Scheme interpreter, so provide the one global here instead.
 // UNIV.h (via EXTThread.h) already declares it, so this is only the definition.
 namespace extemp {
-namespace UNIV {
+namespace univ {
 uint32_t SAMPLE_RATE = 44100;
 }
 }  // namespace extemp

@@ -42,7 +42,7 @@
 
 namespace extemp {
 
-namespace SchemeFFI {
+namespace ffi {
 
 using regex::matchDataFor;
 
@@ -183,6 +183,6 @@ std::span<const FFIEntry> regexDefs() {
     return defs;
 }
 
-}  // namespace SchemeFFI
+}  // namespace ffi
 
 }  // namespace extemp

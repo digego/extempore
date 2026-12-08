@@ -816,7 +816,7 @@ store i64 %size, ptr %size_ptr
 ret void
 }
 
-@TIME = external global i64 ; extemp::UNIV::TIME
+@TIME = external global i64 ; extemp::univ::TIME
 define private i64 @llvm_now() nounwind alwaysinline
 {
 %res = load i64, ptr @TIME

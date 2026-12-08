@@ -57,7 +57,7 @@
 
 namespace extemp {
 
-namespace SchemeFFI {
+namespace ffi {
 
 static pointer pointerSize(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, 8 * sizeof(uintptr_t));
@@ -76,15 +76,15 @@ static pointer platform(scheme* Scheme, pointer Args) {
 }
 
 static pointer getShareDir(scheme* Scheme, pointer Args) {
-    return mk_string(Scheme, UNIV::SHARE_DIR.c_str());
+    return mk_string(Scheme, univ::SHARE_DIR.c_str());
 }
 
 static pointer getLibDir(scheme* Scheme, pointer Args) {
-    return mk_string(Scheme, UNIV::LIB_DIR.c_str());
+    return mk_string(Scheme, univ::LIB_DIR.c_str());
 }
 
 static pointer getCacheDir(scheme* Scheme, pointer Args) {
-    return mk_string(Scheme, UNIV::CACHE_DIR.c_str());
+    return mk_string(Scheme, univ::CACHE_DIR.c_str());
 }
 
 // (sys:extempore-version): the version `extempore version` prints, such as
@@ -96,7 +96,7 @@ static pointer extemporeVersion(scheme* Scheme, pointer Args) {
 // (sys:note-failure): the run didn't do what it was asked, so extempore exec
 // and extempore render exit with status 1 when they finish.
 static pointer noteFailure(scheme* Scheme, pointer Args) {
-    UNIV::FAILED.store(true);
+    univ::FAILED.store(true);
     return Scheme->T;
 }
 
@@ -110,8 +110,8 @@ static pointer logUncaughtError(scheme* Scheme, pointer Args) {
 }
 
 static pointer cmdarg(scheme* Scheme, pointer Args) {
-    const auto iter(UNIV::CMDPARAMS.find(argString(Scheme, Args, 1)));
-    if (iter == UNIV::CMDPARAMS.end()) {
+    const auto iter(univ::CMDPARAMS.find(argString(Scheme, Args, 1)));
+    if (iter == univ::CMDPARAMS.end()) {
         return Scheme->F;
     }
     return mk_string(Scheme, iter->second.c_str());
@@ -122,7 +122,7 @@ static pointer openDynamicLib(scheme* Scheme, pointer Args) {
 #ifdef _WIN32
     // set up the DLL load path
     SetDllDirectory("");  // Plug "binary planting" security hole.
-    if (!SetDllDirectory((extemp::UNIV::LIB_DIR + "/aot-cache").c_str())) {
+    if (!SetDllDirectory((extemp::univ::LIB_DIR + "/aot-cache").c_str())) {
         log::warn("couldn't add the lib dir's aot-cache/ to the DLL search path");
     }
     void* lib_handle = LoadLibraryA(libname);
@@ -181,7 +181,7 @@ static pointer makeCptr(scheme* Scheme, pointer Args) {
 static pointer slurpFile(scheme* Scheme, pointer Args) {
     const std::string filename(argString(Scheme, Args, 1));
 
-    std::ifstream in(UNIV::find_file(filename), std::ios::binary);
+    std::ifstream in(univ::find_file(filename), std::ios::binary);
     if (!in) {
         return Scheme->F;
     }
@@ -238,7 +238,7 @@ static pointer dirlist(scheme* Scheme, pointer Args) {
 // (sys:find-file path) -> the absolute path of the file sys:slurp-file reads
 // for PATH: PATH itself, or the share directory's file of that name.
 static pointer findFile(scheme* Scheme, pointer Args) {
-    const std::string found = UNIV::find_file(argString(Scheme, Args, 1));
+    const std::string found = univ::find_file(argString(Scheme, Args, 1));
     std::error_code ec;
     const std::filesystem::path whole(std::filesystem::weakly_canonical(found, ec));
     return mk_string(Scheme, ec ? found.c_str() : whole.string().c_str());
@@ -389,6 +389,6 @@ std::span<const FFIEntry> sysDefs() {
     return defs;
 }
 
-}  // namespace SchemeFFI
+}  // namespace ffi
 
 }  // namespace extemp

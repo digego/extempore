@@ -74,7 +74,7 @@ EXPORT int register_for_window_events();
 
 namespace extemp {
 
-namespace UNIV {
+namespace univ {
 
 // The share dir (runtime/, libs/, examples/), the lib dir (the build's
 // aot-cache/ and platform-shlibs/) and the cache dir (where AOT compilation
@@ -156,7 +156,7 @@ extern void initRand();
 extern void printSchemeCell(scheme* sc, std::stringstream& ss, pointer cell, bool = false,
                             bool = true);
 
-}  // namespace UNIV
+}  // namespace univ
 
 }  // namespace extemp
 

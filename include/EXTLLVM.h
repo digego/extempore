@@ -82,7 +82,7 @@ class ThreadSafeContext;
 
 namespace extemp {
 
-namespace EXTLLVM {
+namespace jit {
 
 uint64_t getFunctionAddress(std::string_view name);
 void registerAdhocAlias(std::string_view fullName);
@@ -138,6 +138,6 @@ inline std::vector<llvm::Module*>& getModules() {
 }  // not going to protect these!!!
 std::string llvm_disassemble(const unsigned char* Code, int Syntax);
 
-}  // namespace EXTLLVM
+}  // namespace jit
 
 }  // namespace extemp

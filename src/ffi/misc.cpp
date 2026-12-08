@@ -58,7 +58,7 @@
 
 namespace extemp {
 
-namespace SchemeFFI {
+namespace ffi {
 
 template <typename T> static T* getPtr(scheme* Scheme, pointer Args) {
     return reinterpret_cast<T*>(reinterpret_cast<uintptr_t>(argCptr(Scheme, Args, 1)) +
@@ -236,13 +236,13 @@ static pointer callCPPAtTime(scheme* Scheme, pointer Args) {
 }
 
 static pointer getTime(scheme* Scheme, pointer Args) {
-    return mk_integer(Scheme, extemp::UNIV::TIME);
+    return mk_integer(Scheme, extemp::univ::TIME);
 }
 
 static std::string extractCell(scheme* Scheme, pointer Args, bool Full = false,
                                bool StringQuotes = true) {
     std::stringstream ss;
-    UNIV::printSchemeCell(Scheme, ss, Args, Full, StringQuotes);
+    univ::printSchemeCell(Scheme, ss, Args, Full, StringQuotes);
     const auto s(ss.str());
     return s.substr(1, s.length() - 2);
 }
@@ -484,6 +484,6 @@ std::span<const FFIEntry> miscDefs() {
     return defs;
 }
 
-}  // namespace SchemeFFI
+}  // namespace ffi
 
 }  // namespace extemp

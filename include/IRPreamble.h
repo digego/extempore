@@ -50,7 +50,7 @@
 #include <vector>
 
 namespace extemp {
-namespace IRPreamble {
+namespace ir_preamble {
 
 // IR text keyed by bare name (no % or @ prefix). std::map (ordered) so the
 // generated preamble is byte-deterministic across runs.
@@ -282,5 +282,5 @@ inline std::string select(const Entries& entries, std::string_view ir) {
     return preamble;
 }
 
-}  // namespace IRPreamble
+}  // namespace ir_preamble
 }  // namespace extemp

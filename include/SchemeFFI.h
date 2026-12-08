@@ -41,7 +41,7 @@
 
 namespace extemp {
 
-namespace SchemeFFI {
+namespace ffi {
 
 void initSchemeFFI(scheme* Scheme);
 
@@ -49,7 +49,7 @@ void initSchemeFFI(scheme* Scheme);
 // the .nrepl-port file and ends the process without running destructors.
 [[noreturn]] void exitExtempore(int Status);
 
-}  // namespace SchemeFFI
+}  // namespace ffi
 
 }  // namespace extemp
 

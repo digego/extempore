@@ -55,7 +55,7 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 # What the build generates for the runtime --- the AOT cache and the shared
 # libraries xtlang binds --- goes under libs/ beside the executable, where the
-# runtime looks for it (UNIV::LIB_DIR). The source tree holds sources only.
+# runtime looks for it (univ::LIB_DIR). The source tree holds sources only.
 set(EXTEMPORE_AOT_CACHE_DIR ${CMAKE_BINARY_DIR}/libs/aot-cache)
 set(EXT_PLATFORM_SHLIBS_DIR ${CMAKE_BINARY_DIR}/libs/platform-shlibs)
 foreach(_stale libs/aot-cache libs/platform-shlibs)

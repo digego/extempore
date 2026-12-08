@@ -43,7 +43,7 @@
 
 namespace extemp {
 
-namespace SchemeFFI {
+namespace ffi {
 
 static pointer setDSPClosure(scheme* Scheme, pointer Args) {
     AudioDevice::I()->setDSPClosure(cptr_value(pair_car(Args)));
@@ -107,6 +107,6 @@ std::span<const FFIEntry> sysDspDefs() {
     return defs;
 }
 
-}  // namespace SchemeFFI
+}  // namespace ffi
 
 }  // namespace extemp

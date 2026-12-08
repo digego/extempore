@@ -117,11 +117,11 @@
 #include "SchemeProcess.h"
 
 EXPORT void* malloc16(size_t Size) {
-    return Size ? extemp::EXTZones::aligned_malloc(Size, 16) : nullptr;
+    return Size ? extemp::zones::aligned_malloc(Size, 16) : nullptr;
 }
 
 EXPORT void free16(void* Ptr) {
-    extemp::EXTZones::aligned_free(Ptr);
+    extemp::zones::aligned_free(Ptr);
 }
 
 // Portable conversion from 80-bit extended precision (big-endian) to double.
@@ -202,7 +202,7 @@ EXPORT void llvm_schedule_callback(long long time, void* dat) {
 }
 
 EXPORT void* llvm_get_function_ptr(char* fname) {
-    return reinterpret_cast<void*>(extemp::EXTLLVM::getFunctionAddress(fname));
+    return reinterpret_cast<void*>(extemp::jit::getFunctionAddress(fname));
 }
 
 // Returns a per-thread buffer that the next extitoa call on the same thread
@@ -321,14 +321,14 @@ static thread_local bool sRandSeeded = false;
 static void seedRandGen() {
     const extemp::EXTThread* thread = extemp::EXTThread::activeThread();
     const uint64_t stream = thread ? thread->ordinal() + 1 : 0;  // 0: the render thread
-    std::seed_seq seq{uint32_t(extemp::UNIV::SEED), uint32_t(extemp::UNIV::SEED >> 32),
+    std::seed_seq seq{uint32_t(extemp::univ::SEED), uint32_t(extemp::univ::SEED >> 32),
                       uint32_t(stream), uint32_t(stream >> 32)};
     sRandGen.seed(seq);
     sRandSeeded = true;
 }
 
 EXPORT double xtc_randd() {
-    if (extemp::UNIV::SEEDED && !sRandSeeded) [[unlikely]] {
+    if (extemp::univ::SEEDED && !sRandSeeded) [[unlikely]] {
         seedRandGen();
     }
     // The existing implementation *COULD* (p = 1 / RAND_MAX) return 1!, but I don't think that was
@@ -373,7 +373,7 @@ EXPORT float xtc_rand2_f(float Start, float Limit) {
 }
 
 namespace extemp {
-namespace EXTLLVM {
+namespace jit {
 
 // ORC JIT
 std::unique_ptr<llvm::orc::LLJIT> JIT = nullptr;
@@ -1032,12 +1032,12 @@ std::string llvm_disassemble(const unsigned char* Code, int syntax) {
 }
 
 static extemp::CM DestroyMallocZoneWithDelayCM([](extemp::TaskI* Task) {
-    extemp::EXTZones::llvm_zone_destroy(static_cast<extemp::Task<llvm_zone_t*>*>(Task)->getArg());
+    extemp::zones::llvm_zone_destroy(static_cast<extemp::Task<llvm_zone_t*>*>(Task)->getArg());
 });
 
 EXPORT void llvm_destroy_zone_after_delay(llvm_zone_t* Zone, uint64_t Delay) {
     extemp::TaskScheduler::I()->addHousekeeping(new extemp::Task<llvm_zone_t*>(
-        extemp::UNIV::TIME + Delay, extemp::UNIV::SECOND(), &DestroyMallocZoneWithDelayCM, Zone));
+        extemp::univ::TIME + Delay, extemp::univ::SECOND(), &DestroyMallocZoneWithDelayCM, Zone));
 }
 
 static extemp::CM FreeWithDelayCM([](extemp::TaskI* Task) {
@@ -1046,7 +1046,7 @@ static extemp::CM FreeWithDelayCM([](extemp::TaskI* Task) {
 
 EXPORT void free_after_delay(char* Data, double Delay) {
     extemp::TaskScheduler::I()->addHousekeeping(new extemp::Task<char*>(
-        extemp::UNIV::TIME + Delay, extemp::UNIV::SECOND(), &FreeWithDelayCM, Data));
+        extemp::univ::TIME + Delay, extemp::univ::SECOND(), &FreeWithDelayCM, Data));
 }
 
 EXPORT void ascii_text_color_extern(int32_t Bold, int32_t Foreground, int32_t Background) {
@@ -1058,20 +1058,20 @@ EXPORT void ascii_text_color_extern(int32_t Bold, int32_t Foreground, int32_t Ba
 // CATEGORY: clock
 
 EXPORT double clock_clock() {
-    return getRealTime() + extemp::UNIV::CLOCK_OFFSET;
+    return getRealTime() + extemp::univ::CLOCK_OFFSET;
 }
 
 // clock_clock() - clock_offset() is the clock audio_clock_now() reads
 EXPORT double clock_offset() {
-    return extemp::UNIV::CLOCK_OFFSET;
+    return extemp::univ::CLOCK_OFFSET;
 }
 
 EXPORT double audio_clock_base() {
-    return extemp::UNIV::AUDIO_CLOCK_BASE;
+    return extemp::univ::AUDIO_CLOCK_BASE;
 }
 
 EXPORT double audio_clock_now() {
-    return extemp::UNIV::AUDIO_CLOCK_NOW;
+    return extemp::univ::AUDIO_CLOCK_NOW;
 }
 
 // CATEGORY: audio tap
@@ -1158,26 +1158,26 @@ EXPORT int64_t thread_sleep(int64_t Secs, int64_t Nanosecs) {
 // main JITDylib as absolute symbols once the JIT exists; anything else
 // resolves through the DynamicLibrarySearchGenerator.
 static const std::pair<const char*, void*> kRuntimeSymbols[] = {
-    {"llvm_zone_destroy", (void*)&extemp::EXTZones::llvm_zone_destroy},
-    {"llvm_zone_malloc", (void*)&extemp::EXTZones::llvm_zone_malloc},
+    {"llvm_zone_destroy", (void*)&extemp::zones::llvm_zone_destroy},
+    {"llvm_zone_malloc", (void*)&extemp::zones::llvm_zone_malloc},
     {"llvm_zone_malloc_from_current_zone",
-     (void*)&extemp::EXTZones::llvm_zone_malloc_from_current_zone},
-    {"llvm_zone_print", (void*)&extemp::EXTZones::llvm_zone_print},
-    {"llvm_zone_ptr_size", (void*)&extemp::EXTZones::llvm_zone_ptr_size},
-    {"llvm_zone_copy_ptr", (void*)&extemp::EXTZones::llvm_zone_copy_ptr},
-    {"llvm_ptr_in_zone", (void*)&extemp::EXTZones::llvm_ptr_in_zone},
-    {"llvm_ptr_in_current_zone", (void*)&extemp::EXTZones::llvm_ptr_in_current_zone},
-    {"llvm_pop_zone_stack", (void*)&extemp::EXTZones::llvm_pop_zone_stack},
-    {"llvm_zone_callback_setup", (void*)&extemp::EXTZones::llvm_zone_callback_setup},
-    {"llvm_peek_zone_stack_extern", (void*)&extemp::EXTZones::llvm_peek_zone_stack_extern},
-    {"llvm_push_zone_stack_extern", (void*)&extemp::EXTZones::llvm_push_zone_stack_extern},
-    {"llvm_zone_create_extern", (void*)&extemp::EXTZones::llvm_zone_create_extern},
+     (void*)&extemp::zones::llvm_zone_malloc_from_current_zone},
+    {"llvm_zone_print", (void*)&extemp::zones::llvm_zone_print},
+    {"llvm_zone_ptr_size", (void*)&extemp::zones::llvm_zone_ptr_size},
+    {"llvm_zone_copy_ptr", (void*)&extemp::zones::llvm_zone_copy_ptr},
+    {"llvm_ptr_in_zone", (void*)&extemp::zones::llvm_ptr_in_zone},
+    {"llvm_ptr_in_current_zone", (void*)&extemp::zones::llvm_ptr_in_current_zone},
+    {"llvm_pop_zone_stack", (void*)&extemp::zones::llvm_pop_zone_stack},
+    {"llvm_zone_callback_setup", (void*)&extemp::zones::llvm_zone_callback_setup},
+    {"llvm_peek_zone_stack_extern", (void*)&extemp::zones::llvm_peek_zone_stack_extern},
+    {"llvm_push_zone_stack_extern", (void*)&extemp::zones::llvm_push_zone_stack_extern},
+    {"llvm_zone_create_extern", (void*)&extemp::zones::llvm_zone_create_extern},
     {"llvm_destroy_zone_after_delay", (void*)&llvm_destroy_zone_after_delay},
-    {"get_address_offset", (void*)&extemp::ClosureAddressTable::get_address_offset},
-    {"add_address_table", (void*)&extemp::ClosureAddressTable::add_address_table},
-    {"get_address_table", (void*)&extemp::ClosureAddressTable::get_address_table},
-    {"check_address_exists", (void*)&extemp::ClosureAddressTable::check_address_exists},
-    {"check_address_type", (void*)&extemp::ClosureAddressTable::check_address_type},
+    {"get_address_offset", (void*)&extemp::closure_table::get_address_offset},
+    {"add_address_table", (void*)&extemp::closure_table::add_address_table},
+    {"get_address_table", (void*)&extemp::closure_table::get_address_table},
+    {"check_address_exists", (void*)&extemp::closure_table::check_address_exists},
+    {"check_address_type", (void*)&extemp::closure_table::check_address_type},
     {"string_hash", (void*)&string_hash},
     {"swap64i", (void*)&swap64i},
     {"swap64f", (void*)&swap64f},
@@ -1281,7 +1281,7 @@ void initLLVM() {
     // Configure target machine
     const std::string triple = llvm::sys::getProcessTriple();
     const std::string cpu =
-        extemp::UNIV::CPU.empty() ? std::string(llvm::sys::getHostCPUName()) : extemp::UNIV::CPU;
+        extemp::univ::CPU.empty() ? std::string(llvm::sys::getHostCPUName()) : extemp::univ::CPU;
 
     // Get host features
     auto HostFeatures = llvm::sys::getHostCPUFeatures();
@@ -1298,8 +1298,8 @@ void initLLVM() {
     }
 
     // Store triple for later use.
-    if (extemp::UNIV::ARCH.empty()) {
-        extemp::UNIV::ARCH = triple;
+    if (extemp::univ::ARCH.empty()) {
+        extemp::univ::ARCH = triple;
     }
 
     // Set up target machine builder with actual CPU features.
@@ -1391,7 +1391,7 @@ void initLLVM() {
     }
     MainJD.addGenerator(std::move(*DLSGOrErr));
 
-    if (UNIV::MODE == UNIV::Mode::Session) {
+    if (univ::MODE == univ::Mode::Session) {
         // a release's version is its tag, vN.N.N; a dev build's says how far past
         std::string_view version = EXTEMPORE_VERSION;
         if (version.starts_with('v')) {
@@ -1419,5 +1419,5 @@ void initLLVM() {
     return;
 }
 
-}  // namespace EXTLLVM
+}  // namespace jit
 }  // namespace extemp

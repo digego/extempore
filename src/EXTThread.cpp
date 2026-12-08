@@ -172,8 +172,8 @@ int EXTThread::setPriority(int Priority, bool Realtime) {
                          Realtime ? std::optional<int>(SCHED_RR) : std::nullopt);
 #elif __APPLE__
     // OSX magic numbers
-    return setTimeConstraint(m_nativeHandle, uint32_t(UNIV::SAMPLE_RATE / 100),
-                             uint32_t(UNIV::SAMPLE_RATE / 143), uint32_t(UNIV::SAMPLE_RATE / 143));
+    return setTimeConstraint(m_nativeHandle, uint32_t(univ::SAMPLE_RATE / 100),
+                             uint32_t(univ::SAMPLE_RATE / 143), uint32_t(univ::SAMPLE_RATE / 143));
 #else
     log::warn("cannot set thread priority on Windows");
     return 0;

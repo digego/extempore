@@ -314,7 +314,7 @@ void* osc_mesg_callback(void* obj_p) {
 #ifdef _WIN32
 void* tcp_osc_server_thread(void* obj_p) {
     // seed rng for process
-    // UNIV::initRand();
+    // univ::initRand();
     return nullptr;
 }
 #else
@@ -364,7 +364,7 @@ int process_osc_data(SchemeProcess* scm, OSC* osc, struct sockaddr_in client_add
 
 void* tcp_osc_server_thread(void* obj_p) {
     // seed rng for process
-    // UNIV::initRand();
+    // univ::initRand();
 
     scm_osc_pair* sop = (scm_osc_pair*)obj_p;
     SchemeProcess* scm = sop->scm_p;
@@ -769,7 +769,7 @@ pointer OSC::registerScheme(scheme* _sc, pointer args) {
         SchemeProcess* scm = _sc->m_process;
         scm->addGlobalCptr("*io:osc:send-msg*", mk_cb(osc, OSC, sendOSC));
 
-        // SchemeProcess* scm = new extemp::SchemeProcess(UNIV::SHARE_DIR,
+        // SchemeProcess* scm = new extemp::SchemeProcess(univ::SHARE_DIR,
         // std::string("tcp-osc-server"), port, 0); scm->start();
         // scm->addGlobalCptr((char*)"*io:osc:send-msg*",mk_cb(osc,OSC,sendOSC));
 

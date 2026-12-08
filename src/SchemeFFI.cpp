@@ -43,17 +43,17 @@
 
 namespace extemp {
 
-namespace SchemeFFI {
+namespace ffi {
 
 void initSchemeFFI(scheme* sc) {
     static const struct {
         const char* name;
         uint32_t value;
     } integerTable[] = {
-        {"*au:block-size*", UNIV::NUM_FRAMES},
-        {"*au:samplerate*", UNIV::SAMPLE_RATE},
-        {"*au:channels*", UNIV::CHANNELS},
-        {"*au:in-channels*", UNIV::IN_CHANNELS},
+        {"*au:block-size*", univ::NUM_FRAMES},
+        {"*au:samplerate*", univ::SAMPLE_RATE},
+        {"*au:channels*", univ::CHANNELS},
+        {"*au:in-channels*", univ::IN_CHANNELS},
     };
     for (const auto& elem : integerTable) {
         scheme_define(sc, sc->global_env, mk_symbol(sc, elem.name), mk_integer(sc, elem.value));
@@ -73,6 +73,6 @@ void initSchemeFFI(scheme* sc) {
     }
 }
 
-}  // namespace SchemeFFI
+}  // namespace ffi
 
 }  // namespace extemp

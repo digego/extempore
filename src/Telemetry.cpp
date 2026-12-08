@@ -72,7 +72,7 @@ osc::Writer frameMessage(std::uint64_t Time, std::span<const float> Recent,
     message.string("/extempore/frame");
     message.string(",hiff" + std::string(Bands.size(), 'f'));
     message.int64(std::int64_t(Time));
-    message.int32(std::int32_t(UNIV::SAMPLE_RATE));
+    message.int32(std::int32_t(univ::SAMPLE_RATE));
     message.float32(spectrum::decibels(float(std::sqrt(power / double(Recent.size())))));
     message.float32(spectrum::decibels(peak));
     for (const float band : Bands) {
@@ -121,19 +121,19 @@ void sendPending(Sender& S, const osc::Writer* Frame) {
 }
 
 // A reading of extempore's clock, to the frame. The audio callback (or, with
-// no audio device, the scheduler) moves UNIV::TIME on and then notes the wall
+// no audio device, the scheduler) moves univ::TIME on and then notes the wall
 // clock; a reading taken between the two is up to a block out, which is
 // jitter like the rest (see SmoothClock). The limit of two blocks lets the
 // time run on through one which came late.
 std::uint64_t readTime() {
-    return timeWithinBlock(UNIV::TIME.load(), UNIV::AUDIO_CLOCK_NOW.load(), getRealTime(),
-                           double(UNIV::SAMPLE_RATE), 2 * UNIV::NUM_FRAMES);
+    return timeWithinBlock(univ::TIME.load(), univ::AUDIO_CLOCK_NOW.load(), getRealTime(),
+                           double(univ::SAMPLE_RATE), 2 * univ::NUM_FRAMES);
 }
 
 void watchAudio(Sender& S) {
     AudioTap& tap = AudioDevice::I()->tap();
     tap.enable();
-    const double sampleRate = double(UNIV::SAMPLE_RATE);
+    const double sampleRate = double(univ::SAMPLE_RATE);
     // about a twentieth of a second, whatever the sample rate
     spectrum::Analyser analyser(sampleRate > 50000.0 ? 4096 : 2048);
     std::vector<float> frames(analyser.size());
@@ -263,7 +263,7 @@ void send(osc::Writer Message) {
 
 }  // namespace extemp::telemetry
 
-namespace extemp::SchemeFFI {
+namespace extemp::ffi {
 
 // (sys:telemetry-start), (sys:telemetry-start port) or (sys:telemetry-start
 // host port): what isn't given is telemetry::DEFAULT_HOST or DEFAULT_PORT.
@@ -403,4 +403,4 @@ std::span<const FFIEntry> telemetryDefs() {
     return defs;
 }
 
-}  // namespace extemp::SchemeFFI
+}  // namespace extemp::ffi

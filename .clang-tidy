@@ -39,6 +39,7 @@ Checks: >
   -performance-avoid-endl,
   -performance-no-int-to-ptr,
   readability-container-contains,
+  readability-identifier-naming,
   readability-misleading-indentation,
   readability-redundant-smartptr-get
 WarningsAsErrors: '*'
@@ -46,4 +47,6 @@ CheckOptions:
   # Pointee constness: its fix-its don't compile where a pointer is passed on
   # as mutable, and the runtime's C APIs take mutable pointers throughout.
   misc-const-correctness.AnalyzePointers: false
+  # Namespaces are the only names whose case is checked.
+  readability-identifier-naming.NamespaceCase: lower_case
 HeaderFilterRegex: '^.*/(src|include)/(?!s7|linenoise).*'

@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace extemp::HangReport {
+namespace extemp::hang_report {
 
 // A line of the report, built without allocating and written with write(2),
 // so that it is safe to use from a signal handler.
@@ -27,4 +27,4 @@ class Line {
 
 void install();
 
-}  // namespace extemp::HangReport
+}  // namespace extemp::hang_report

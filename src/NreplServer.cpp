@@ -1006,7 +1006,7 @@ void runRequest(scheme* Scheme, Request* Req, std::uint64_t MaxDuration) {
     if (!failed) {
         s7_pointer args = s7_list(s7, 1, toScheme(s7, Value(req->msg)));
         const s7_int loc = s7_gc_protect(s7, args);
-        scheme_call(Scheme, handler, args, UNIV::TIME, MaxDuration);
+        scheme_call(Scheme, handler, args, univ::TIME, MaxDuration);
         s7_gc_unprotect_at(s7, loc);
         failed = Scheme->retcode != 0;
     }
@@ -1025,7 +1025,7 @@ void runRequest(scheme* Scheme, Request* Req, std::uint64_t MaxDuration) {
                 stopped == scheme::StopReason::Interrupted ? "interrupted" : "time-limit";
             s7_pointer args = s7_list(s7, 1, s7_make_string(s7, reason));
             const s7_int loc = s7_gc_protect(s7, args);
-            scheme_call(Scheme, hook, args, UNIV::TIME, MaxDuration);
+            scheme_call(Scheme, hook, args, univ::TIME, MaxDuration);
             s7_gc_unprotect_at(s7, loc);
         }
     }
@@ -1052,7 +1052,7 @@ void runRequest(scheme* Scheme, Request* Req, std::uint64_t MaxDuration) {
 
 }  // namespace extemp::nrepl
 
-namespace extemp::SchemeFFI {
+namespace extemp::ffi {
 
 std::span<const FFIEntry> nreplDefs() {
     static const FFIEntry defs[] = {
@@ -1062,4 +1062,4 @@ std::span<const FFIEntry> nreplDefs() {
     return defs;
 }
 
-}  // namespace extemp::SchemeFFI
+}  // namespace extemp::ffi

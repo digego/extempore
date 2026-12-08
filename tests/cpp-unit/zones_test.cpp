@@ -5,12 +5,12 @@
 
 #include "EXTZones.h"
 
-using extemp::EXTZones::llvm_ptr_in_zone;
-using extemp::EXTZones::llvm_zone_copy_ptr;
-using extemp::EXTZones::llvm_zone_create;
-using extemp::EXTZones::llvm_zone_destroy;
-using extemp::EXTZones::llvm_zone_malloc;
-using extemp::EXTZones::llvm_zone_ptr_size;
+using extemp::zones::llvm_ptr_in_zone;
+using extemp::zones::llvm_zone_copy_ptr;
+using extemp::zones::llvm_zone_create;
+using extemp::zones::llvm_zone_destroy;
+using extemp::zones::llvm_zone_malloc;
+using extemp::zones::llvm_zone_ptr_size;
 
 namespace {
 

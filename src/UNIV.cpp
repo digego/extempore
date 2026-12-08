@@ -268,11 +268,11 @@ EXPORT unsigned char* base64_decode(const char* data, size_t input_length, size_
 }
 
 EXPORT const char* sys_sharedir() {
-    return extemp::UNIV::SHARE_DIR.c_str();
+    return extemp::univ::SHARE_DIR.c_str();
 }
 
 EXPORT char* sys_slurp_file(const char* fname) {
-    return extemp::file_util::slurp_file(extemp::UNIV::find_file(fname).c_str());
+    return extemp::file_util::slurp_file(extemp::univ::find_file(fname).c_str());
 }
 
 EXPORT int register_for_window_events() {
@@ -334,7 +334,7 @@ std::filesystem::path executable_path() {
 
 namespace extemp {
 
-namespace UNIV {
+namespace univ {
 
 std::string executable_file() {
     return executable_path().string();
@@ -526,6 +526,6 @@ void printSchemeCell(scheme* _sc, std::stringstream& ss, pointer val, bool full,
     }
 }
 
-}  // namespace UNIV
+}  // namespace univ
 
 }  // namespace extemp
