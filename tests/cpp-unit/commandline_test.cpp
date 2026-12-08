@@ -115,6 +115,8 @@ TEST(CommandLine, CompileOptions) {
     EXPECT_NE(parse({"compile", "a.xtm", "--link", "-lm"}).error.find("--link is gone"),
               std::string::npos);
     EXPECT_NE(parse({"--compile", "app.xtm"}).error.find("--compile is gone"), std::string::npos);
+    // and shared libraries
+    EXPECT_NE(parse({"compile", "--dll", "a.xtm"}).error.find("--dll is gone"), std::string::npos);
 }
 
 TEST(CommandLine, BufferTakesAFileAndAnEdit) {

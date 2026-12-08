@@ -147,7 +147,6 @@ const std::vector<Subcommand>& subcommands() {
          with(
              {
                  {"name", Kind::Text, "NAME", "name the cache entry NAME, not after the file"},
-                 {"dll", Kind::Flag, "", "build a shared library"},
                  {"arch", Kind::Text, "ARCH", "target architecture [this host's]"},
                  {"cpu", Kind::Text, "CPU", "target CPU [this host's]"},
                  {"attr", Kind::Text, "ATTR", "a target attribute; may be given more than once",
@@ -258,12 +257,13 @@ struct Removed {
     std::string_view name;
     std::string_view reason;
 };
-constexpr std::array<Removed, 5> kRemoved{{
+constexpr std::array<Removed, 6> kRemoved{{
     {"timediv", "the scheduler's time division is no longer an option"},
     {"runtime", "use --share-dir"},
     {"compile", "extempore no longer builds native executables"},
     {"exe", "extempore no longer builds native executables"},
     {"link", "extempore no longer builds native executables"},
+    {"dll", "an ahead-of-time cache is LLVM IR, and no longer a shared library"},
 }};
 
 // The old mode options, and what to type instead of each.

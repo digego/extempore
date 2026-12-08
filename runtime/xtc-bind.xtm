@@ -1034,7 +1034,6 @@
                   (interaction-environment))
             (set! *xtc:aot:current-load-dylib-info*
                   (cons library (cdr dylib-pair)))
-            (xtc:aot:add-win-link-library (cdr dylib-pair))
             (xtc:diagnostics:print-dylib-loading-details-to-log (cdr dylib-pair))
             #t)
           (xtc:diagnostics:print-error
@@ -1113,7 +1112,7 @@ e.g.
                        (llvm:bind-symbol (eval library) (symbol->string symname)))
                   (begin
                     (hashtable-set! *xtc:aot:bound-symbols* (symbol->string symname) (symbol->string library))
-                    (if (output-port? *xtc:aot:current-output-port*) ;; *xtc:aot:dll*)
+                    (if (output-port? *xtc:aot:current-output-port*)
                         (begin (write `(llvm:bind-symbol ,library ,(symbol->string symname)) *xtc:aot:current-output-port*)
                                (newline *xtc:aot:current-output-port*)))
                     (xtc:cache:register-new-nativefunc (symbol->string symname) (xtc:codegen:get-type-from-pretty-str (symbol->string type)) "" '())
@@ -1135,17 +1134,6 @@ e.g.
      (if (llvm:get-function ,(string-append (symbol->string symname) "_scheme"))
          (llvm:erase-function ,(string-append (symbol->string symname) "_scheme")))))
 
-(define-macro (bind-lib-type library name type docstring)
-  (let* ((a (xtc:codegen:get-pretty-tuple-arg-strings (symbol->string type)))
-         (namestr (symbol->string name))
-         (typestr (symbol->string type)))
-    `(begin
-       (if (llvm:compile-ir ,(string-append "%" namestr " = type " (xtc:codegen:get-ir-type (xtc:codegen:get-type-from-pretty-str typestr namestr))))
-           (xtc:cache:register-new-namedtype ,namestr
-                                             ',(xtc:codegen:get-type-from-pretty-str typestr namestr)
-                                             ,docstring)
-           (xtc:diagnostics:print-compiler-error "bind-lib-type failed" ,name)))))
-
 (define-macro (register-lib-type library name type docstring)
   (if (xtc:aot:currently-compiling?)
       (set! *xtc:globals:suppress-ir-generation* #t)
@@ -1159,43 +1147,6 @@ e.g.
                                          ,docstring)
        (set! *xtc:globals:suppress-ir-generation* #f))))
 
-
-;;; this here for binding to CLOSURE in dylib
-;;
-;; arg is for *optional* zone size arg
-(define-macro (bind-lib-func library symname type zone-size docstring body)
-  `(begin
-     (bind-lib ,library ,symname ,type fastcc)
-     (bind-lib ,library ,(string->symbol (string-append (symbol->string symname) "_setter")) [void]*)
-     (bind-lib ,library ,(string->symbol (string-append (symbol->string symname) "_getter")) [i8*]*)
-     (bind-lib ,library ,(string->symbol (string-append (symbol->string symname) "_callback")) [void,i8*]*)
-     (if (xtc:bind:create-scm-wrapper? ,(symbol->string symname))
-         (bind-lib ,library ,(string->symbol (string-append (symbol->string symname) "_scheme")) [i8*,i8*,i8*]*))
-     (bind-lib ,library ,(string->symbol (string-append (symbol->string symname) "_native")) ,type)
-     (bind-lib ,library ,(string->symbol (string-append (symbol->string symname) "_maker"))
-       ,(string->symbol (string-append "[" (symbol->string type) ",i8*]*")))
-     (if (not (llvm:compile-ir
-               (string-append "@" ,(symbol->string symname) "_var = external global [1 x ptr]\n\n"
-                              "@" ,(symbol->string symname) "_var_zone = external global [1 x ptr]\n\n")))
-         (xtc:diagnostics:print-compiler-error "failed to compile IR in bind-lib-func" ,symname))
-     (llvm:bind-symbol ,library ,(string-append (symbol->string symname) "_var"))
-     (llvm:bind-symbol ,library ,(string-append (symbol->string symname) "_var_zone"))
-     ;; bind scheme function
-     (if (xtc:bind:create-scm-wrapper? ,(symbol->string symname))
-         (eval (define ,symname
-                 (xtc:bind:create-scheme-wrapper (symbol->string ',symname)))
-               (interaction-environment))
-         (xtc:diagnostics:print-no-scheme-stub-notification (symbol->string ',symname)))
-     (xtc:cache:register-new-closure ,(symbol->string symname)
-                                     (xtc:codegen:get-type-from-pretty-str ,(symbol->string type))
-                                     ,zone-size
-                                     ,docstring
-                                     ,body)
-     (xtc:diagnostics:print-binding-details-to-log "LibBound:"
-                                                   ,(symbol->string symname)
-                                                   ,(symbol->string type))
-     (xtc:bind:initialize-closure-with-new-zone ,(symbol->string symname)
-                                                ,zone-size)))
 
 (define-macro (register-lib-func library symname type zone-size docstring body)
   `(begin

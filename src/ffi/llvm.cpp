@@ -55,17 +55,12 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/LLVMContext.h"
-#include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Verifier.h"
-#include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/raw_ostream.h"
-#include "llvm/Target/TargetMachine.h"
-#include "llvm/Target/TargetOptions.h"
-#include "llvm/TargetParser/Host.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 #ifdef EXTEMPORE_ASAN
@@ -900,78 +895,6 @@ pointer export_llvmmodule_bitcode(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-pointer emitModuleToObjectFile(scheme* Scheme, pointer Args) {
-    auto m = reinterpret_cast<llvm::Module*>(argCptr(Scheme, Args, 1));
-    if (!m) {
-        return Scheme->F;
-    }
-    auto filename = argString(Scheme, Args, 2);
-
-    // Get target triple from module or use host
-    std::string triple = m->getTargetTriple().str();
-    if (triple.empty()) {
-        triple = llvm::sys::getProcessTriple();
-    }
-
-    // Look up the target
-    std::string error;
-    const llvm::Triple tripleObj(triple);
-    auto target = llvm::TargetRegistry::lookupTarget(tripleObj, error);
-    if (!target) {
-        log::error(log::jit, "llvm:emit-object-file: {}", error);
-        return Scheme->F;
-    }
-
-    // Get CPU and features
-    const std::string cpu =
-        extemp::univ::CPU.empty() ? std::string(llvm::sys::getHostCPUName()) : extemp::univ::CPU;
-
-    std::string features;
-    auto hostFeatures = llvm::sys::getHostCPUFeatures();
-    for (auto& feature : hostFeatures) {
-        if (!features.empty())
-            features += ',';
-        features += (feature.getValue() ? "+" : "-");
-        features += feature.getKey().str();
-    }
-
-    // Create target machine
-    llvm::TargetOptions opt;
-    opt.GuaranteedTailCallOpt = true;  // equivalent to llc -tailcallopt
-    std::unique_ptr<llvm::TargetMachine> targetMachine(
-        target->createTargetMachine(llvm::Triple(triple), cpu, features, opt, llvm::Reloc::PIC_,
-                                    std::nullopt, llvm::CodeGenOptLevel::Aggressive));
-
-    if (!targetMachine) {
-        log::error(log::jit, "llvm:emit-object-file: failed to create target machine");
-        return Scheme->F;
-    }
-
-    // Set up data layout
-    m->setDataLayout(targetMachine->createDataLayout());
-
-    // Open output file
-    std::error_code ec;
-    llvm::raw_fd_ostream dest(filename, ec, llvm::sys::fs::OF_None);
-    if (ec) {
-        log::error(log::jit, "llvm:emit-object-file: {}", ec.message());
-        return Scheme->F;
-    }
-
-    // Emit object file
-    llvm::legacy::PassManager pass;
-    if (targetMachine->addPassesToEmitFile(pass, dest, nullptr,
-                                           llvm::CodeGenFileType::ObjectFile)) {
-        log::error(log::jit, "llvm:emit-object-file: target machine can't emit object files");
-        return Scheme->F;
-    }
-
-    pass.run(*m);
-    dest.flush();
-
-    return Scheme->T;
-}
-
 long long llvm_emitcounter = 0;
 
 // Check if a symbol is an external library function (uses C calling convention).
@@ -1375,7 +1298,6 @@ std::span<const FFIEntry> llvmDefs() {
         FFI_DEF("llvm:get-llvm-alias", get_llvm_alias, 1, 0, false),
         FFI_DEF("llvm:get-named-type", get_named_type, 1, 0, false),
         FFI_DEF("llvm:export-module", export_llvmmodule_bitcode, 2, 0, false),
-        FFI_DEF("llvm:emit-object-file", emitModuleToObjectFile, 2, 0, false),
     };
     return defs;
 }

@@ -254,7 +254,7 @@
                  (scheme_ir (xtc:bind:make-static-scheme-wrapper-ir (symbol->string symname) closure-type)))
             (xtc:cache:register-new-nativefunc (symbol->string symname) (xtc:codegen:get-type-from-str closure-type) "" '())
             (if (string? scheme_ir) (llvm:compile-ir scheme_ir))
-            (if (output-port? *xtc:aot:current-output-port*) ;; *xtc:aot:dll*)
+            (if (output-port? *xtc:aot:current-output-port*)
                 (begin ;; (write `(llvm:bind-symbol ,library ,(symbol->string symname)) *xtc:aot:current-output-port*)
                   (xtc:aot:insert-static-binding-details symname (string->symbol (xtc:codegen:pretty-print-type closure-type)))
                   (xtc:diagnostics:print-lib-binding-details-to-log (string->symbol *xtc:aot:current-lib-name*) symname (xtc:codegen:pretty-print-type closure-type))

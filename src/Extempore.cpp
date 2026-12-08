@@ -587,13 +587,11 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
         for (const auto attr : Inv.all("attr")) {
             univ::ATTRS.emplace_back(attr);
         }
-        if (Inv.has("dll")) {
-            settings.initexpr = "(xtc:aot:compile-xtm-file " + scheme_string(file) + " #t)";
-        } else if (const auto name = Inv.get("name")) {
-            settings.initexpr = "(xtc:aot:compile-xtm-file " + scheme_string(file) + " #f " +
-                                scheme_string(*name) + ")";
+        if (const auto name = Inv.get("name")) {
+            settings.initexpr =
+                "(xtc:aot:compile-xtm-ll " + scheme_string(file) + " " + scheme_string(*name) + ")";
         } else {
-            settings.initexpr = "(xtc:aot:compile-xtm-file " + scheme_string(file) + ")";
+            settings.initexpr = "(xtc:aot:compile-xtm-ll " + scheme_string(file) + ")";
         }
         break;
     case Command::Send:

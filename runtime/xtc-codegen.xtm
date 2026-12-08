@@ -1373,7 +1373,7 @@
   (lambda (ast)
     (let* ((os (xtc:emit:new-buffer))
            (lgthstr1 (regex:replace-all ast "\\\\[0-9][0-9]" "x"))
-           (lgthstr2 (if (and *xtc:aot:current-output-port* (not *xtc:aot:dll*))
+           (lgthstr2 (if *xtc:aot:current-output-port*
                          (regex:replace-all lgthstr1 "[\n]" "x") ;(if (string=? (sys:platform) "Windows") "xx" "x"))
                          lgthstr1))
            (lgth (number->string (+ (string-length lgthstr2) 1))) ;; unix & windows above just used to determine string length
