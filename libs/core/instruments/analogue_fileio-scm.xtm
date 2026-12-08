@@ -14,7 +14,7 @@
 
 (define analogue-reset (lambda (inst) (analogue_reset inst)))
 
-(define get_wt_expr
+(define analogue_get_wt_expr
   (lambda (wt)
     (let ((b64str (cptr->string (AudioBuffer_data_b64_cstring wt))))
       `(AudioBuffer_cstring
@@ -48,7 +48,7 @@
       ;; if osc1 is a wavetable then store the wavetable
       (if (= (get_osc1_wave inst) PARAM_WT)
           (let ((wt (get_osc1_wt inst)))
-            (set! dict (cons (cons 'osc1_wt (get_wt_expr wt)) dict))))
+            (set! dict (cons (cons 'osc1_wt (analogue_get_wt_expr wt)) dict))))
 
       ;; amplitude of osc 2
       (set! dict (cons (cons 'osc2_amp (get_osc2_amp inst)) dict))
@@ -63,7 +63,7 @@
       ;; if osc2 is a wavetable then store the wavetable
       (if (= (get_osc2_wave inst) PARAM_WT)
           (let ((wt (get_osc2_wt inst)))
-            (set! dict (cons (cons 'osc2_wt (get_wt_expr wt)) dict))))
+            (set! dict (cons (cons 'osc2_wt (analogue_get_wt_expr wt)) dict))))
 
       ;; amplitude of osc 3
       (set! dict (cons (cons 'osc3_amp (get_osc3_amp inst)) dict))
@@ -78,7 +78,7 @@
       ;; if osc3 is a wavetable then store the wavetable
       (if (= (get_osc3_wave inst) PARAM_WT)
           (let ((wt (get_osc3_wt inst)))
-            (set! dict (cons (cons 'osc3_wt (get_wt_expr wt)) dict))))
+            (set! dict (cons (cons 'osc3_wt (analogue_get_wt_expr wt)) dict))))
 
       ;; amplitude of osc 4
       (set! dict (cons (cons 'osc4_amp (get_osc4_amp inst)) dict))
@@ -93,7 +93,7 @@
       ;; if osc2 is a wavetable then store the wavetable
       (if (= (get_osc4_wave inst) PARAM_WT)
           (let ((wt (get_osc4_wt inst)))
-            (set! dict (cons (cons 'osc4_wt (get_wt_expr wt)) dict))))
+            (set! dict (cons (cons 'osc4_wt (analogue_get_wt_expr wt)) dict))))
 
       ;; sub oscilltor amp (two tunes under sine wave)
       (set! dict (cons (cons 'sub_amp (get_sub_amp inst)) dict))

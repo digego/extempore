@@ -80,7 +80,11 @@ slots; without the studio they are still the notes. `*root*`, `*chord*` and
 language gave them. `pattern-language.xtm` no longer defines `bd2`, `bd3`,
 `bd4`, `mt2`, `ht2`, `rc2`, `rc3` and `ma2`: `pc_ivl.xtm`'s drum numbers of
 those names always replaced them. A test (`tests/core/names.xtm`) fails when two
-library files define the same Scheme name.
+library files define the same Scheme name. The xtlang helpers of the analogue
+synth's MIDI map (`osc1_cc`, `filter_cc`, `get_waveform`, `print_cc_offsets` and
+the rest of `analogue_midi.xtm`) are now `analogue_osc1_cc` and so on, and
+dlogue's `default_drum`, `default_snare` and `default_cym` are `dl_default_drum`
+and so on.
 
 An eval which only logs a warning has worked: `extempore send` exits 0 for it
 (it used to exit 1), and an editor on the language server shows the warning

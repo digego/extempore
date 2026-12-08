@@ -81,7 +81,7 @@
 
 ;; an open drum sound
 ;; kicks, toms etc..
-(bind-func default_drum
+(bind-func dl_default_drum
   (lambda (part:DLOGUE_PART* frq)
     (dl_osc1_pitch part 1.0)
     (dl_osc1_amp part 0.5)
@@ -118,7 +118,7 @@
     (dl_fm_idx part 0.0)
     void))
 
-(bind-func default_snare
+(bind-func dl_default_snare
   (lambda (part:DLOGUE_PART* frq)
     (dl_osc1_pitch part 1.94)
     (dl_osc1_amp part 0.5)
@@ -155,7 +155,7 @@
     (dl_fm_idx part 0.0)
     void))
 
-(bind-func default_cym
+(bind-func dl_default_cym
   (lambda (part:DLOGUE_PART* decay)
     (dl_osc1_pitch part 1.19)
     (dl_osc1_amp part 0.5)
@@ -197,14 +197,14 @@
   (lambda ()
     (let ((MILLISEC (* .001 SRs))
           (KIT_CONFIGS:|12,DLOGUE_PART|* (alloc)))
-      (default_drum (aref-ptr KIT_CONFIGS 0) 70.0) ;; kick
-      (default_drum (aref-ptr KIT_CONFIGS 1) 70.0) ;; kick
-      (default_snare (aref-ptr KIT_CONFIGS 2) 130.0) ;; snare
-      (default_cym (aref-ptr KIT_CONFIGS 3) 300.0) ;; closed
-      (default_cym (aref-ptr KIT_CONFIGS 4) 800.0) ;; open
-      (default_drum (aref-ptr KIT_CONFIGS 5) 120.0) ;; low tom
-      (default_drum (aref-ptr KIT_CONFIGS 6) 170.0) ;; mid tom
-      (default_drum (aref-ptr KIT_CONFIGS 7) 210.0) ;; high tom
+      (dl_default_drum (aref-ptr KIT_CONFIGS 0) 70.0) ;; kick
+      (dl_default_drum (aref-ptr KIT_CONFIGS 1) 70.0) ;; kick
+      (dl_default_snare (aref-ptr KIT_CONFIGS 2) 130.0) ;; snare
+      (dl_default_cym (aref-ptr KIT_CONFIGS 3) 300.0) ;; closed
+      (dl_default_cym (aref-ptr KIT_CONFIGS 4) 800.0) ;; open
+      (dl_default_drum (aref-ptr KIT_CONFIGS 5) 120.0) ;; low tom
+      (dl_default_drum (aref-ptr KIT_CONFIGS 6) 170.0) ;; mid tom
+      (dl_default_drum (aref-ptr KIT_CONFIGS 7) 210.0) ;; high tom
       (lambda (data:NoteData* nargs:i64 dargs:SAMPLE*)
         (let ((starttime:i64 (note_starttime data))
               (midifrq:SAMPLE (frq2midi (note_frequency data)))
