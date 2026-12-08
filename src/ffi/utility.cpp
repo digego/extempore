@@ -46,13 +46,15 @@
 
 namespace extemp::ffi {
 
-static pointer asciiColor(scheme* Scheme, pointer Args) {
+namespace {
+
+pointer asciiColor(scheme* Scheme, pointer Args) {
     schemeWriteColor(Scheme, bool(argInt(Scheme, Args, 1)), unsigned(argInt(Scheme, Args, 2)),
                      unsigned(argInt(Scheme, Args, 3)));
     return Scheme->T;
 }
 
-static pointer emit(scheme* Scheme, pointer Args) {
+pointer emit(scheme* Scheme, pointer Args) {
     const int lgth = list_length(Scheme, Args);
     pointer io = list_ref(Scheme, lgth - 1, Args);
 
@@ -86,6 +88,8 @@ static pointer emit(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, ss.str().c_str());
 }
 
+}  // namespace
+
 void exitExtempore(int Status) {
     // std::_Exit bypasses destructors AND discards stdio buffers. Flush any
     // pending output (e.g. printf from xtlang tests) and finalize the offline
@@ -97,9 +101,13 @@ void exitExtempore(int Status) {
     std::_Exit(Status);
 }
 
-static pointer exit_extempore(scheme* Scheme, pointer Args) {
+namespace {
+
+pointer exit_extempore(scheme* Scheme, pointer Args) {
     exitExtempore((Args != Scheme->NIL) ? int(argInt(Scheme, Args, 1)) : 0);
 }
+
+}  // namespace
 
 std::span<const FFIEntry> utilityDefs() {
     static const FFIEntry defs[] = {

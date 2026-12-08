@@ -47,10 +47,12 @@ namespace extemp::ffi {
 
 // ipc stuff
 
+namespace {
+
 // A process in this extempore gets IPC expressions straight onto its task
 // queue; one in another extempore (from ipc:connect) through its TCP server.
 // Tasks queued before a new process has loaded the runtime wait for it.
-static bool sendExpr(const std::string& Name, std::string&& Expr) {
+bool sendExpr(const std::string& Name, std::string&& Expr) {
     if (auto* process = SchemeProcess::find(Name)) {
         process->createSchemeTask(new std::string(std::move(Expr)), "ipc",
                                   SchemeTask::Type::LOCAL_PROCESS_STRING);
@@ -64,7 +66,7 @@ static bool sendExpr(const std::string& Name, std::string&& Expr) {
     return false;
 }
 
-static pointer newSchemeProcess(scheme* Scheme, pointer Args) {
+pointer newSchemeProcess(scheme* Scheme, pointer Args) {
     const std::string proc_name(argString(Scheme, Args, 1));
     const int port = int(argInt(Scheme, Args, 2));
     SchemeProcess* sp = new SchemeProcess(univ::SHARE_DIR, proc_name, port, false);
@@ -76,7 +78,7 @@ static pointer newSchemeProcess(scheme* Scheme, pointer Args) {
     return pair_car(Args);
 }
 
-static pointer connectToProcess(scheme* Scheme, pointer Args) {
+pointer connectToProcess(scheme* Scheme, pointer Args) {
     const std::string host_name(argString(Scheme, Args, 1));
     const std::string proc_name(argString(Scheme, Args, 2));
     const int port = int(argInt(Scheme, Args, 3));
@@ -88,7 +90,7 @@ static pointer connectToProcess(scheme* Scheme, pointer Args) {
     return Scheme->F;
 }
 
-static bool appendArg(scheme* Scheme, std::stringstream& Stream, pointer Value) {
+bool appendArg(scheme* Scheme, std::stringstream& Stream, pointer Value) {
     Stream << ' ';
     if (is_pair(Value) || is_vector(Value) || is_symbol(Value)) {
         Stream << "'";
@@ -118,7 +120,7 @@ static bool appendArg(scheme* Scheme, std::stringstream& Stream, pointer Value) 
     return true;
 }
 
-static pointer ipcCall(scheme* Scheme, pointer Args) {
+pointer ipcCall(scheme* Scheme, pointer Args) {
     const std::string name(argString(Scheme, Args, 1));
     std::stringstream ss;
     pointer sym = pair_cadr(Args);
@@ -131,7 +133,7 @@ static pointer ipcCall(scheme* Scheme, pointer Args) {
     return sendExpr(name, std::string("(") + symname(sym) + ss.str() + ')') ? Scheme->T : Scheme->F;
 }
 
-static pointer ipcDefine(scheme* Scheme, pointer Args) {
+pointer ipcDefine(scheme* Scheme, pointer Args) {
     const std::string name(argString(Scheme, Args, 1));
     std::stringstream ss;
     pointer sym = pair_cadr(Args);
@@ -142,12 +144,12 @@ static pointer ipcDefine(scheme* Scheme, pointer Args) {
                                                                                    : Scheme->F;
 }
 
-static pointer ipcEval(scheme* Scheme, pointer Args) {
+pointer ipcEval(scheme* Scheme, pointer Args) {
     return sendExpr(argString(Scheme, Args, 1), argString(Scheme, Args, 2)) ? Scheme->T : Scheme->F;
 }
 
 // Priority is a property of a process in this extempore.
-static SchemeProcess* findLocalProcess(const std::string& Name) {
+SchemeProcess* findLocalProcess(const std::string& Name) {
     auto* process = SchemeProcess::find(Name);
     if (!process) [[unlikely]] {
         log::error("no scheme process '{}' in this extempore", Name);
@@ -155,7 +157,7 @@ static SchemeProcess* findLocalProcess(const std::string& Name) {
     return process;
 }
 
-static pointer ipcSetPriority(scheme* Scheme, pointer Args) {
+pointer ipcSetPriority(scheme* Scheme, pointer Args) {
     auto* process = findLocalProcess(argString(Scheme, Args, 1));
     if (!process) {
         return Scheme->F;
@@ -164,7 +166,7 @@ static pointer ipcSetPriority(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static pointer ipcGetPriority(scheme* Scheme, pointer Args) {
+pointer ipcGetPriority(scheme* Scheme, pointer Args) {
     auto* process = findLocalProcess(argString(Scheme, Args, 1));
     if (!process) {
         return Scheme->F;
@@ -172,9 +174,11 @@ static pointer ipcGetPriority(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, process->getPriority());
 }
 
-static pointer getNameOfCurrentProcess(scheme* Scheme, pointer Args) {
+pointer getNameOfCurrentProcess(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, Scheme->m_process->getName().c_str());
 }
+
+}  // namespace
 
 std::span<const FFIEntry> ipcDefs() {
     static const FFIEntry defs[] = {

@@ -68,6 +68,13 @@
 #include <atomic>
 #include <vector>
 
+#if defined(__SSE__) || defined(_M_X64) || defined(_M_IX86)
+#include <xmmintrin.h>
+#include <pmmintrin.h>
+#endif
+
+namespace {
+
 // Tell the CPU to treat denormal floats as zero on the calling thread. A
 // filter or delay line decaying towards silence passes through denormal
 // numbers, which are tens of times slower to compute with and would show up
@@ -75,32 +82,32 @@
 // enough to make at the top of every audio callback, which also covers audio
 // APIs that call us from more than one thread.
 #if defined(__SSE__) || defined(_M_X64) || defined(_M_IX86)
-#include <xmmintrin.h>
-#include <pmmintrin.h>
-static inline void flush_denormals_to_zero() {
+inline void flush_denormals_to_zero() {
     _MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
     _MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
 }
 #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
-static inline void flush_denormals_to_zero() {
+inline void flush_denormals_to_zero() {
     uint64_t fpcr;
     __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
     fpcr |= (uint64_t(1) << 24);  // FZ: flush-to-zero
     __asm__ __volatile__("msr fpcr, %0" : : "r"(fpcr));
 }
 #else
-static inline void flush_denormals_to_zero() {}
+inline void flush_denormals_to_zero() {}
 #endif
 
 // Reject non-finite samples and clamp the rest to a safe range. The finite
 // check runs first so NaN/inf never reach std::clamp; on x86 and ARM, compilers
 // lower the clamp to min/max instructions, so no hand-written intrinsics needed.
-static inline float audio_sanity(float x) {
+inline float audio_sanity(float x) {
     if (std::isfinite(x)) [[likely]] {
         return std::clamp(x, -0.99f, 0.99f);
     }
     return 0.0f;
 }
+
+}  // namespace
 
 // double audio_sanity_d(double x)
 // {
@@ -141,13 +148,11 @@ std::array<MtWorkerSignal, AudioDevice::MAX_RT_AUDIO_THREADS> sMtWorkers;
 // workers -> dispatcher
 std::counting_semaphore<> sMtWorkComplete{0};
 
-}  // anonymous namespace
-
 #if !defined(_WIN32) && !defined(__APPLE__)
 // ALSA writes a line to stderr for every configuration PortAudio probes and it
 // can't open: dozens on a machine without a card 0. Those are debug messages.
-static void alsaError(const char* /*File*/, int /*Line*/, const char* /*Function*/, int Err,
-                      const char* Fmt, ...) {
+void alsaError(const char* /*File*/, int /*Line*/, const char* /*Function*/, int Err,
+               const char* Fmt, ...) {
     if (!log::enabled(log::Level::Debug, log::audio.name)) {
         return;
     }
@@ -162,7 +167,7 @@ static void alsaError(const char* /*File*/, int /*Line*/, const char* /*Function
 #endif
 
 // Initialise PortAudio, with what its host APIs print going to the logger.
-static PaError initialisePortAudio() {
+PaError initialisePortAudio() {
 #if !defined(_WIN32) && !defined(__APPLE__)
     snd_lib_error_set_handler(alsaError);
 #endif
@@ -236,6 +241,8 @@ void* audioCallbackMT(void* Args) {
     }
     return nullptr;
 }
+
+}  // namespace
 
 void AudioDevice::processFrames(const float* InputBuffer, float* OutputBuffer,
                                 uint64_t FramesPerBuffer, void* UserData) {
@@ -619,7 +626,7 @@ void FileAudioDriver::stop() {
     finalizeWav();
 }
 
-}  // anonymous namespace
+}  // namespace
 
 bool AudioDevice::fileDriverRunning() {
     return sFileDriver.isRunning();
@@ -633,9 +640,11 @@ void AudioDevice::stopFileDriver() {
     sFileDriver.stop();
 }
 
-static int audioCallback(const void* InputBuffer, void* OutputBuffer, unsigned long FramesPerBuffer,
-                         const PaStreamCallbackTimeInfo* /*TimeInfo*/,
-                         PaStreamCallbackFlags StatusFlags, void* UserData) {
+namespace {
+
+int audioCallback(const void* InputBuffer, void* OutputBuffer, unsigned long FramesPerBuffer,
+                  const PaStreamCallbackTimeInfo* /*TimeInfo*/, PaStreamCallbackFlags StatusFlags,
+                  void* UserData) {
     // every call: PortAudio may call from a new thread after a restart
     log::mark_realtime_thread();
     if (StatusFlags & (paOutputUnderflow | paOutputOverflow)) [[unlikely]] {
@@ -653,6 +662,8 @@ static int audioCallback(const void* InputBuffer, void* OutputBuffer, unsigned l
                                     UserData);
     return paContinue;
 }
+
+}  // namespace
 
 AudioDevice::AudioDevice()
     : m_started(false), stream(nullptr), m_dspState(new DspState()), m_toggle(1), m_underflows(0),
@@ -685,9 +696,11 @@ AudioDevice::~AudioDevice() {
     }
 }
 
+namespace {
+
 // --device / --indevice take a regex, but the user types it on a command
 // line: a pattern which isn't a valid one is matched as plain text instead.
-static int findDevice(const std::string& Name) {
+int findDevice(const std::string& Name) {
     const auto pattern = regex::compile(Name.c_str());
     if (!pattern) {
         log::warn(log::audio, "'{}' is not a valid regex ({}); matching it as plain text", Name,
@@ -709,6 +722,8 @@ static int findDevice(const std::string& Name) {
     log::flush();
     std::_Exit(1);
 }
+
+}  // namespace
 
 void AudioDevice::start() {
     if (m_started) {

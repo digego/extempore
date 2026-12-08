@@ -58,14 +58,18 @@ TaskScheduler::~TaskScheduler() {
     m_tick.release();
 }
 
-static int64_t steadyNanoseconds() {
+namespace {
+
+int64_t steadyNanoseconds() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
 
-static uint64_t AUDIO_DEVICE_START_OFFSET = 0;
-static double LAST_REALTIME_STAMP = 0.0;
+uint64_t AUDIO_DEVICE_START_OFFSET = 0;
+double LAST_REALTIME_STAMP = 0.0;
+
+}  // namespace
 // With no device, a pass this overdue means the machine slept or stalled: the
 // time is not made up.
 constexpr std::chrono::seconds MAX_LAG(1);

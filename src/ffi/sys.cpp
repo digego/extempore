@@ -57,11 +57,13 @@
 
 namespace extemp::ffi {
 
-static pointer pointerSize(scheme* Scheme, pointer Args) {
+namespace {
+
+pointer pointerSize(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, 8 * sizeof(uintptr_t));
 }
 
-static pointer platform(scheme* Scheme, pointer Args) {
+pointer platform(scheme* Scheme, pointer Args) {
 #ifdef __APPLE__
     return mk_string(Scheme, "OSX");
 #elif __linux__
@@ -73,27 +75,27 @@ static pointer platform(scheme* Scheme, pointer Args) {
 #endif
 }
 
-static pointer getShareDir(scheme* Scheme, pointer Args) {
+pointer getShareDir(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, univ::SHARE_DIR.c_str());
 }
 
-static pointer getLibDir(scheme* Scheme, pointer Args) {
+pointer getLibDir(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, univ::LIB_DIR.c_str());
 }
 
-static pointer getCacheDir(scheme* Scheme, pointer Args) {
+pointer getCacheDir(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, univ::CACHE_DIR.c_str());
 }
 
 // (sys:extempore-version): the version `extempore version` prints, such as
 // "v0.12.1" (a release's tag) or "v0.12.1-3-gabc1234" (a build past it)
-static pointer extemporeVersion(scheme* Scheme, pointer Args) {
+pointer extemporeVersion(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, EXTEMPORE_VERSION);
 }
 
 // (sys:note-failure): the run didn't do what it was asked, so extempore exec
 // and extempore render exit with status 1 when they finish.
-static pointer noteFailure(scheme* Scheme, pointer Args) {
+pointer noteFailure(scheme* Scheme, pointer Args) {
     univ::FAILED.store(true);
     return Scheme->T;
 }
@@ -101,13 +103,13 @@ static pointer noteFailure(scheme* Scheme, pointer Args) {
 // (sys:log-uncaught-error report): an error nothing caught, logged now rather
 // than when the eval returns (which a (quit) later in it would prevent), and
 // the eval marked as failed.
-static pointer logUncaughtError(scheme* Scheme, pointer Args) {
+pointer logUncaughtError(scheme* Scheme, pointer Args) {
     log::emit(log::Level::Error, {}, argString(Scheme, Args, 1));
     Scheme->retcode = 1;
     return Scheme->T;
 }
 
-static pointer cmdarg(scheme* Scheme, pointer Args) {
+pointer cmdarg(scheme* Scheme, pointer Args) {
     const auto iter(univ::CMDPARAMS.find(argString(Scheme, Args, 1)));
     if (iter == univ::CMDPARAMS.end()) {
         return Scheme->F;
@@ -115,7 +117,7 @@ static pointer cmdarg(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, iter->second.c_str());
 }
 
-static pointer openDynamicLib(scheme* Scheme, pointer Args) {
+pointer openDynamicLib(scheme* Scheme, pointer Args) {
     const char* libname = argString(Scheme, Args, 1);
 #ifdef _WIN32
     // set up the DLL load path
@@ -141,7 +143,7 @@ static pointer openDynamicLib(scheme* Scheme, pointer Args) {
     return mk_cptr(Scheme, lib_handle);
 }
 
-static pointer closeDynamicLib(scheme* Scheme, pointer Args) {
+pointer closeDynamicLib(scheme* Scheme, pointer Args) {
 #ifdef _WIN32
     FreeLibrary((HMODULE)argCptr(Scheme, Args, 1));
 #else
@@ -150,7 +152,7 @@ static pointer closeDynamicLib(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static pointer symbol_pointer(scheme* Scheme, pointer Args) {
+pointer symbol_pointer(scheme* Scheme, pointer Args) {
     void* library = argCptr(Scheme, Args, 1);
     char* symname = argString(Scheme, Args, 2);
 #ifdef _WIN32
@@ -164,7 +166,7 @@ static pointer symbol_pointer(scheme* Scheme, pointer Args) {
     return mk_cptr(Scheme, ptr);
 }
 
-static pointer makeCptr(scheme* Scheme, pointer Args) {
+pointer makeCptr(scheme* Scheme, pointer Args) {
     const auto num_bytes(argInt(Scheme, Args, 1));
     if (num_bytes <= 0) {
         return Scheme->F;
@@ -176,7 +178,7 @@ static pointer makeCptr(scheme* Scheme, pointer Args) {
     return mk_cptr(Scheme, ptr);
 }
 
-static pointer slurpFile(scheme* Scheme, pointer Args) {
+pointer slurpFile(scheme* Scheme, pointer Args) {
     const std::string filename(argString(Scheme, Args, 1));
 
     std::ifstream in(univ::find_file(filename), std::ios::binary);
@@ -198,7 +200,7 @@ static pointer slurpFile(scheme* Scheme, pointer Args) {
     return mk_counted_string(Scheme, contents.data(), int(contents.size()));
 }
 
-static pointer dumpStringToFile(scheme* Scheme, pointer Args) {
+pointer dumpStringToFile(scheme* Scheme, pointer Args) {
     const std::string filename(argString(Scheme, Args, 1));
     pointer str = argAt(Scheme, Args, 2);
     if (!is_string(str)) {
@@ -214,7 +216,7 @@ static pointer dumpStringToFile(scheme* Scheme, pointer Args) {
     return out ? Scheme->T : Scheme->F;
 }
 
-static pointer dirlist(scheme* Scheme, pointer Args) {
+pointer dirlist(scheme* Scheme, pointer Args) {
     // Bare filenames, and no "." or ".." (directory_iterator skips those):
     // callers such as libs/core/instruments_ext-scm.xtm match the entries
     // against a filename pattern, not a path.
@@ -235,7 +237,7 @@ static pointer dirlist(scheme* Scheme, pointer Args) {
 
 // (sys:find-file path) -> the absolute path of the file sys:slurp-file reads
 // for PATH: PATH itself, or the share directory's file of that name.
-static pointer findFile(scheme* Scheme, pointer Args) {
+pointer findFile(scheme* Scheme, pointer Args) {
     const std::string found = univ::find_file(argString(Scheme, Args, 1));
     std::error_code ec;
     const std::filesystem::path whole(std::filesystem::weakly_canonical(found, ec));
@@ -244,7 +246,7 @@ static pointer findFile(scheme* Scheme, pointer Args) {
 
 // (sys:definitions text) -> ((name . line) ...): what the top-level forms of
 // TEXT define (forms::definitions), each with the line its form starts on.
-static pointer definitions(scheme* Scheme, pointer Args) {
+pointer definitions(scheme* Scheme, pointer Args) {
     const std::string text(argString(Scheme, Args, 1));
     pointer list = Scheme->NIL;
     for (const auto& definition : forms::definitions(text)) {
@@ -260,7 +262,7 @@ static pointer definitions(scheme* Scheme, pointer Args) {
     return reverse(Scheme, list);
 }
 
-static pointer pathExpansion(scheme* Scheme, pointer Args) {
+pointer pathExpansion(scheme* Scheme, pointer Args) {
     std::string path(argString(Scheme, Args, 1));
     if (!path.empty() && path[0] == '~') {
         const char* home = std::getenv("HOME");
@@ -282,13 +284,13 @@ static pointer pathExpansion(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, expanded.string().c_str());
 }
 
-static pointer command(scheme* Scheme, pointer Args) {
+pointer command(scheme* Scheme, pointer Args) {
     // NOTE: doesn't work for Windows yet
     // NOLINTNEXTLINE(bugprone-command-processor): running a shell command is sys:command's job
     return mk_integer(Scheme, system(argString(Scheme, Args, 1)));
 }
 
-static pointer commandOutput(scheme* Scheme, pointer Args) {
+pointer commandOutput(scheme* Scheme, pointer Args) {
     const char* cmd = argString(Scheme, Args, 1);
 #ifdef _WIN32
     FILE* stream = _popen(cmd, "r");
@@ -323,7 +325,7 @@ static pointer commandOutput(scheme* Scheme, pointer Args) {
     return mk_counted_string(Scheme, out.data(), int(out.size()));
 }
 
-static pointer getEnv(scheme* Scheme, pointer Args) {
+pointer getEnv(scheme* Scheme, pointer Args) {
     const char* var = argString(Scheme, Args, 1);
     const char* val = std::getenv(var);
 
@@ -334,7 +336,7 @@ static pointer getEnv(scheme* Scheme, pointer Args) {
     }
 }
 
-static pointer setEnv(scheme* Scheme, pointer Args) {
+pointer setEnv(scheme* Scheme, pointer Args) {
     char* var = argString(Scheme, Args, 1);
     char* val = argString(Scheme, Args, 2);
 
@@ -347,14 +349,16 @@ static pointer setEnv(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, res);
 }
 
-static pointer setDefaultTimeout(scheme* Scheme, pointer Args) {
+pointer setDefaultTimeout(scheme* Scheme, pointer Args) {
     Scheme->m_process->setMaxDuration(argInt(Scheme, Args, 1));
     return Scheme->T;
 }
 
-static pointer getDefaultTimeout(scheme* Scheme, pointer Args) {
+pointer getDefaultTimeout(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, Scheme->m_process->getMaxDuration());
 }
+
+}  // namespace
 
 std::span<const FFIEntry> sysDefs() {
     static const FFIEntry defs[] = {

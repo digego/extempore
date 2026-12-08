@@ -106,9 +106,11 @@
 
 namespace extemp::ffi {
 
-static llvm::Module* jitCompile(const std::string& String);
+namespace {
 
-static std::string formatLLVMType(llvm::Type* Type) {
+llvm::Module* jitCompile(const std::string& String);
+
+std::string formatLLVMType(llvm::Type* Type) {
     if (auto* ST = llvm::dyn_cast<llvm::StructType>(Type)) {
         if (ST->hasName()) {
             const llvm::StringRef name = ST->getName();
@@ -132,24 +134,24 @@ static std::string formatLLVMType(llvm::Type* Type) {
 
 // Track external library function names for calling convention (CallingConv::C).
 // These are functions declared via bind-lib.
-static std::unordered_set<std::string> sExternalLibFunctionNames;
-static std::mutex sExternalLibFunctionNamesMutex;
+std::unordered_set<std::string> sExternalLibFunctionNames;
+std::mutex sExternalLibFunctionNamesMutex;
 
 // The IR preamble (see IRPreamble.h): what each compile may need to reference
 // from earlier compiles and from runtime/bitcode.ll. A compile is prepended
 // with just the entries its IR transitively references, so parsing cost
 // scales with the IR being compiled rather than with everything compiled
 // before it.
-static ir_preamble::Entries sPreamble;
-static std::mutex sPreambleMutex;
-static bool sRuntimeHelpersLoaded = false;
+ir_preamble::Entries sPreamble;
+std::mutex sPreambleMutex;
+bool sRuntimeHelpersLoaded = false;
 
-static pointer optimizeCompiles(scheme* Scheme, pointer Args) {
+pointer optimizeCompiles(scheme* Scheme, pointer Args) {
     jit::OPTIMIZE_COMPILES = (argAt(Scheme, Args, 1) == Scheme->T);
     return Scheme->T;
 }
 
-static pointer optimizationLevel(scheme* Scheme, pointer Args) {
+pointer optimizationLevel(scheme* Scheme, pointer Args) {
     if (Args == Scheme->NIL) {
         return mk_integer(Scheme, jit::OPTIMIZATION_LEVEL);
     }
@@ -168,7 +170,7 @@ static pointer optimizationLevel(scheme* Scheme, pointer Args) {
 // loads and stores are checked against the same shadow memory as the C++
 // runtime. No module constructor runs, so globals can't be registered with
 // the runtime: leave them uninstrumented.
-static void instrumentForASan(llvm::Module& M) {
+void instrumentForASan(llvm::Module& M) {
     static const bool globalsOff = [] {
         auto& opts = llvm::cl::getRegisteredOptions();
         static_cast<llvm::cl::opt<bool>*>(opts["asan-globals"])->setValue(false);
@@ -201,7 +203,7 @@ static void instrumentForASan(llvm::Module& M) {
 }
 #endif
 
-static pointer jitCompileIRString(scheme* Scheme, pointer Args) {
+pointer jitCompileIRString(scheme* Scheme, pointer Args) {
     auto modulePtr(jitCompile(argString(Scheme, Args, 1)));
     if (!modulePtr) {
         return Scheme->F;
@@ -209,7 +211,7 @@ static pointer jitCompileIRString(scheme* Scheme, pointer Args) {
     return mk_cptr(Scheme, modulePtr);
 }
 
-static pointer ff_set_name(scheme* Scheme, pointer Args) {
+pointer ff_set_name(scheme* Scheme, pointer Args) {
     pointer x = argAt(Scheme, Args, 1);
     // In the s7 adapter, foreign functions don't expose their raw function pointer.
     // This is a no-op for now — ff_set_name/ff_get_name are used for debugging only.
@@ -217,7 +219,7 @@ static pointer ff_set_name(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static pointer ff_get_name(scheme* Scheme, pointer Args) {
+pointer ff_get_name(scheme* Scheme, pointer Args) {
     pointer x = argAt(Scheme, Args, 1);
     // Return the s7 function name if available
     if (s7_is_function(x)) {
@@ -229,7 +231,7 @@ static pointer ff_get_name(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, "#<unknown>");
 }
 
-static pointer get_function(scheme* Scheme, pointer Args) {
+pointer get_function(scheme* Scheme, pointer Args) {
     auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
     if (!func) {
         return Scheme->F;
@@ -237,7 +239,7 @@ static pointer get_function(scheme* Scheme, pointer Args) {
     return mk_cptr(Scheme, const_cast<llvm::Function*>(func));
 }
 
-static pointer get_globalvar(scheme* Scheme, pointer Args) {
+pointer get_globalvar(scheme* Scheme, pointer Args) {
     auto var(extemp::jit::getGlobalVariable(argString(Scheme, Args, 1)));
     if (!var) {
         return Scheme->F;
@@ -249,7 +251,7 @@ static pointer get_globalvar(scheme* Scheme, pointer Args) {
 // string, measured with the JIT's DataLayout: the layout every compiled module
 // gets.  The string must be self-contained: a %named type would parse as a
 // fresh opaque struct, so the caller expands named types first.
-static pointer get_type_size(scheme* Scheme, pointer Args) {
+pointer get_type_size(scheme* Scheme, pointer Args) {
     const char* type_str = argString(Scheme, Args, 1);
     long size = -1;
     jit::getThreadSafeContext().withContextDo([&](llvm::LLVMContext* ctx) {
@@ -267,14 +269,14 @@ static pointer get_type_size(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, size);
 }
 
-static llvm::StructType* getNamedType(const char* name) {
+llvm::StructType* getNamedType(const char* name) {
     llvm::StructType* result = nullptr;
     jit::getThreadSafeContext().withContextDo(
         [&](llvm::LLVMContext* ctx) { result = llvm::StructType::getTypeByName(*ctx, name); });
     return result;
 }
 
-static pointer get_named_struct_size(scheme* Scheme, pointer Args) {
+pointer get_named_struct_size(scheme* Scheme, pointer Args) {
     auto type(getNamedType(argString(Scheme, Args, 1)));
     if (!type) {
         return Scheme->F;
@@ -284,7 +286,7 @@ static pointer get_named_struct_size(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, size);
 }
 
-static pointer get_function_args(scheme* Scheme, pointer Args) {
+pointer get_function_args(scheme* Scheme, pointer Args) {
     auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
     if (!func) {
         return Scheme->F;
@@ -302,12 +304,12 @@ static pointer get_function_args(scheme* Scheme, pointer Args) {
     return reverse_in_place(Scheme, Scheme->NIL, p);
 }
 
-static pointer get_function_varargs(scheme* Scheme, pointer Args) {
+pointer get_function_varargs(scheme* Scheme, pointer Args) {
     auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
     return (func && func->isVarArg()) ? Scheme->T : Scheme->F;
 }
 
-static pointer get_function_type(scheme* Scheme, pointer Args) {
+pointer get_function_type(scheme* Scheme, pointer Args) {
     auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
     if (!func) {
         return Scheme->F;
@@ -318,7 +320,7 @@ static pointer get_function_type(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, ss.str().c_str());
 }
 
-static pointer get_function_calling_conv(scheme* Scheme, pointer Args) {
+pointer get_function_calling_conv(scheme* Scheme, pointer Args) {
     auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
     if (!func) {
         return Scheme->F;
@@ -326,8 +328,7 @@ static pointer get_function_calling_conv(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, func->getCallingConv());
 }
 
-static pointer get_global_variable_type(scheme* Scheme, pointer Args) {
-    using namespace llvm;
+pointer get_global_variable_type(scheme* Scheme, pointer Args) {
     auto var(extemp::jit::getGlobalVariable(argString(Scheme, Args, 1)));
     if (!var) {
         return Scheme->F;
@@ -338,7 +339,7 @@ static pointer get_global_variable_type(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, ss.str().c_str());
 }
 
-static pointer get_function_pointer(scheme* Scheme, pointer Args) {
+pointer get_function_pointer(scheme* Scheme, pointer Args) {
     auto name(argString(Scheme, Args, 1));
     const auto addr = jit::getFunctionAddress(name);
     if (!addr) {
@@ -351,7 +352,7 @@ static pointer get_function_pointer(scheme* Scheme, pointer Args) {
 // the same operation --- remove a JIT symbol and drop its global-map entry ---
 // so one body is registered under all three names. They share an identity, so
 // an argument error from any of them reports the first.
-static pointer remove_symbol_and_global(scheme* Scheme, pointer Args) {
+pointer remove_symbol_and_global(scheme* Scheme, pointer Args) {
     const char* name = argString(Scheme, Args, 1);
     if (jit::removeSymbol(name)) {
         jit::removeFromGlobalMap(name);
@@ -360,7 +361,7 @@ static pointer remove_symbol_and_global(scheme* Scheme, pointer Args) {
     return Scheme->F;
 }
 
-static pointer llvm_call_void_native(scheme* Scheme, pointer Args) {
+pointer llvm_call_void_native(scheme* Scheme, pointer Args) {
     const std::string name(argString(Scheme, Args, 1));
 
     auto addr = jit::getFunctionAddress(name + "_native");
@@ -376,9 +377,9 @@ static pointer llvm_call_void_native(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static std::atomic<uint64_t> CALL_STUB_COUNTER{0};
+std::atomic<uint64_t> CALL_STUB_COUNTER{0};
 
-static pointer call_compiled(scheme* Scheme, pointer Args) {
+pointer call_compiled(scheme* Scheme, pointer Args) {
     // Get the llvm::Function* from the cptr argument
     auto func = reinterpret_cast<llvm::Function*>(cptr_value(pair_car(Args)));
     if (!func) [[unlikely]] {
@@ -599,7 +600,7 @@ static pointer call_compiled(scheme* Scheme, pointer Args) {
 // which IR takes at float and at double: the compiler can spell a literal
 // before it knows which of the two it will be used as. `In` is a decimal
 // number or one of these literals, and is rounded to `Semantics` first.
-static std::string floatConstant(const char* In, const llvm::fltSemantics& Semantics) {
+std::string floatConstant(const char* In, const llvm::fltSemantics& Semantics) {
     // TODO: if necessary, checks for inf/nan can be done here
     llvm::APFloat value(Semantics, llvm::StringRef(In));
     bool losesInfo = false;
@@ -618,31 +619,31 @@ static std::string floatConstant(const char* In, const llvm::fltSemantics& Seman
     return std::format("{}0x1.{:013x}p{:+d}", sign, mantissa, exponent - 1023);
 }
 
-static pointer llvm_convert_float_constant(scheme* Scheme, pointer Args) {
+pointer llvm_convert_float_constant(scheme* Scheme, pointer Args) {
     return mk_string(
         Scheme, floatConstant(argString(Scheme, Args, 1), llvm::APFloat::IEEEsingle()).c_str());
 }
 
-static pointer llvm_convert_double_constant(scheme* Scheme, pointer Args) {
+pointer llvm_convert_double_constant(scheme* Scheme, pointer Args) {
     return mk_string(
         Scheme, floatConstant(argString(Scheme, Args, 1), llvm::APFloat::IEEEdouble()).c_str());
 }
 
-static pointer llvm_count(scheme* Scheme, pointer Args) {
+pointer llvm_count(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, jit::LLVM_COUNT);
 }
 
-static pointer llvm_count_set(scheme* Scheme, pointer Args) {
+pointer llvm_count_set(scheme* Scheme, pointer Args) {
     jit::LLVM_COUNT = argInt(Scheme, Args, 1);
     return llvm_count(Scheme, Args);
 }
 
-static pointer llvm_count_inc(scheme* Scheme, pointer Args) {
+pointer llvm_count_inc(scheme* Scheme, pointer Args) {
     ++jit::LLVM_COUNT;
     return llvm_count(Scheme, Args);
 }
 
-static pointer callClosure(scheme* Scheme, pointer Args) {
+pointer callClosure(scheme* Scheme, pointer Args) {
     uint32_t* const* closure = reinterpret_cast<uint32_t**>(argCptr(Scheme, Args, 1));
     if (!closure) {
         throw ScmRuntimeError("llvm:call-closure: null closure pointer", Args);
@@ -651,7 +652,7 @@ static pointer callClosure(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, (*fptr)(closure[0], argInt(Scheme, Args, 2)));
 }
 
-static pointer printLLVMFunction(scheme* Scheme, pointer Args) {
+pointer printLLVMFunction(scheme* Scheme, pointer Args) {
     const char* name = argString(Scheme, Args, 1);
     auto func(extemp::jit::getFunction(name));
     if (!func) {
@@ -664,7 +665,7 @@ static pointer printLLVMFunction(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static pointer llvm_print_all_closures(scheme* Scheme, pointer Args)  // TODO
+pointer llvm_print_all_closures(scheme* Scheme, pointer Args)  // TODO
 {
     std::string rgx(argString(Scheme, Args, 1));
     rgx += "_.*";
@@ -682,7 +683,7 @@ static pointer llvm_print_all_closures(scheme* Scheme, pointer Args)  // TODO
     return Scheme->T;
 }
 
-static pointer llvm_print_all_modules(scheme* Scheme, pointer Args)  // TODO
+pointer llvm_print_all_modules(scheme* Scheme, pointer Args)  // TODO
 {
     for (auto module : jit::getModules()) {
         std::string str;
@@ -693,7 +694,7 @@ static pointer llvm_print_all_modules(scheme* Scheme, pointer Args)  // TODO
     return Scheme->T;
 }
 
-static pointer llvm_print_closure(scheme* Scheme, pointer Args)  // TODO
+pointer llvm_print_closure(scheme* Scheme, pointer Args)  // TODO
 {
     auto fname(argString(Scheme, Args, 1));
     for (auto module : jit::getModules()) {
@@ -711,7 +712,7 @@ static pointer llvm_print_closure(scheme* Scheme, pointer Args)  // TODO
     return Scheme->T;
 }
 
-static pointer llvm_closure_last_name(scheme* Scheme, pointer Args) {
+pointer llvm_closure_last_name(scheme* Scheme, pointer Args) {
     std::string rgx(argString(Scheme, Args, 1));
     rgx += "__[0-9]*";
     std::string last_name;
@@ -730,7 +731,7 @@ static pointer llvm_closure_last_name(scheme* Scheme, pointer Args) {
     return Scheme->F;
 }
 
-static pointer llvm_disasm(scheme* Scheme, pointer Args) {
+pointer llvm_disasm(scheme* Scheme, pointer Args) {
     const int lgth = list_length(Scheme, Args);
     int syntax = (lgth > 1) ? int(argInt(Scheme, Args, 2)) : 1;
     if (syntax > 1) {
@@ -757,7 +758,7 @@ static pointer llvm_disasm(scheme* Scheme, pointer Args) {
 
 // Map a symbol name to a process address for future compiles, replacing any
 // earlier mapping. Reports failure to the console and returns false.
-static bool defineJITSymbol(const char* name, void* addr) {
+bool defineJITSymbol(const char* name, void* addr) {
     if (auto err = jit::defineAbsoluteSymbol(name, addr)) {
         log::error(log::jit, "could not bind symbol {}: {}", name, llvm::toString(std::move(err)));
         return false;
@@ -765,7 +766,7 @@ static bool defineJITSymbol(const char* name, void* addr) {
     return true;
 }
 
-static pointer bind_symbol(scheme* Scheme, pointer Args) {
+pointer bind_symbol(scheme* Scheme, pointer Args) {
     auto library(argCptr(Scheme, Args, 1));
     auto sym(argString(Scheme, Args, 2));
 
@@ -780,7 +781,7 @@ static pointer bind_symbol(scheme* Scheme, pointer Args) {
     return Scheme->F;
 }
 
-static pointer update_mapping(scheme* Scheme, pointer Args) {
+pointer update_mapping(scheme* Scheme, pointer Args) {
     auto sym(argString(Scheme, Args, 1));
     auto ptr(argCptr(Scheme, Args, 2));
 
@@ -791,10 +792,10 @@ static pointer update_mapping(scheme* Scheme, pointer Args) {
 
 // Written from whichever scheme process thread is compiling, so both ends take
 // the lock and the reader copies out.
-static std::mutex LLVM_ALIAS_TABLE_MUTEX;
-static std::unordered_map<std::string, std::string> LLVM_ALIAS_TABLE;
+std::mutex LLVM_ALIAS_TABLE_MUTEX;
+std::unordered_map<std::string, std::string> LLVM_ALIAS_TABLE;
 
-static pointer add_llvm_alias(scheme* Scheme, pointer Args) {
+pointer add_llvm_alias(scheme* Scheme, pointer Args) {
     std::string alias(argString(Scheme, Args, 1));
     std::string target(argString(Scheme, Args, 2));
     const std::lock_guard<std::mutex> lock(LLVM_ALIAS_TABLE_MUTEX);
@@ -802,7 +803,7 @@ static pointer add_llvm_alias(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static pointer get_llvm_alias(scheme* Scheme, pointer Args) {
+pointer get_llvm_alias(scheme* Scheme, pointer Args) {
     const std::string alias(argString(Scheme, Args, 1));
     std::string target;
     {
@@ -816,7 +817,7 @@ static pointer get_llvm_alias(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, target.c_str());
 }
 
-static pointer get_named_type(scheme* Scheme, pointer Args) {
+pointer get_named_type(scheme* Scheme, pointer Args) {
     const char* name = argString(Scheme, Args, 1);
     if (name[0] == '%') {
         ++name;
@@ -845,7 +846,7 @@ static pointer get_named_type(scheme* Scheme, pointer Args) {
     return Scheme->NIL;
 }
 
-static pointer list_modules(scheme* Scheme, pointer Args) {
+pointer list_modules(scheme* Scheme, pointer Args) {
     // ORC keeps multiple modules. Expose the stored metadata clones.
     pointer p = Scheme->NIL;
     for (auto module : jit::getModules()) {
@@ -857,7 +858,7 @@ static pointer list_modules(scheme* Scheme, pointer Args) {
     return reverse_in_place(Scheme, Scheme->NIL, p);
 }
 
-static pointer export_llvmmodule_bitcode(scheme* Scheme, pointer Args) {
+pointer export_llvmmodule_bitcode(scheme* Scheme, pointer Args) {
     auto m(reinterpret_cast<llvm::Module*>(argCptr(Scheme, Args, 1)));
     if (!m) {
         return Scheme->F;
@@ -899,7 +900,7 @@ static pointer export_llvmmodule_bitcode(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static pointer emitModuleToObjectFile(scheme* Scheme, pointer Args) {
+pointer emitModuleToObjectFile(scheme* Scheme, pointer Args) {
     auto m = reinterpret_cast<llvm::Module*>(argCptr(Scheme, Args, 1));
     if (!m) {
         return Scheme->F;
@@ -971,22 +972,22 @@ static pointer emitModuleToObjectFile(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static long long llvm_emitcounter = 0;
+long long llvm_emitcounter = 0;
 
 // Check if a symbol is an external library function (uses C calling convention).
-static bool isExternalLibFunction(const std::string& name) {
+bool isExternalLibFunction(const std::string& name) {
     const std::lock_guard<std::mutex> lock(sExternalLibFunctionNamesMutex);
     return sExternalLibFunctionNames.contains(name);
 }
 
 // Register a symbol as an external library function.
-static void registerExternalLibFunction(const std::string& name) {
+void registerExternalLibFunction(const std::string& name) {
     const std::lock_guard<std::mutex> lock(sExternalLibFunctionNamesMutex);
     sExternalLibFunctionNames.insert(name);
 }
 
 // The "declare ..." line that lets a later module reference `func`.
-static std::string functionDeclaration(const llvm::Function& func) {
+std::string functionDeclaration(const llvm::Function& func) {
     std::string declStr;
     llvm::raw_string_ostream ss(declStr);
     ss << "declare ";
@@ -1035,7 +1036,7 @@ static std::string functionDeclaration(const llvm::Function& func) {
 // with LLVM first so a mistake in it is reported here rather than by whichever
 // later compile happens to reference the broken helper. Caller must hold
 // sPreambleMutex.
-static bool loadRuntimeHelpersLockless(llvm::LLVMContext& ctx) {
+bool loadRuntimeHelpersLockless(llvm::LLVMContext& ctx) {
     if (sRuntimeHelpersLoaded) {
         return true;
     }
@@ -1058,24 +1059,22 @@ static bool loadRuntimeHelpersLockless(llvm::LLVMContext& ctx) {
 }
 
 // LLVM's diagnostic text ends in a newline, which a log message doesn't carry.
-static std::string trimTrailingNewlines(std::string Text) {
+std::string trimTrailingNewlines(std::string Text) {
     while (!Text.empty() && (Text.back() == '\n' || Text.back() == '\r')) {
         Text.pop_back();
     }
     return Text;
 }
 
-static llvm::Module* jitCompile(const std::string& irString) {
-    using namespace llvm;
-
+llvm::Module* jitCompile(const std::string& irString) {
     const std::string modname = std::format("xtmmodule_{}", ++llvm_emitcounter);
 
-    Module* modulePtr = nullptr;
+    llvm::Module* modulePtr = nullptr;
 
-    jit::getThreadSafeContext().withContextDo([&](LLVMContext* ctx) {
-        auto mod = std::make_unique<Module>(modname, *ctx);
+    jit::getThreadSafeContext().withContextDo([&](llvm::LLVMContext* ctx) {
+        auto mod = std::make_unique<llvm::Module>(modname, *ctx);
         if (!extemp::univ::ARCH.empty()) {
-            mod->setTargetTriple(Triple(extemp::univ::ARCH));
+            mod->setTargetTriple(llvm::Triple(extemp::univ::ARCH));
         }
         if (jit::JIT) {
             mod->setDataLayout(jit::JIT->getDataLayout());
@@ -1091,10 +1090,11 @@ static llvm::Module* jitCompile(const std::string& irString) {
             fullIR = ir_preamble::select(sPreamble, irString);
         }
         fullIR += irString;
-        SMDiagnostic diag;
-        if (parseAssemblyInto(MemoryBufferRef(fullIR, "<user>"), mod.get(), nullptr, diag)) {
+        llvm::SMDiagnostic diag;
+        if (llvm::parseAssemblyInto(llvm::MemoryBufferRef(fullIR, "<user>"), mod.get(), nullptr,
+                                    diag)) {
             std::string errstr;
-            raw_string_ostream ss(errstr);
+            llvm::raw_string_ostream ss(errstr);
             diag.print("LLVM IR", ss);
             log::error(log::jit, "invalid LLVM IR: {}", trimTrailingNewlines(ss.str()));
             return;
@@ -1103,8 +1103,8 @@ static llvm::Module* jitCompile(const std::string& irString) {
         // optimiser trips over.
         if (jit::VERIFY_COMPILES) {
             std::string verifyErrors;
-            raw_string_ostream verifyStream(verifyErrors);
-            if (verifyModule(*mod, &verifyStream)) {
+            llvm::raw_string_ostream verifyStream(verifyErrors);
+            if (llvm::verifyModule(*mod, &verifyStream)) {
                 log::error(log::jit, "invalid LLVM IR for {}:\n{}", modname,
                            trimTrailingNewlines(verifyErrors));
                 return;
@@ -1151,13 +1151,13 @@ static llvm::Module* jitCompile(const std::string& irString) {
             if (!gv)
                 continue;
 
-            if (auto srcFunc = dyn_cast<Function>(gv)) {
+            if (auto srcFunc = dyn_cast<llvm::Function>(gv)) {
                 auto funcType = srcFunc->getFunctionType();
                 auto callee = mod->getOrInsertFunction(name, funcType);
-                if (auto* newFunc = dyn_cast<Function>(callee.getCallee())) {
+                if (auto* newFunc = llvm::dyn_cast<llvm::Function>(callee.getCallee())) {
                     if (newFunc->isDeclaration()) {
                         if (isExternalLibFunction(name)) {
-                            newFunc->setCallingConv(CallingConv::C);
+                            newFunc->setCallingConv(llvm::CallingConv::C);
                         } else {
                             newFunc->setCallingConv(srcFunc->getCallingConv());
                         }
@@ -1176,44 +1176,44 @@ static llvm::Module* jitCompile(const std::string& irString) {
             if (!gv)
                 continue;
 
-            if (auto srcGlobal = dyn_cast<GlobalVariable>(gv)) {
+            if (auto srcGlobal = dyn_cast<llvm::GlobalVariable>(gv)) {
                 mod->getOrInsertGlobal(name, srcGlobal->getValueType());
             }
         }
 
         // Optimise.
         if (jit::OPTIMIZE_COMPILES) {
-            LoopAnalysisManager LAM;
-            FunctionAnalysisManager FAM;
-            CGSCCAnalysisManager CGAM;
-            ModuleAnalysisManager MAM;
+            llvm::LoopAnalysisManager LAM;
+            llvm::FunctionAnalysisManager FAM;
+            llvm::CGSCCAnalysisManager CGAM;
+            llvm::ModuleAnalysisManager MAM;
 
             // With the target machine the passes know the host's vector
             // registers and costs; without it the loop vectoriser does nothing.
-            PassBuilder PB(jit::TM.get());
+            llvm::PassBuilder PB(jit::TM.get());
             PB.registerModuleAnalyses(MAM);
             PB.registerCGSCCAnalyses(CGAM);
             PB.registerFunctionAnalyses(FAM);
             PB.registerLoopAnalyses(LAM);
             PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
 
-            OptimizationLevel optLevel;
+            llvm::OptimizationLevel optLevel;
             switch (jit::OPTIMIZATION_LEVEL) {
             case 0:
-                optLevel = OptimizationLevel::O0;
+                optLevel = llvm::OptimizationLevel::O0;
                 break;
             case 1:
-                optLevel = OptimizationLevel::O1;
+                optLevel = llvm::OptimizationLevel::O1;
                 break;
             case 3:
-                optLevel = OptimizationLevel::O3;
+                optLevel = llvm::OptimizationLevel::O3;
                 break;
             case 2:
             default:
-                optLevel = OptimizationLevel::O2;
+                optLevel = llvm::OptimizationLevel::O2;
                 break;
             }
-            ModulePassManager MPM = PB.buildPerModuleDefaultPipeline(optLevel);
+            llvm::ModulePassManager MPM = PB.buildPerModuleDefaultPipeline(optLevel);
             MPM.run(*mod, MAM);
         }
 #ifdef EXTEMPORE_ASAN
@@ -1224,16 +1224,16 @@ static llvm::Module* jitCompile(const std::string& irString) {
         // the metadata view, and hand both to the JIT under one tracker.
         auto symbols = jit::collectModuleSymbols(*mod);
         const auto exportedNames = symbols.exports;
-        auto metadataModule = CloneModule(*mod);
+        auto metadataModule = llvm::CloneModule(*mod);
         llvm::Module* metadata = metadataModule.get();
 
-        auto TSM = orc::ThreadSafeModule(std::move(mod), jit::getThreadSafeContext());
+        auto TSM = llvm::orc::ThreadSafeModule(std::move(mod), jit::getThreadSafeContext());
         auto err =
             jit::addTrackedModule(std::move(TSM), std::move(symbols), std::move(metadataModule));
 
         if (err) {
             log::error(log::jit, "failed to add module {} to JIT: {}", modname,
-                       toString(std::move(err)));
+                       llvm::toString(std::move(err)));
             modulePtr = nullptr;
         } else {
             modulePtr = metadata;
@@ -1260,7 +1260,7 @@ static llvm::Module* jitCompile(const std::string& irString) {
                         }
 
                         std::string typeStr;
-                        raw_string_ostream ts(typeStr);
+                        llvm::raw_string_ostream ts(typeStr);
                         ts << "%" << name << " = type ";
 
                         if (structType->isPacked()) {
@@ -1306,7 +1306,7 @@ static llvm::Module* jitCompile(const std::string& irString) {
                     }
 
                     std::string declStr;
-                    raw_string_ostream ss(declStr);
+                    llvm::raw_string_ostream ss(declStr);
 
                     ss << "@" << name << " = external ";
                     if (glob.isConstant()) {
@@ -1331,6 +1331,8 @@ static llvm::Module* jitCompile(const std::string& irString) {
 
     return modulePtr;
 }
+
+}  // namespace
 
 std::span<const FFIEntry> llvmDefs() {
     static const FFIEntry defs[] = {

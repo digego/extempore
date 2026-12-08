@@ -93,13 +93,15 @@ llvm_zone_t* llvm_zone_reset(llvm_zone_t* Zone) {
     return Zone;
 }
 
+namespace {
+
 // Every allocation is laid out as [header: LLVM_ZONE_ALIGN bytes][payload],
 // rounded up as a whole to a multiple of LLVM_ZONE_ALIGN; the header's last
 // eight bytes hold the payload size, for llvm_zone_ptr_size. The footprint is
 // computed once, up front, and both the capacity check and the memset use that
 // same number -- checking the unrounded size and then rounding up is how the
 // old allocator wrote past the end of a nearly-full zone.
-static uint64_t zone_footprint(uint64_t size) {
+uint64_t zone_footprint(uint64_t size) {
     // Refuse sizes that would wrap when the header and padding are added.
     if (size > UINT64_MAX - LLVM_ZONE_ALIGN - LLVM_ZONE_ALIGNPAD) [[unlikely]] {
         log::error(log::zone, "zone allocation of {} bytes is not representable", size);
@@ -113,7 +115,7 @@ static uint64_t zone_footprint(uint64_t size) {
 // Grow `zone` so that at least `footprint` bytes are free. The current memory
 // block is pushed onto the zone's `memories` chain (so pointers handed out from
 // it stay valid) and a fresh, larger block becomes the active one.
-static void zone_extend(llvm_zone_t* zone, uint64_t footprint) {
+void zone_extend(llvm_zone_t* zone, uint64_t footprint) {
     const bool iszero = !zone->size;
     uint64_t new_size = zone->size > footprint ? zone->size : footprint;
     if (new_size > UINT64_MAX / 2) [[unlikely]] {
@@ -150,6 +152,8 @@ static void zone_extend(llvm_zone_t* zone, uint64_t footprint) {
     zone->size = new_size;
     zone->offset = 0;
 }
+
+}  // namespace
 
 EXPORT void* llvm_zone_malloc(llvm_zone_t* zone, uint64_t size) {
     if constexpr (DEBUG_ZONE_ALLOC) {
@@ -294,15 +298,19 @@ EXPORT llvm_zone_t* llvm_zone_create_extern(uint64_t Size) {
     return llvm_zone_create(Size);
 }
 
-static thread_local llvm_zone_t* tls_llvm_callback_zone = nullptr;
+namespace {
 
-static inline llvm_zone_t* llvm_threads_get_callback_zone() {
+thread_local llvm_zone_t* tls_llvm_callback_zone = nullptr;
+
+inline llvm_zone_t* llvm_threads_get_callback_zone() {
     if (!tls_llvm_callback_zone) [[unlikely]] {
         tls_llvm_callback_zone =
             llvm_zone_create(uint64_t{1024} * 1024);  // default callback zone 1M
     }
     return tls_llvm_callback_zone;
 }
+
+}  // namespace
 
 EXPORT llvm_zone_t* llvm_zone_callback_setup() {
     auto zone(llvm_threads_get_callback_zone());

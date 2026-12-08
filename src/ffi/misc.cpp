@@ -58,39 +58,41 @@
 
 namespace extemp::ffi {
 
-template <typename T> static T* getPtr(scheme* Scheme, pointer Args) {
+namespace {
+
+template <typename T> T* getPtr(scheme* Scheme, pointer Args) {
     return reinterpret_cast<T*>(reinterpret_cast<uintptr_t>(argCptr(Scheme, Args, 1)) +
                                 argInt(Scheme, Args, 2));
 }
 
-static pointer dataGETi64(scheme* Scheme, pointer Args) {
+pointer dataGETi64(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, *getPtr<int64_t>(Scheme, Args));
 }
 
-static pointer dataGETdouble(scheme* Scheme, pointer Args) {
+pointer dataGETdouble(scheme* Scheme, pointer Args) {
     return mk_real(Scheme, *getPtr<double>(Scheme, Args));
 }
 
-static pointer dataGETfloat(scheme* Scheme, pointer Args) {
+pointer dataGETfloat(scheme* Scheme, pointer Args) {
     return mk_real(Scheme, *getPtr<float>(Scheme, Args));
 }
 
-static pointer dataSETi64(scheme* Scheme, pointer Args) {
+pointer dataSETi64(scheme* Scheme, pointer Args) {
     *getPtr<int64_t>(Scheme, Args) = argInt(Scheme, Args, 3);
     return Scheme->T;
 }
 
-static pointer dataSETdouble(scheme* Scheme, pointer Args) {
+pointer dataSETdouble(scheme* Scheme, pointer Args) {
     *getPtr<double>(Scheme, Args) = argReal(Scheme, Args, 3);
     return Scheme->T;
 }
 
-static pointer dataSETfloat(scheme* Scheme, pointer Args) {
+pointer dataSETfloat(scheme* Scheme, pointer Args) {
     *getPtr<float>(Scheme, Args) = float(argReal(Scheme, Args, 3));
     return Scheme->T;
 }
 
-static pointer cptrToString(scheme* Scheme, pointer Args) {
+pointer cptrToString(scheme* Scheme, pointer Args) {
     auto cstr(reinterpret_cast<const char*>(argCptr(Scheme, Args, 1)));
     if (!cstr) {
         return Scheme->F;
@@ -98,7 +100,7 @@ static pointer cptrToString(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, cstr);
 }
 
-static pointer stringToCptr(scheme* Scheme, pointer Args) {
+pointer stringToCptr(scheme* Scheme, pointer Args) {
     auto cstr(reinterpret_cast<const char*>(argCptr(Scheme, Args, 1)));
     if (!cstr) {
         return Scheme->F;
@@ -109,7 +111,7 @@ static pointer stringToCptr(scheme* Scheme, pointer Args) {
     return mk_cptr(Scheme, strdup(cstr));
 }
 
-static pointer stringStrip(scheme* Scheme, pointer Args) {
+pointer stringStrip(scheme* Scheme, pointer Args) {
     pointer arg = argAt(Scheme, Args, 1);
     const char* str;
     if (s7_is_output_port(Scheme->sc, arg)) {
@@ -128,11 +130,11 @@ static pointer stringStrip(scheme* Scheme, pointer Args) {
     return mk_counted_string(Scheme, str, static_cast<int>(len));
 }
 
-static pointer stringHash(scheme* Scheme, pointer Args) {
+pointer stringHash(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, string_hash(argString(Scheme, Args, 1)));
 }
 
-static pointer Base64Encode(scheme* Scheme, pointer Args) {
+pointer Base64Encode(scheme* Scheme, pointer Args) {
     auto dat(reinterpret_cast<unsigned char*>(argCptr(Scheme, Args, 1)));
     const size_t datlength = argInt(Scheme, Args, 2);
     size_t lth = 0;
@@ -145,7 +147,7 @@ static pointer Base64Encode(scheme* Scheme, pointer Args) {
     return result;
 }
 
-static pointer Base64Decode(scheme* Scheme, pointer Args) {
+pointer Base64Decode(scheme* Scheme, pointer Args) {
     char* str = argString(Scheme, Args, 1);
     size_t lth = 0;
     char* decoded = reinterpret_cast<char*>(base64_decode(str, strlen(str), &lth));
@@ -159,7 +161,7 @@ static pointer Base64Decode(scheme* Scheme, pointer Args) {
     return result;
 }
 
-static pointer CNameEncode(scheme* Scheme, pointer Args) {
+pointer CNameEncode(scheme* Scheme, pointer Args) {
     char* str = argString(Scheme, Args, 1);
     size_t lth = 0;
     char* encoded = cname_encode(str, strlen(str), &lth);
@@ -173,7 +175,7 @@ static pointer CNameEncode(scheme* Scheme, pointer Args) {
     return result;
 }
 
-static pointer CNameDecode(scheme* Scheme, pointer Args) {
+pointer CNameDecode(scheme* Scheme, pointer Args) {
     char* str = argString(Scheme, Args, 1);
     size_t lth = 0;
     char* decoded = cname_decode(str, strlen(str), &lth);
@@ -185,7 +187,7 @@ static pointer CNameDecode(scheme* Scheme, pointer Args) {
     return result;
 }
 
-static pointer stringJoin(scheme* Scheme, pointer Args) {
+pointer stringJoin(scheme* Scheme, pointer Args) {
     pointer array = argAt(Scheme, Args, 1);
     if (!is_pair(array)) [[unlikely]] {
         return mk_string(Scheme, "");
@@ -208,7 +210,7 @@ static pointer stringJoin(scheme* Scheme, pointer Args) {
     return mk_counted_string(Scheme, result.data(), int(result.size()));
 }
 
-static pointer callCPPAtTime(scheme* Scheme, pointer Args) {
+pointer callCPPAtTime(scheme* Scheme, pointer Args) {
     if (!is_cptr(argAt(Scheme, Args, 3))) [[unlikely]] {
         log::error("task needs a valid CM pointer");
         return Scheme->F;
@@ -233,25 +235,24 @@ static pointer callCPPAtTime(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static pointer getTime(scheme* Scheme, pointer Args) {
+pointer getTime(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, extemp::univ::TIME);
 }
 
-static std::string extractCell(scheme* Scheme, pointer Args, bool Full = false,
-                               bool StringQuotes = true) {
+std::string extractCell(scheme* Scheme, pointer Args, bool Full = false, bool StringQuotes = true) {
     std::stringstream ss;
     univ::printSchemeCell(Scheme, ss, Args, Full, StringQuotes);
     const auto s(ss.str());
     return s.substr(1, s.length() - 2);
 }
 
-static pointer sexprToString(scheme* Scheme, pointer Args) {
+pointer sexprToString(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, extractCell(Scheme, Args, true).c_str());
 }
 
 // The print family writes through s7's current output port (see schemeWrite),
 // so with-output-to-string and nREPL evals capture what it prints.
-static pointer print(scheme* Scheme, pointer Args) {
+pointer print(scheme* Scheme, pointer Args) {
     if (Args == Scheme->NIL) {
         schemeWrite(Scheme, "\n");
         return Scheme->T;
@@ -260,7 +261,7 @@ static pointer print(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static pointer print_no_new_line(scheme* Scheme, pointer Args) {
+pointer print_no_new_line(scheme* Scheme, pointer Args) {
     if (Args == Scheme->NIL) {
         schemeWrite(Scheme, "\n");
         return Scheme->T;
@@ -269,12 +270,12 @@ static pointer print_no_new_line(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static pointer printFull(scheme* Scheme, pointer Args) {
+pointer printFull(scheme* Scheme, pointer Args) {
     schemeWrite(Scheme, extractCell(Scheme, Args, true) + "\n");
     return Scheme->T;
 }
 
-static pointer printFullNoQuotes(scheme* Scheme, pointer Args) {
+pointer printFullNoQuotes(scheme* Scheme, pointer Args) {
     schemeWrite(Scheme, extractCell(Scheme, Args, true, false) + "\n");
     return Scheme->T;
 }
@@ -282,14 +283,14 @@ static pointer printFullNoQuotes(scheme* Scheme, pointer Args) {
 // The log family (log:emit and the rest): Scheme's side of src/Log.cpp.
 
 // A message's text: its arguments displayed, separated by spaces.
-static std::string messageText(scheme* Scheme, pointer Args) {
+std::string messageText(scheme* Scheme, pointer Args) {
     if (Args == Scheme->NIL) {
         return {};
     }
     return extractCell(Scheme, Args, true, false);
 }
 
-static std::string_view nameOf(pointer P) {
+std::string_view nameOf(pointer P) {
     if (s7_is_symbol(P)) {
         return s7_symbol_name(P);
     }
@@ -299,7 +300,7 @@ static std::string_view nameOf(pointer P) {
     return {};
 }
 
-static log::Level levelOf(scheme* Scheme, pointer P) {
+log::Level levelOf(scheme* Scheme, pointer P) {
     const auto level = log::parse_level(nameOf(P));
     if (!level) {
         s7_error(Scheme->sc, s7_make_symbol(Scheme->sc, "wrong-type-arg"),
@@ -313,7 +314,7 @@ static log::Level levelOf(scheme* Scheme, pointer P) {
 }
 
 // (log:emit level component arg ...): component is a symbol, or #f for none.
-static pointer logEmit(scheme* Scheme, pointer Args) {
+pointer logEmit(scheme* Scheme, pointer Args) {
     const log::Level level = levelOf(Scheme, pair_car(Args));
     const std::string_view component = nameOf(pair_cadr(Args));
     if (log::enabled(level, component)) {
@@ -325,7 +326,7 @@ static pointer logEmit(scheme* Scheme, pointer Args) {
 }
 
 // (log:enabled? level [component])
-static pointer logEnabled(scheme* Scheme, pointer Args) {
+pointer logEnabled(scheme* Scheme, pointer Args) {
     const log::Level level = levelOf(Scheme, pair_car(Args));
     const std::string_view component =
         pair_cdr(Args) == Scheme->NIL ? std::string_view() : nameOf(pair_cadr(Args));
@@ -333,7 +334,7 @@ static pointer logEnabled(scheme* Scheme, pointer Args) {
 }
 
 // (log:set-level! level) or (log:set-level! component level)
-static pointer logSetLevel(scheme* Scheme, pointer Args) {
+pointer logSetLevel(scheme* Scheme, pointer Args) {
     if (pair_cdr(Args) == Scheme->NIL) {
         log::set_level(levelOf(Scheme, pair_car(Args)));
     } else {
@@ -343,14 +344,14 @@ static pointer logSetLevel(scheme* Scheme, pointer Args) {
 }
 
 // (log:level [component]): the threshold, as a symbol.
-static pointer logLevel(scheme* Scheme, pointer Args) {
+pointer logLevel(scheme* Scheme, pointer Args) {
     const std::string_view component =
         Args == Scheme->NIL ? std::string_view() : nameOf(pair_car(Args));
     return mk_symbol(Scheme, std::string(log::level_name(log::level(component))).c_str());
 }
 
 // (log:styled colour bold? obj): obj displayed, in colour when messages are.
-static pointer logStyled(scheme* Scheme, pointer Args) {
+pointer logStyled(scheme* Scheme, pointer Args) {
     static constexpr std::array<std::string_view, 8> names{"black", "red",     "green", "yellow",
                                                            "blue",  "magenta", "cyan",  "white"};
     const std::string_view colour = nameOf(pair_car(Args));
@@ -367,29 +368,29 @@ static pointer logStyled(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, text.c_str());
 }
 
-static pointer printError(scheme* Scheme, pointer Args) {
+pointer printError(scheme* Scheme, pointer Args) {
     log::emit(log::Level::Error, {}, messageText(Scheme, Args));
     return Scheme->T;
 }
 
-static pointer printInfo(scheme* Scheme, pointer Args) {
+pointer printInfo(scheme* Scheme, pointer Args) {
     log::emit(log::Level::Info, {}, messageText(Scheme, Args));
     return Scheme->T;
 }
 
-static pointer printWarn(scheme* Scheme, pointer Args) {
+pointer printWarn(scheme* Scheme, pointer Args) {
     log::emit(log::Level::Warning, {}, messageText(Scheme, Args));
     return Scheme->T;
 }
 
-static pointer getClosureEnv(scheme* Scheme, pointer Args) {
+pointer getClosureEnv(scheme* Scheme, pointer Args) {
     // closure_env has no s7_scheme* to reach the funclet through, so there has
     // never been an environment to hand back here
     pointer env = closure_env(argAt(Scheme, Args, 1));
     return env ? env : Scheme->NIL;
 }
 
-static pointer scmAddForeignFunc(scheme* sc, pointer Args) {
+pointer scmAddForeignFunc(scheme* sc, pointer Args) {
     char* symbol_name = argString(sc, Args, 1);
     foreign_func func = foreign_func(argCptr(sc, Args, 2));
     pointer ffunc = mk_foreign_func_named(sc, func, symbol_name);
@@ -402,14 +403,15 @@ static pointer scmAddForeignFunc(scheme* sc, pointer Args) {
 }
 
 using entry_type = std::pair<std::string, std::string>;
+
 // The codegen dictionary is written from whichever scheme process thread is
 // compiling, so every access takes the lock and copies out --- handing back a
 // pointer into the map would outlive the lock.
-static std::mutex sImpCirDictMutex;
-static entry_type sDictHistory[2];
-static std::unordered_map<std::string, entry_type> sImpCirDict;
+std::mutex sImpCirDictMutex;
+entry_type sDictHistory[2];
+std::unordered_map<std::string, entry_type> sImpCirDict;
 
-static entry_type getEntry(const char* Key) {
+entry_type getEntry(const char* Key) {
     const std::lock_guard<std::mutex> lock(sImpCirDictMutex);
     if (!strcmp(Key, "current")) {
         return sDictHistory[0];
@@ -420,15 +422,15 @@ static entry_type getEntry(const char* Key) {
     return sImpCirDict[Key];
 }
 
-static pointer impcirGetName(scheme* Scheme, pointer Args) {
+pointer impcirGetName(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, getEntry(argString(Scheme, Args, 1)).first.c_str());
 }
 
-static pointer impcirGetType(scheme* Scheme, pointer Args) {
+pointer impcirGetType(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, getEntry(argString(Scheme, Args, 1)).second.c_str());
 }
 
-static pointer impcirAdd(scheme* Scheme, pointer Args) {
+pointer impcirAdd(scheme* Scheme, pointer Args) {
     const std::string key(argString(Scheme, Args, 1));
     entry_type entry(argString(Scheme, Args, 2), argString(Scheme, Args, 3));
 
@@ -439,6 +441,8 @@ static pointer impcirAdd(scheme* Scheme, pointer Args) {
     sDictHistory[0] = slot;
     return Scheme->T;
 }
+
+}  // namespace
 
 std::span<const FFIEntry> miscDefs() {
     static const FFIEntry defs[] = {

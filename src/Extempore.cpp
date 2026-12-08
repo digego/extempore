@@ -85,6 +85,8 @@
 #include <AppKit/AppKit.h>
 #endif
 
+namespace {
+
 // WARNING EVIL WINDOWS TERMINATION CODE!
 #ifdef _WIN32
 
@@ -126,7 +128,7 @@ void sig_handler(int Signo) {
     }
 }
 
-static void install_signal_handlers() {
+void install_signal_handlers() {
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = sig_handler;
@@ -141,8 +143,6 @@ static void install_signal_handlers() {
 }
 
 #endif
-
-namespace {
 
 struct Settings {
     std::string initexpr;
@@ -296,7 +296,7 @@ int run_fmt(const extemp::cli::Invocation& Inv) {
 // never into a pipe, a log file or a -q run. Plain ASCII, which every console
 // draws.
 void print_greeting() {
-    using namespace extemp;
+    namespace log = extemp::log;
     if (!log::is_terminal(stderr) || !log::enabled(log::Level::Info)) {
         return;
     }
@@ -311,7 +311,8 @@ void print_greeting() {
 // Which messages show (include/Log.h): a session says what it is doing, the
 // subcommands only what goes wrong; then EXTEMPORE_LOG, then -q and -v.
 void configure_logging(const extemp::cli::Invocation& Inv) {
-    using namespace extemp;
+    namespace log = extemp::log;
+    namespace univ = extemp::univ;
     const bool session = univ::MODE == univ::Mode::Session;
     log::Settings logging;
     logging.filter.base = session ? log::Level::Info : log::Level::Warning;
@@ -337,8 +338,14 @@ void configure_logging(const extemp::cli::Invocation& Inv) {
 // Act on a parsed command line (src/CommandLine.cpp). Returns Exit, with the
 // process's exit status, when there is no runtime to start.
 ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& settings, int& status) {
-    using namespace extemp;
+    namespace cli = extemp::cli;
+    namespace jit = extemp::jit;
+    namespace log = extemp::log;
+    namespace lsp = extemp::lsp;
+    namespace nrepl = extemp::nrepl;
+    namespace univ = extemp::univ;
     using cli::Command;
+    using extemp::AudioDevice;
     status = 0;
     log::decide_colour(Inv.get("color").value_or("auto"));
     for (const auto& notice : Inv.notices) {

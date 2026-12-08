@@ -15,11 +15,15 @@ std::string_view findString(const Dict& D, std::string_view Key) {
     return (v && v->isString()) ? std::string_view(v->string) : std::string_view();
 }
 
-static void encodeString(std::string_view S, std::string& Out) {
+namespace {
+
+void encodeString(std::string_view S, std::string& Out) {
     Out += std::to_string(S.size());
     Out += ':';
     Out += S;
 }
+
+}  // namespace
 
 void encode(const Value& V, std::string& Out) {
     switch (V.kind) {

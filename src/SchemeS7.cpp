@@ -7,8 +7,12 @@
 #include <string>
 #include <unordered_map>
 
-static std::mutex s_wrapperMapMutex;
-static std::unordered_map<s7_scheme*, scheme*> s_wrapperMap;
+namespace {
+
+std::mutex s_wrapperMapMutex;
+std::unordered_map<s7_scheme*, scheme*> s_wrapperMap;
+
+}  // namespace
 
 scheme* scheme_wrapper_from_s7(s7_scheme* raw_sc) {
     const std::lock_guard<std::mutex> lock(s_wrapperMapMutex);
@@ -23,21 +27,27 @@ void scheme_register_wrapper(s7_scheme* raw_sc, scheme* wrapper) {
     s_wrapperMap[raw_sc] = wrapper;
 }
 
-static constexpr int MAX_FFI_FUNCS = 4096;
+namespace {
+
+constexpr int MAX_FFI_FUNCS = 4096;
+
 // Registration can race across scheme instances; reads happen from every
 // scheme call.  Atomics give us a happens-before between the store in
 // mk_foreign_func and the load here with no mutex on the hot path.
-static std::atomic<foreign_func> s_ffiTable[MAX_FFI_FUNCS];
-static std::atomic<const char*> s_ffiNames[MAX_FFI_FUNCS];
-static std::atomic<int> s_ffiCount{0};
+std::atomic<foreign_func> s_ffiTable[MAX_FFI_FUNCS];
+std::atomic<const char*> s_ffiNames[MAX_FFI_FUNCS];
+std::atomic<int> s_ffiCount{0};
 
-static thread_local const char* s_currentFFIName = nullptr;
+thread_local const char* s_currentFFIName = nullptr;
+
+}  // namespace
 
 const char* ffi_current_name() {
     return s_currentFFIName ? s_currentFFIName : "#<foreign>";
 }
 
 namespace {
+
 // Names the primitive for the duration of its body so the argument accessors
 // can say which one got a bad argument.  Saved and restored rather than just
 // set: a primitive can call back into Scheme, which can call another one.
@@ -50,9 +60,8 @@ struct FFINameScope {
         s_currentFFIName = prev;
     }
 };
-}  // namespace
 
-template <int N> static s7_pointer ffi_trampoline(s7_scheme* raw_sc, s7_pointer args) {
+template <int N> s7_pointer ffi_trampoline(s7_scheme* raw_sc, s7_pointer args) {
     scheme* wrapper = scheme_wrapper_from_s7(raw_sc);
     s7_pointer errSym = nullptr;
     s7_pointer errInfo = nullptr;
@@ -77,15 +86,15 @@ template <int N> static s7_pointer ffi_trampoline(s7_scheme* raw_sc, s7_pointer 
 using s7_function_ptr = s7_pointer (*)(s7_scheme*, s7_pointer);
 
 template <int... Is>
-static constexpr std::array<s7_function_ptr, sizeof...(Is)>
+constexpr std::array<s7_function_ptr, sizeof...(Is)>
 make_trampoline_table(std::integer_sequence<int, Is...>) {
     return {{ffi_trampoline<Is>...}};
 }
 
-static const auto s_trampolineTable =
+const auto s_trampolineTable =
     make_trampoline_table(std::make_integer_sequence<int, MAX_FFI_FUNCS>{});
 
-static s7_pointer lenient_string_ref(s7_scheme* sc, s7_pointer args) {
+s7_pointer lenient_string_ref(s7_scheme* sc, s7_pointer args) {
     s7_pointer s = s7_car(args);
     if (!s7_is_string(s)) {
         return s7_wrong_type_arg_error(sc, "string-ref", 1, s, "a string");
@@ -102,14 +111,14 @@ static s7_pointer lenient_string_ref(s7_scheme* sc, s7_pointer args) {
     return s7_make_character(sc, static_cast<uint8_t>(s7_string(s)[idx]));
 }
 
-static int64_t steady_nanoseconds() {
+int64_t steady_nanoseconds() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
 
 // Every evaluation's time limit starts here.
-static void set_call_times(scheme* sc, uint64_t start_time, uint64_t end_time) {
+void set_call_times(scheme* sc, uint64_t start_time, uint64_t end_time) {
     sc->call_start_time = start_time;
     sc->call_end_time = end_time;
     if (extemp::univ::MODE == extemp::univ::Mode::Render) [[unlikely]] {
@@ -119,11 +128,11 @@ static void set_call_times(scheme* sc, uint64_t start_time, uint64_t end_time) {
 
 // An error nothing caught: logged, which also gives a run that has an exit
 // status (extempore exec, extempore render) status 1.
-static void report_uncaught_error(const char* message) {
+void report_uncaught_error(const char* message) {
     extemp::log::emit(extemp::log::Level::Error, {}, message);
 }
 
-static void begin_hook(s7_scheme* raw_sc, bool* val) {
+void begin_hook(s7_scheme* raw_sc, bool* val) {
     scheme* wrapper = scheme_wrapper_from_s7(raw_sc);
     if (!wrapper)
         return;
@@ -148,6 +157,8 @@ static void begin_hook(s7_scheme* raw_sc, bool* val) {
         *val = true;
     }
 }
+
+}  // namespace
 
 // An interrupt and the time limit stop an evaluation through begin_hook, which
 // s7 calls every few thousand steps.  With it set, s7 also compiles closures and
@@ -330,6 +341,8 @@ void scheme_set_output_port_string(scheme* sc, char* start, char* past_the_end) 
     sc->outport = sc->output_port;
 }
 
+namespace {
+
 // Evaluate a string of top-level forms sent for interactive evaluation.
 //
 // Prefer the Scheme-side sys:eval-string (runtime/init.xtm), which reads and
@@ -340,7 +353,7 @@ void scheme_set_output_port_string(scheme* sc, char* start, char* past_the_end) 
 //
 // Fall back to s7_load_c_string during early boot, before init.xtm has defined
 // sys:eval-string.
-static s7_pointer eval_source(s7_scheme* s7, const char* str, s7_int len) {
+s7_pointer eval_source(s7_scheme* s7, const char* str, s7_int len) {
     s7_pointer eval_string = s7_name_to_value(s7, "sys:eval-string");
     if (s7_is_procedure(eval_string)) {
         return s7_call(s7, eval_string, s7_list(s7, 1, s7_make_string_with_length(s7, str, len)));
@@ -356,7 +369,7 @@ static s7_pointer eval_source(s7_scheme* s7, const char* str, s7_int len) {
 // skips OP_ERROR_QUIT) --- and a callback that errors every firing is a common
 // case, so the leak (and its accumulating stacktrace) grows fast. Fall back to
 // s7_call during early boot, before init.xtm has defined the wrapper.
-static s7_pointer apply_source(s7_scheme* s7, s7_pointer func, s7_pointer args) {
+s7_pointer apply_source(s7_scheme* s7, s7_pointer func, s7_pointer args) {
     s7_pointer apply_fn = s7_name_to_value(s7, "sys:apply-top-level");
     if (s7_is_procedure(apply_fn)) {
         return s7_call(s7, apply_fn, s7_list(s7, 2, func, args));
@@ -364,7 +377,7 @@ static s7_pointer apply_source(s7_scheme* s7, s7_pointer func, s7_pointer args) 
     return s7_call(s7, func, args);
 }
 
-static void eval_with_error_trap(scheme* sc, const char* str) {
+void eval_with_error_trap(scheme* sc, const char* str) {
     sc->retcode = 0;
 
     s7_pointer old_port = s7_current_error_port(sc->sc);
@@ -385,6 +398,8 @@ static void eval_with_error_trap(scheme* sc, const char* str) {
 
     sc->value = result ? result : sc->NIL;
 }
+
+}  // namespace
 
 void scheme_load_file(scheme* sc, FILE* fin) {
     if (!fin)
@@ -612,8 +627,10 @@ foreign_func ffi_def(const char* name, foreign_func f, int required, int optiona
     return f;
 }
 
-static pointer makeFFIFunction(scheme* sc, foreign_func f, const std::string& key, int required,
-                               int optional, bool rest) {
+namespace {
+
+pointer makeFFIFunction(scheme* sc, foreign_func f, const std::string& key, int required,
+                        int optional, bool rest) {
     const char* name = nullptr;
     int slot = -1;
     {
@@ -649,6 +666,8 @@ static pointer makeFFIFunction(scheme* sc, foreign_func f, const std::string& ke
     return s7_make_function(sc->sc, name, s_trampolineTable[slot], required, optional, rest,
                             nullptr);
 }
+
+}  // namespace
 
 pointer mk_foreign_func(scheme* sc, foreign_func f) {
     FFIDef def{nullptr, 0, 0, true};

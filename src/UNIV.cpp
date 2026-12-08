@@ -62,21 +62,23 @@
 
 #endif
 
-static char base64_codesafe_encoding_table[] = {
+namespace {
+
+char base64_codesafe_encoding_table[] = {
     'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P',
     'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'a', 'b', 'c', 'd', 'e', 'f',
     'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v',
     'w', 'x', 'y', 'z', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '_', '-'};
 
-static char base64_std_encoding_table[] = {
-    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P',
-    'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'a', 'b', 'c', 'd', 'e', 'f',
-    'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v',
-    'w', 'x', 'y', 'z', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '/'};
+char base64_std_encoding_table[] = {'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
+                                    'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
+                                    'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm',
+                                    'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+                                    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '/'};
 
-static char* base64_std_decoding_table = nullptr;
-static char* base64_codesafe_decoding_table = nullptr;
-static int kBase64ModTable[] = {0, 2, 1};
+char* base64_std_decoding_table = nullptr;
+char* base64_codesafe_decoding_table = nullptr;
+int kBase64ModTable[] = {0, 2, 1};
 
 void base64_std_build_decoding_table() {
 
@@ -94,13 +96,7 @@ void base64_codesafe_build_decoding_table() {
         base64_codesafe_decoding_table[(unsigned char)base64_codesafe_encoding_table[i]] = i;
 }
 
-void base64_std_cleanup() {
-    free(base64_std_decoding_table);
-}
-
-void base64_codesafe_cleanup() {
-    free(base64_codesafe_decoding_table);
-}
+}  // namespace
 
 EXPORT char* cname_encode(char* data, size_t input_length, size_t* output_length) {
     *output_length = 4 * ((input_length + 2) / 3);
@@ -410,13 +406,6 @@ double midi2frq(double pitch) {
 double frqRatio(double semitones) {
     return pow(2.0, (semitones / 12.0));
 }
-
-struct dump_stack_frame {
-    int op;
-    pointer args;
-    pointer envir;
-    pointer code;
-};
 
 void printSchemeCell(scheme* _sc, std::stringstream& ss, pointer val, bool full,
                      bool stringquotes) {

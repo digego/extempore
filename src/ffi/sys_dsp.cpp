@@ -43,12 +43,14 @@
 
 namespace extemp::ffi {
 
-static pointer setDSPClosure(scheme* Scheme, pointer Args) {
+namespace {
+
+pointer setDSPClosure(scheme* Scheme, pointer Args) {
     AudioDevice::I()->setDSPClosure(cptr_value(pair_car(Args)));
     return Scheme->T;
 }
 
-static pointer setDSPMTClosure(scheme* Scheme, pointer Args) {
+pointer setDSPMTClosure(scheme* Scheme, pointer Args) {
     // The index selects one of a fixed number of realtime worker slots; a
     // Scheme integer must never index past the table.
     const int64_t index = ivalue(pair_cadr(Args));
@@ -61,18 +63,18 @@ static pointer setDSPMTClosure(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static pointer setDSPWrapper(scheme* Scheme, pointer Args) {
+pointer setDSPWrapper(scheme* Scheme, pointer Args) {
     AudioDevice::I()->setDSPWrapper(dsp_f_ptr(cptr_value(pair_car(Args))));
     return Scheme->T;
 }
 
-static pointer setDSPMTWrapper(scheme* Scheme, pointer Args) {
+pointer setDSPMTWrapper(scheme* Scheme, pointer Args) {
     AudioDevice::I()->setDSPMTWrapper(dsp_f_ptr_sum(cptr_value(pair_car(Args))),
                                       dsp_f_ptr(cptr_value(pair_cadr(Args))));
     return Scheme->T;
 }
 
-static pointer initMTAudio(scheme* Scheme, pointer Args) {
+pointer initMTAudio(scheme* Scheme, pointer Args) {
     const bool zerolatency = (pair_cadr(Args) == Scheme->T);
     std::string reason;
     if (!AudioDevice::I()->initMTAudio(int(ivalue(pair_car(Args))), zerolatency, reason)) {
@@ -81,16 +83,18 @@ static pointer initMTAudio(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static pointer getAudioLoad(scheme* Scheme, pointer Args) {
+pointer getAudioLoad(scheme* Scheme, pointer Args) {
     return mk_real(Scheme, double(AudioDevice::getCPULoad()));
 }
 
 // (underflows . overflows) since startup, as counted by the audio callback
-static pointer getAudioXruns(scheme* Scheme, pointer Args) {
+pointer getAudioXruns(scheme* Scheme, pointer Args) {
     const auto counts = AudioDevice::I()->getXrunCounts();
     return cons(Scheme, mk_integer(Scheme, int64_t(counts.first)),
                 mk_integer(Scheme, int64_t(counts.second)));
 }
+
+}  // namespace
 
 std::span<const FFIEntry> sysDspDefs() {
     static const FFIEntry defs[] = {

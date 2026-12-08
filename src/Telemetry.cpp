@@ -265,9 +265,11 @@ void send(osc::Writer Message) {
 
 namespace extemp::ffi {
 
+namespace {
+
 // (sys:telemetry-start), (sys:telemetry-start port) or (sys:telemetry-start
 // host port): what isn't given is telemetry::DEFAULT_HOST or DEFAULT_PORT.
-static pointer telemetryStart(scheme* Scheme, pointer Args) {
+pointer telemetryStart(scheme* Scheme, pointer Args) {
     std::string host = telemetry::DEFAULT_HOST;
     int port = telemetry::DEFAULT_PORT;
     if (is_pair(Args) && is_pair(pair_cdr(Args))) {
@@ -283,12 +285,12 @@ static pointer telemetryStart(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static pointer telemetryStop(scheme* Scheme, pointer /*Args*/) {
+pointer telemetryStop(scheme* Scheme, pointer /*Args*/) {
     telemetry::stop();
     return Scheme->T;
 }
 
-static pointer telemetryRunning(scheme* Scheme, pointer /*Args*/) {
+pointer telemetryRunning(scheme* Scheme, pointer /*Args*/) {
     return telemetry::running() ? Scheme->T : Scheme->F;
 }
 
@@ -296,8 +298,7 @@ static pointer telemetryRunning(scheme* Scheme, pointer /*Args*/) {
 // the end of Values: a string or symbol as a string, an integer as int32
 // (int64 if it needs it), another number as float32 and a boolean as T or F.
 // False, having added nothing, for anything else.
-static bool appendArgument(scheme* Scheme, pointer Arg, std::string& Typetags,
-                           osc::Writer& Values) {
+bool appendArgument(scheme* Scheme, pointer Arg, std::string& Typetags, osc::Writer& Values) {
     if (is_string(Arg)) {
         Values.string(telemetry::clipped(string_value(Arg), telemetry::MAX_STRING));
         Typetags += 's';
@@ -328,9 +329,8 @@ static bool appendArgument(scheme* Scheme, pointer Arg, std::string& Typetags,
 // The message to Address with the arguments from Rest on, the first of which
 // is the caller's argument number Position, after the ones already in
 // Typetags and Values.
-static osc::Writer messageWithArguments(scheme* Scheme, std::string_view Address,
-                                        std::string Typetags, const osc::Writer& Values,
-                                        pointer Rest, int Position) {
+osc::Writer messageWithArguments(scheme* Scheme, std::string_view Address, std::string Typetags,
+                                 const osc::Writer& Values, pointer Rest, int Position) {
     osc::Writer values = Values;
     for (; is_pair(Rest); Rest = pair_cdr(Rest), ++Position) {
         if (!appendArgument(Scheme, pair_car(Rest), Typetags, values)) {
@@ -347,7 +347,7 @@ static osc::Writer messageWithArguments(scheme* Scheme, std::string_view Address
 // (sys:telemetry-send address arg ...): each argument as appendArgument
 // encodes it. Returns #f, having sent nothing, when telemetry isn't running:
 // callers needn't check first.
-static pointer telemetrySend(scheme* Scheme, pointer Args) {
+pointer telemetrySend(scheme* Scheme, pointer Args) {
     const std::string_view address = argString(Scheme, Args, 1);
     if (!osc_text::address_is_valid(address)) {
         ffiWrongType(pair_car(Args), 1, "an OSC address");
@@ -360,7 +360,7 @@ static pointer telemetrySend(scheme* Scheme, pointer Args) {
 }
 
 // A time or a duration in whole frames.
-static int64_t argFrames(scheme* Scheme, pointer Args, int ArgN) {
+int64_t argFrames(scheme* Scheme, pointer Args, int ArgN) {
     const double frames = argReal(Scheme, Args, ArgN);
     if (!(std::fabs(frames) < 9.0e18)) {
         ffiWrongType(argAt(Scheme, Args, ArgN), ArgN, "a number of frames");
@@ -372,7 +372,7 @@ static int64_t argFrames(scheme* Scheme, pointer Args, int ArgN) {
 // time and the duration are int64 whatever their size, so a display reads the
 // same types from the first event to the last; the arguments are as
 // sys:telemetry-send's. Returns #f when telemetry isn't running.
-static pointer telemetryEvent(scheme* Scheme, pointer Args) {
+pointer telemetryEvent(scheme* Scheme, pointer Args) {
     pointer name = pair_car(Args);
     if (!is_string(name) && !is_symbol(name)) {
         ffiWrongType(name, 1, "a string or symbol");
@@ -391,6 +391,8 @@ static pointer telemetryEvent(scheme* Scheme, pointer Args) {
         messageWithArguments(Scheme, "/extempore/event", ",shh", values, pair_cdddr(Args), 4));
     return Scheme->T;
 }
+
+}  // namespace
 
 std::span<const FFIEntry> telemetryDefs() {
     static const FFIEntry defs[] = {

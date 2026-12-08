@@ -305,6 +305,8 @@ EXPORT void llvm_print_f64(double num) {
     return;
 }
 
+namespace {
+
 // these shouldn't ever be large, so it should be ok to cast to signed
 // int for returning into xtlang (which prefers signed ints). I hope
 // this doesn't come back to bite me one day.
@@ -315,10 +317,10 @@ EXPORT void llvm_print_f64(double num) {
 // thread's first draw, not where the thread_local is initialised: MSVC does
 // that as the thread starts, which for the main thread is before the command
 // line is read.
-static thread_local std::minstd_rand sRandGen{std::random_device{}()};
-static thread_local bool sRandSeeded = false;
+thread_local std::minstd_rand sRandGen{std::random_device{}()};
+thread_local bool sRandSeeded = false;
 
-static void seedRandGen() {
+void seedRandGen() {
     const extemp::EXTThread* thread = extemp::EXTThread::activeThread();
     const uint64_t stream = thread ? thread->ordinal() + 1 : 0;  // 0: the render thread
     std::seed_seq seq{uint32_t(extemp::univ::SEED), uint32_t(extemp::univ::SEED >> 32),
@@ -326,6 +328,8 @@ static void seedRandGen() {
     sRandGen.seed(seq);
     sRandSeeded = true;
 }
+
+}  // namespace
 
 EXPORT double xtc_randd() {
     if (extemp::univ::SEEDED && !sRandSeeded) [[unlikely]] {
@@ -379,9 +383,11 @@ std::unique_ptr<llvm::orc::LLJIT> JIT = nullptr;
 std::unique_ptr<llvm::orc::ThreadSafeContext> TSC = nullptr;
 std::unique_ptr<llvm::TargetMachine> TM = nullptr;
 
+namespace {
+
 // A context whose diagnostics (LLVM's warnings, remarks and errors, which it
 // would otherwise print to stderr itself) go to the logger.
-static std::unique_ptr<llvm::LLVMContext> makeContext() {
+std::unique_ptr<llvm::LLVMContext> makeContext() {
     auto context = std::make_unique<llvm::LLVMContext>();
     context->setDiagnosticHandlerCallBack(
         [](const llvm::DiagnosticInfo* Info, void* /*Context*/) {
@@ -408,6 +414,8 @@ static std::unique_ptr<llvm::LLVMContext> makeContext() {
     return context;
 }
 
+}  // namespace
+
 llvm::orc::ThreadSafeContext& getThreadSafeContext() {
     // Ensure the thread-safe context exists before returning a reference
     if (!TSC) {
@@ -422,6 +430,8 @@ bool OPTIMIZE_COMPILES = true;
 bool VERIFY_COMPILES = true;
 int OPTIMIZATION_LEVEL = 2;  // Default to O2
 
+namespace {
+
 // Map from counter-less adhoc names to their full counter-ful names.
 // e.g. "foo_adhoc_W2k4K_native" -> "foo_adhoc_9_W2k4K_native"
 // The xtlang get_native_fptr macro generates names without the counter,
@@ -432,10 +442,10 @@ int OPTIMIZATION_LEVEL = 2;  // Default to O2
 // a shared lock. Resolving the alias at compile time would remove the lookup
 // from that path altogether, but needs the runtime (xtc-codegen.xtm) to emit
 // the full name.
-static std::unordered_map<std::string, std::string> sAdhocAliases;
-static std::shared_mutex sAdhocAliasesMutex;
+std::unordered_map<std::string, std::string> sAdhocAliases;
+std::shared_mutex sAdhocAliasesMutex;
 
-static std::string stripAdhocCounter(std::string_view name) {
+std::string stripAdhocCounter(std::string_view name) {
     const auto pos = name.find("_adhoc_");
     if (pos == std::string_view::npos)
         return "";
@@ -450,6 +460,8 @@ static std::string stripAdhocCounter(std::string_view name) {
     return "";
 }
 
+}  // namespace
+
 void registerAdhocAlias(std::string_view fullName) {
     const auto alias = stripAdhocCounter(fullName);
     if (!alias.empty()) {
@@ -458,12 +470,16 @@ void registerAdhocAlias(std::string_view fullName) {
     }
 }
 
+namespace {
+
 // Full name registered for a counter-less adhoc alias, or empty.
-static std::string lookupAdhocAlias(std::string_view name) {
+std::string lookupAdhocAlias(std::string_view name) {
     const std::shared_lock<std::shared_mutex> lock(sAdhocAliasesMutex);
     const auto it = sAdhocAliases.find(std::string(name));
     return it == sAdhocAliases.end() ? std::string() : it->second;
 }
+
+}  // namespace
 
 // Get function address - main lookup function
 uint64_t getFunctionAddress(std::string_view name) {
@@ -934,9 +950,11 @@ const llvm::Function* getFunction(const char* Name) {
     return nullptr;
 }
 
+namespace {
+
 // Release the JIT (and the metadata clones that live in its context) before
 // static destruction can get the order wrong.
-static void cleanupLLVM() {
+void cleanupLLVM() {
     {
         const std::lock_guard<std::mutex> lock(sModulesMutex);
         sGlobalMap.clear();
@@ -951,11 +969,13 @@ static void cleanupLLVM() {
     TM.reset();
 }
 
-static struct EXTLLVMCleanupRegistrar {
+struct EXTLLVMCleanupRegistrar {
     EXTLLVMCleanupRegistrar() {
         std::atexit(cleanupLLVM);
     }
 } sCleanupRegistrar;
+
+}  // namespace
 
 // Disassemble the function at Code. The JIT does not expose symbol sizes,
 // so decoding stops at the first return instruction (a function with several
@@ -1030,18 +1050,26 @@ std::string llvm_disassemble(const unsigned char* Code, int syntax) {
     return OS.str();
 }
 
-static extemp::CM DestroyMallocZoneWithDelayCM([](extemp::TaskI* Task) {
+namespace {
+
+extemp::CM DestroyMallocZoneWithDelayCM([](extemp::TaskI* Task) {
     extemp::zones::llvm_zone_destroy(static_cast<extemp::Task<llvm_zone_t*>*>(Task)->getArg());
 });
+
+}  // namespace
 
 EXPORT void llvm_destroy_zone_after_delay(llvm_zone_t* Zone, uint64_t Delay) {
     extemp::TaskScheduler::I()->addHousekeeping(new extemp::Task<llvm_zone_t*>(
         extemp::univ::TIME + Delay, extemp::univ::SECOND(), &DestroyMallocZoneWithDelayCM, Zone));
 }
 
-static extemp::CM FreeWithDelayCM([](extemp::TaskI* Task) {
+namespace {
+
+extemp::CM FreeWithDelayCM([](extemp::TaskI* Task) {
     free(static_cast<extemp::Task<char*>*>(Task)->getArg());
 });
+
+}  // namespace
 
 EXPORT void free_after_delay(char* Data, double Delay) {
     extemp::TaskScheduler::I()->addHousekeeping(new extemp::Task<char*>(
@@ -1153,10 +1181,12 @@ EXPORT int64_t thread_sleep(int64_t Secs, int64_t Nanosecs) {
     return 0;
 }
 
+namespace {
+
 // Runtime entry points generated code calls by name. They are defined in the
 // main JITDylib as absolute symbols once the JIT exists; anything else
 // resolves through the DynamicLibrarySearchGenerator.
-static const std::pair<const char*, void*> kRuntimeSymbols[] = {
+const std::pair<const char*, void*> kRuntimeSymbols[] = {
     {"llvm_zone_destroy", (void*)&extemp::zones::llvm_zone_destroy},
     {"llvm_zone_malloc", (void*)&extemp::zones::llvm_zone_malloc},
     {"llvm_zone_malloc_from_current_zone",
@@ -1207,6 +1237,8 @@ static const std::pair<const char*, void*> kRuntimeSymbols[] = {
     {"sys_slurp_file", (void*)&sys_slurp_file},
     {"fp80_to_double_portable", (void*)&fp80_to_double_portable},
 };
+
+}  // namespace
 
 // Define, or redefine, a symbol that resolves to a fixed process address
 // (bind-lib and llvm:update-mapping). A symbol an earlier module defined is

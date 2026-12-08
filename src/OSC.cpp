@@ -67,6 +67,8 @@
 #include <netdb.h> /* host to IP resolution       */
 #endif
 
+namespace {
+
 // constants for SLIP TCP-packetizing
 // from http://tools.ietf.org/html/rfc1055
 constexpr char SLIP_END = char(0300);      // indicates begin/end of packet
@@ -79,6 +81,8 @@ struct scm_osc_pair {
     extemp::SchemeProcess* scm_p;
     extemp::OSC* osc_p;
 };
+
+}  // namespace
 
 ///////////////////////////////////////////////
 //
@@ -131,9 +135,11 @@ OSC* OSC::I(scheme* _sc) {
     return entry == SCHEME_MAP.end() ? nullptr : entry->second;
 }
 
+namespace {
+
 // Foreign functions go through this: the FFI trampoline turns the exception
 // into a Scheme error the user can catch, rather than unwinding out of s7.
-static OSC* osc_for_scheme(scheme* _sc) {
+OSC* osc_for_scheme(scheme* _sc) {
     OSC* osc = OSC::I(_sc);
     if (!osc) {
         throw std::runtime_error("no OSC server for this interpreter "
@@ -153,7 +159,7 @@ static OSC* osc_for_scheme(scheme* _sc) {
 // ---------------------------------------------------------------------------
 
 // Convert a 64-bit NTP timetag to seconds; (0, 1) is the OSC "immediately" tag.
-static double osc_ntp_to_seconds(uint64_t timetag) {
+double osc_ntp_to_seconds(uint64_t timetag) {
     int64_t seconds = static_cast<int64_t>(timetag >> 32);
     const uint32_t fractional = static_cast<uint32_t>(timetag & 0xFFFFFFFFu);
     if (seconds == 0 && fractional == 1)
@@ -170,9 +176,9 @@ static double osc_ntp_to_seconds(uint64_t timetag) {
 // escaped Scheme string literals, and numbers are formatted from their binary
 // values. Argument reads go through oscpp's bounds-checked stream, so a
 // truncated argument throws and the message is dropped by the caller.
-static void osc_emit_scheme_message(SchemeProcess* proc, const char* fname, double t,
-                                    const char* address, const OSCPP::Server::ArgStream& argv,
-                                    bool include_netaddr, const std::string& netaddy, int netport) {
+void osc_emit_scheme_message(SchemeProcess* proc, const char* fname, double t, const char* address,
+                             const OSCPP::Server::ArgStream& argv, bool include_netaddr,
+                             const std::string& netaddy, int netport) {
     if (!osc_text::address_is_valid(address)) {
         return;
     }
@@ -237,9 +243,8 @@ static void osc_emit_scheme_message(SchemeProcess* proc, const char* fname, doub
 }
 
 // Dispatch one parsed message to the native callback or the Scheme interpreter.
-static void osc_handle_message(OSC* osc, SchemeProcess* proc, double t,
-                               const OSCPP::Server::Message& msg, bool include_netaddr,
-                               const std::string& netaddy, int netport) {
+void osc_handle_message(OSC* osc, SchemeProcess* proc, double t, const OSCPP::Server::Message& msg,
+                        bool include_netaddr, const std::string& netaddy, int netport) {
     auto nativeOSC = osc->getNativeOSC();
     if (nativeOSC != nullptr) {
         // oscpp has validated the address and type-tag string lie within the
@@ -261,8 +266,8 @@ static void osc_handle_message(OSC* osc, SchemeProcess* proc, double t,
 // Parse an incoming OSC packet (message or bundle) and dispatch each message.
 // All reads are bounds-checked by oscpp, so a malformed/hostile packet throws
 // and is dropped here rather than over-reading the receive buffer.
-static void osc_dispatch_packet(OSC* osc, SchemeProcess* proc, char* buf, int len,
-                                bool include_netaddr, const std::string& netaddy, int netport) {
+void osc_dispatch_packet(OSC* osc, SchemeProcess* proc, char* buf, int len, bool include_netaddr,
+                         const std::string& netaddy, int netport) {
     try {
         const OSCPP::Server::Packet packet(buf, static_cast<size_t>(len));
         if (packet.isBundle()) {
@@ -543,6 +548,8 @@ void* tcp_osc_server_thread(void* obj_p) {
 }
 #endif
 
+}  // namespace
+
 OSC::OSC()
     : sc(nullptr), scheme_real_type('f'), msg_include_netaddr(false),
       threadOSC(&osc_mesg_callback, this, "OSC"),
@@ -687,16 +694,20 @@ pointer OSC::set_msg_include_netaddr(scheme* _sc, pointer args) {
     return _sc->T;
 }
 
+namespace {
+
 // Every OSC server started for an interpreter, keyed by port. Servers live for
 // the life of the process -- their receive threads run an unconditional loop
 // with no shutdown path, so destroying one while its thread runs would be a
 // use-after-free -- but keeping them in a registry means re-running
 // io:osc:start-server on a port reuses that server instead of stacking up
 // another socket and thread on every call.
-static std::map<scheme*, std::map<int, OSC*>>& oscServers() {
+std::map<scheme*, std::map<int, OSC*>>& oscServers() {
     static auto* servers = new std::map<scheme*, std::map<int, OSC*>>();
     return *servers;
 }
+
+}  // namespace
 
 pointer OSC::registerScheme(scheme* _sc, pointer args) {
     const int port = ivalue(pair_car(args));

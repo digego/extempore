@@ -61,17 +61,21 @@
 
 #include "UNIV.h"
 
-// How long the server thread blocks in poll() before re-checking m_running.
-static constexpr int SERVER_POLL_TIMEOUT_MS = 250;
+namespace {
 
-static int poll_sockets(std::vector<pollfd>& Fds) {
+// How long the server thread blocks in poll() before re-checking m_running.
+constexpr int SERVER_POLL_TIMEOUT_MS = 250;
+
+int poll_sockets(std::vector<pollfd>& Fds) {
     return extemp::net::poll(Fds, SERVER_POLL_TIMEOUT_MS);
 }
-static bool poll_interrupted() {
+bool poll_interrupted() {
     return extemp::net::interrupted(extemp::net::lastError());
 }
 
-static const char TERMINATION_CHAR = 23;
+const char TERMINATION_CHAR = 23;
+
+}  // namespace
 
 namespace extemp::zones {
 llvm_zone_t* llvm_zone_create(uint64_t);
@@ -175,8 +179,10 @@ SchemeProcess* SchemeProcess::find(const std::string& Name) {
     return nullptr;
 }
 
+namespace {
+
 // The session's last startup line: where an editor can send code.
-static std::string readyMessage(int LegacyPort) {
+std::string readyMessage(int LegacyPort) {
     const std::uint16_t nreplPort = nrepl::boundPort();
     if (nreplPort != 0 && univ::LEGACY_SERVER) {
         return std::format(
@@ -191,6 +197,8 @@ static std::string readyMessage(int LegacyPort) {
     }
     return "Ready";
 }
+
+}  // namespace
 
 bool SchemeProcess::start(bool subsume) {
     const bool serve = univ::MODE == univ::Mode::Session && univ::LEGACY_SERVER;

@@ -42,18 +42,20 @@
 
 namespace extemp::ffi {
 
-static pointer createMallocZone(scheme* Scheme, pointer Args) {
+namespace {
+
+pointer createMallocZone(scheme* Scheme, pointer Args) {
     if (Args == Scheme->NIL) {
         return mk_cptr(Scheme, extemp::zones::llvm_zone_create(uint64_t{1024} * 100));
     }
     return mk_cptr(Scheme, extemp::zones::llvm_zone_create(argInt(Scheme, Args, 1)));
 }
 
-static pointer defaultMallocZone(scheme* Scheme, pointer Args) {
+pointer defaultMallocZone(scheme* Scheme, pointer Args) {
     return mk_cptr(Scheme, Scheme->m_process->getDefaultZone());
 }
 
-static pointer destroyMallocZone(scheme* Scheme, pointer Args) {
+pointer destroyMallocZone(scheme* Scheme, pointer Args) {
     llvm_zone_t* ptr = reinterpret_cast<llvm_zone_t*>(argCptr(Scheme, Args, 1));
     if (pair_cdr(Args) != Scheme->NIL) {
         llvm_destroy_zone_after_delay(ptr, argInt(Scheme, Args, 2));
@@ -63,24 +65,26 @@ static pointer destroyMallocZone(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-static pointer resetMallocZone(scheme* Scheme, pointer Args) {
+pointer resetMallocZone(scheme* Scheme, pointer Args) {
     llvm_zone_t* zone = reinterpret_cast<llvm_zone_t*>(argCptr(Scheme, Args, 1));
     extemp::zones::llvm_zone_reset(zone);
     return Scheme->T;
 }
 
-static pointer peekMemoryZone(scheme* Scheme, pointer Args) {
+pointer peekMemoryZone(scheme* Scheme, pointer Args) {
     return mk_cptr(Scheme, extemp::zones::llvm_peek_zone_stack());
 }
 
-static pointer popMemoryZone(scheme* Scheme, pointer Args) {
+pointer popMemoryZone(scheme* Scheme, pointer Args) {
     return mk_cptr(Scheme, extemp::zones::llvm_pop_zone_stack());
 }
 
-static pointer pushMemoryZone(scheme* Scheme, pointer Args) {
+pointer pushMemoryZone(scheme* Scheme, pointer Args) {
     extemp::zones::llvm_push_zone_stack(reinterpret_cast<llvm_zone_t*>(argCptr(Scheme, Args, 1)));
     return Scheme->T;
 }
+
+}  // namespace
 
 std::span<const FFIEntry> sysZoneDefs() {
     static const FFIEntry defs[] = {
