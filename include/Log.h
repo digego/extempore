@@ -101,14 +101,14 @@ std::uint64_t dropped();
 // While one is alive, messages logged on this thread are also handed to
 // Forward(Context, level, line), the line without timestamp or colour.
 class ScopedForward {
-public:
+  public:
     using Fn = void (*)(void* Context, Level L, std::string_view Line);
     ScopedForward(Fn Forward, void* Context);
     ~ScopedForward();
     ScopedForward(const ScopedForward&) = delete;
     ScopedForward& operator=(const ScopedForward&) = delete;
 
-private:
+  private:
     Fn mPrevious;
     void* mPreviousContext;
 };
@@ -147,32 +147,28 @@ void log(Level L, std::string_view Component, std::format_string<Args...> Fmt,
 }
 }  // namespace detail
 
-template <class... Args>
-void error(std::format_string<Args...> Fmt, Args&&... A) noexcept {
+template <class... Args> void error(std::format_string<Args...> Fmt, Args&&... A) noexcept {
     detail::log(Level::Error, {}, Fmt, std::forward<Args>(A)...);
 }
 template <class... Args>
 void error(Component C, std::format_string<Args...> Fmt, Args&&... A) noexcept {
     detail::log(Level::Error, C.name, Fmt, std::forward<Args>(A)...);
 }
-template <class... Args>
-void warn(std::format_string<Args...> Fmt, Args&&... A) noexcept {
+template <class... Args> void warn(std::format_string<Args...> Fmt, Args&&... A) noexcept {
     detail::log(Level::Warning, {}, Fmt, std::forward<Args>(A)...);
 }
 template <class... Args>
 void warn(Component C, std::format_string<Args...> Fmt, Args&&... A) noexcept {
     detail::log(Level::Warning, C.name, Fmt, std::forward<Args>(A)...);
 }
-template <class... Args>
-void info(std::format_string<Args...> Fmt, Args&&... A) noexcept {
+template <class... Args> void info(std::format_string<Args...> Fmt, Args&&... A) noexcept {
     detail::log(Level::Info, {}, Fmt, std::forward<Args>(A)...);
 }
 template <class... Args>
 void info(Component C, std::format_string<Args...> Fmt, Args&&... A) noexcept {
     detail::log(Level::Info, C.name, Fmt, std::forward<Args>(A)...);
 }
-template <class... Args>
-void debug(std::format_string<Args...> Fmt, Args&&... A) noexcept {
+template <class... Args> void debug(std::format_string<Args...> Fmt, Args&&... A) noexcept {
     detail::log(Level::Debug, {}, Fmt, std::forward<Args>(A)...);
 }
 template <class... Args>

@@ -224,8 +224,7 @@ EXPORT llvm_zone_t* llvm_pop_zone_stack() {
     if constexpr (DEBUG_ZONE_STACK) {
         if (!tail) {
             log::trace(log::zone, "zone stack {:p}: popping zone {:p} ({} bytes), stack now empty",
-                       static_cast<const void*>(stack), static_cast<const void*>(head),
-                       head->size);
+                       static_cast<const void*>(stack), static_cast<const void*>(head), head->size);
         } else {
             log::trace(log::zone,
                        "zone stack {:p}: popping zone {:p} ({} bytes) back to zone {:p} ({} bytes)",

@@ -109,7 +109,7 @@ inline pointer pair_caddddddr(pointer p) { return pair_car(pair_cddddddr(p)); }
 // message naming the primitive, instead of the body walking off the end of the
 // argument list.  REST is true only for genuinely variadic primitives.
 #define FFI_DEF(NAME, FN, REQUIRED, OPTIONAL, REST)                                                \
-    { NAME, ffi_def(NAME, &FN, REQUIRED, OPTIONAL, REST) }
+    {NAME, ffi_def(NAME, &FN, REQUIRED, OPTIONAL, REST)}
 
 // Argument accessors for FFI primitive bodies.  s7 has already checked the
 // arity by the time a body runs, so these only check types; a bad type raises

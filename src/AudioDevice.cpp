@@ -816,8 +816,8 @@ void AudioDevice::start() {
         }
     }
     log::info(log::audio, "Audio: {}, {} out{}, {} Hz, {} frames, {} ms latency",
-              Pa_GetDeviceInfo(UNIV::AUDIO_DEVICE)->name, UNIV::CHANNELS, input,
-              UNIV::SAMPLE_RATE, UNIV::NUM_FRAMES, std::lround(info->outputLatency * 1000.0));
+              Pa_GetDeviceInfo(UNIV::AUDIO_DEVICE)->name, UNIV::CHANNELS, input, UNIV::SAMPLE_RATE,
+              UNIV::NUM_FRAMES, std::lround(info->outputLatency * 1000.0));
 }
 
 void AudioDevice::stop() {

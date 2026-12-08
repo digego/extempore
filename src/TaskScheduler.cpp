@@ -145,7 +145,8 @@ void TaskScheduler::timeSlice() {
             // so TIME keeps to the wall clock.
             ++passes;
             auto due = start + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                   slice * double(passes));            const auto now = std::chrono::steady_clock::now();
+                                   slice * double(passes));
+            const auto now = std::chrono::steady_clock::now();
             if (now - due > MAX_LAG) {
                 start += now - due;
                 due = now;

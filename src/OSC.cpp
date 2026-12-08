@@ -385,7 +385,7 @@ void* tcp_osc_server_thread(void* obj_p) {
     std::map<int, std::vector<char>> data_map;
     std::map<int, bool> data_packet;
     std::map<int, bool> data_active_escape;
-    FD_ZERO(&rfd);  // zero out open sockets
+    FD_ZERO(&rfd);            // zero out open sockets
     FD_SET(socket_fd, &rfd);  // add server socket to open sockets list
     int highest_fd = socket_fd + 1;
     static constexpr int BUFLEN = 1024;
@@ -496,8 +496,8 @@ void* tcp_osc_server_thread(void* obj_p) {
                         else
                             data_active_escape[sock] = true;
                     } else {
-                        log::error(log::osc, "dropped a SLIP OSC packet: unexpected parse result {}",
-                                   result);
+                        log::error(log::osc,
+                                   "dropped a SLIP OSC packet: unexpected parse result {}", result);
                         data_map[sock].clear();
                         data_active_escape[sock] = false;
                         data_packet[sock] = false;

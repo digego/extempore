@@ -498,6 +498,31 @@ add_custom_target(tidy
     USES_TERMINAL
     VERBATIM)
 
+################
+# clang-format #
+################
+
+# `format` rewrites the first-party C++ to .clang-format, and `format-check`
+# fails where it would change something (CI runs it).
+file(GLOB FORMAT_SOURCES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/*.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/ext/*.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp-unit/*.cpp)
+list(FILTER FORMAT_SOURCES EXCLUDE REGEX "/s7\\.h$")
+list(APPEND FORMAT_SOURCES ${TIDY_SOURCES})
+
+add_custom_target(format
+    COMMAND clang-format -i ${FORMAT_SOURCES}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMENT "Formatting Extempore sources with clang-format"
+    VERBATIM)
+
+add_custom_target(format-check
+    COMMAND clang-format --dry-run --Werror ${FORMAT_SOURCES}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMENT "Checking the formatting of Extempore sources"
+    VERBATIM)
+
 ##########
 # assets #
 ##########

@@ -60,7 +60,6 @@
 #include <malloc.h>
 #include <Windows.h>
 
-
 #endif
 
 static char base64_codesafe_encoding_table[] = {

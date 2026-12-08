@@ -1118,8 +1118,7 @@ static llvm::Module* jitCompile(const std::string& irString) {
         // compilations can reference them. This handles both individual bind-lib
         // declarations (small IR) and AOT-cached .ll files (large IR).
         // We capture before optimization because LLVM may drop unused declarations.
-        const bool isBindLibDeclaration =
-            irString.starts_with("declare") && irString.size() < 500;
+        const bool isBindLibDeclaration = irString.starts_with("declare") && irString.size() < 500;
         {
             const std::lock_guard<std::mutex> lock(sPreambleMutex);
             for (const auto& func : mod->functions()) {

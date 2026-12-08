@@ -52,7 +52,7 @@ std::atomic<std::uint64_t> sErrors{0};
 // A bounded multi-producer multi-consumer queue (Vyukov's): a push or a pop
 // claims a slot with one compare-and-swap and never waits for another thread.
 class Queue {
-public:
+  public:
     struct Entry {
         Level level = Level::Off;
         std::int64_t millis = 0;  // wall clock, when it was logged
@@ -68,8 +68,7 @@ public:
         }
     }
 
-    bool push(Level L, std::int64_t Millis, std::string_view Component,
-              std::string_view Message) {
+    bool push(Level L, std::int64_t Millis, std::string_view Component, std::string_view Message) {
         std::size_t pos = mHead.load(std::memory_order_relaxed);
         Slot* slot = nullptr;
         for (;;) {
@@ -120,7 +119,7 @@ public:
         return true;
     }
 
-private:
+  private:
     static constexpr std::size_t kSlots = 128;
     struct Slot {
         std::atomic<std::size_t> seq{0};

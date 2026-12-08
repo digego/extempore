@@ -38,8 +38,7 @@ TEST(Bencode, KeepsBinaryBytesInStrings) {
 TEST(Bencode, ReportsIncompleteInputAtEveryPrefix) {
     const std::string bytes = "d4:code7:(+ 2 2)2:idi1e2:op4:evale";
     for (std::size_t n = 0; n < bytes.size(); ++n) {
-        EXPECT_EQ(decode(std::string_view(bytes).substr(0, n)).status,
-                  Decoded::Status::Incomplete)
+        EXPECT_EQ(decode(std::string_view(bytes).substr(0, n)).status, Decoded::Status::Incomplete)
             << "prefix of length " << n;
     }
     EXPECT_EQ(decode(bytes).status, Decoded::Status::Complete);
@@ -53,7 +52,8 @@ TEST(Bencode, StopsAfterTheFirstValue) {
 }
 
 TEST(Bencode, RejectsMalformedInput) {
-    for (const char* bad : {"x", "ie", "i1xe", "d1:ae1:b", "di1ei2ee", "-1:a", "i99999999999999999999999e"}) {
+    for (const char* bad :
+         {"x", "ie", "i1xe", "d1:ae1:b", "di1ei2ee", "-1:a", "i99999999999999999999999e"}) {
         EXPECT_EQ(decode(bad).status, Decoded::Status::Error) << bad;
     }
 }

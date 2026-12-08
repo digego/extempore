@@ -47,8 +47,8 @@ std::vector<Problem> problems(std::string_view Text);
 // ...), (define (name args) ...), (bind-lib library name ...) and the like.
 struct Definition {
     Form form;
-    std::string_view head;   // "bind-func", "define", ...
-    std::string_view name;   // without the :type which may follow an xtlang name
+    std::string_view head;  // "bind-func", "define", ...
+    std::string_view name;  // without the :type which may follow an xtlang name
     std::size_t nameOffset = 0;
 };
 std::vector<Definition> definitions(std::string_view Text);

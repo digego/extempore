@@ -228,7 +228,8 @@ static pointer callCPPAtTime(scheme* Scheme, pointer Args) {
             extemp::TaskScheduler::I()->addTask(ivalue(pair_car(when)), ivalue(pair_cdr(when)), cm,
                                                 obj, 0);
         } else {
-            extemp::TaskScheduler::I()->addTask(ivalue(when), Scheme->call_default_time, cm, obj, 0);
+            extemp::TaskScheduler::I()->addTask(ivalue(when), Scheme->call_default_time, cm, obj,
+                                                0);
         }
     }
     return Scheme->T;
@@ -352,14 +353,14 @@ static pointer logLevel(scheme* Scheme, pointer Args) {
 
 // (log:styled colour bold? obj): obj displayed, in colour when messages are.
 static pointer logStyled(scheme* Scheme, pointer Args) {
-    static constexpr std::array<std::string_view, 8> names{"black",   "red",  "green", "yellow",
-                                                           "blue",    "magenta", "cyan", "white"};
+    static constexpr std::array<std::string_view, 8> names{"black", "red",     "green", "yellow",
+                                                           "blue",  "magenta", "cyan",  "white"};
     const std::string_view colour = nameOf(pair_car(Args));
     const bool bold = pair_cadr(Args) != Scheme->F;
     pointer obj = pair_caddr(Args);
-    std::string text = s7_is_string(obj) ? std::string(s7_string(obj))
-                                         : extractCell(Scheme, s7_list(Scheme->sc, 1, obj), true,
-                                                       false);
+    std::string text = s7_is_string(obj)
+                           ? std::string(s7_string(obj))
+                           : extractCell(Scheme, s7_list(Scheme->sc, 1, obj), true, false);
     const auto found = std::ranges::find(names, colour);
     if (log::colour() && (found != names.end() || bold)) {
         const unsigned fg = found == names.end() ? 9 : unsigned(found - names.begin());

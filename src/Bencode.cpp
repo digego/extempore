@@ -68,7 +68,8 @@ class Decoder {
             result.status = Decoded::Status::Complete;
             result.consumed = m_pos;
         } else if (m_error.empty()) {
-            result.status = m_pos > m_maxBytes ? Decoded::Status::Error : Decoded::Status::Incomplete;
+            result.status =
+                m_pos > m_maxBytes ? Decoded::Status::Error : Decoded::Status::Incomplete;
             if (result.status == Decoded::Status::Error) {
                 result.error = "message too large";
             }

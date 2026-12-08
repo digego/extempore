@@ -37,7 +37,7 @@ inline uint32_t resolve_ipv4(const char* host) {
     if (!host)
         return 0;
     ensure_winsock_initialised();
-    struct addrinfo hints {};
+    struct addrinfo hints{};
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     struct addrinfo* res = nullptr;

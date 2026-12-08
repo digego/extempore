@@ -689,8 +689,8 @@ void unlinkSymbol(const std::string& Name) {
 }
 
 bool unreferenced(const TrackedModule& M) {
-    return std::ranges::none_of(
-        M.exports, [](const std::string& n) { return sImportRefs.contains(n); });
+    return std::ranges::none_of(M.exports,
+                                [](const std::string& n) { return sImportRefs.contains(n); });
 }
 
 // Unlink a module's symbols and retire its code and metadata. Modules that only
@@ -1370,9 +1370,8 @@ void initLLVM() {
     }
     JIT = std::move(*JITResult);
     // ORC would print these to stderr itself (an unresolved symbol, say)
-    JIT->getExecutionSession().setErrorReporter([](llvm::Error Err) {
-        log::error(log::jit, "{}", llvm::toString(std::move(Err)));
-    });
+    JIT->getExecutionSession().setErrorReporter(
+        [](llvm::Error Err) { log::error(log::jit, "{}", llvm::toString(std::move(Err))); });
 
     // Add DynamicLibrarySearchGenerator to make all process symbols available.
     auto& MainJD = JIT->getMainJITDylib();
@@ -1398,9 +1397,10 @@ void initLLVM() {
         if (version.starts_with('v')) {
             version.remove_prefix(1);
         }
-        log::info("{}{}", log::bold(std::format("Extempore {}", version)),
-                  log::dim(std::format(", LLVM {}, {}{}{}", LLVM_VERSION_STRING, triple,
-                                       cpu.empty() ? "" : " ", cpu.empty() ? "" : "(" + cpu + ")")));
+        log::info(
+            "{}{}", log::bold(std::format("Extempore {}", version)),
+            log::dim(std::format(", LLVM {}, {}{}{}", LLVM_VERSION_STRING, triple,
+                                 cpu.empty() ? "" : " ", cpu.empty() ? "" : "(" + cpu + ")")));
     }
 
     // Register the runtime entry points with the JIT.

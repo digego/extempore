@@ -515,8 +515,8 @@ class Server {
         Conn->release();
     }
 
-    static void reply(const std::shared_ptr<Connection>& Conn, const Dict& Request,
-                      Dict Response, std::string_view Session) {
+    static void reply(const std::shared_ptr<Connection>& Conn, const Dict& Request, Dict Response,
+                      std::string_view Session) {
         stamp(Request, Response, Session);
         Conn->write(bencode::encode(Value(std::move(Response))));
     }
@@ -549,8 +549,7 @@ class Server {
                 }
             }
             reply(Conn, Msg,
-                  Dict{{"sessions", Value(std::move(ids))},
-                       {"status", Value(statuses({"done"}))}},
+                  Dict{{"sessions", Value(std::move(ids))}, {"status", Value(statuses({"done"}))}},
                   session);
         } else if (op == "interrupt") {
             interrupt(Conn, Msg, session);
@@ -722,8 +721,7 @@ class Server {
         }
         const std::string id = newSessionId();
         m_sessions.insert_or_assign(id, nrepl::Session{process, Conn});
-        reply(Conn, Msg,
-              Dict{{"new-session", Value(id)}, {"status", Value(statuses({"done"}))}},
+        reply(Conn, Msg, Dict{{"new-session", Value(id)}, {"status", Value(statuses({"done"}))}},
               Session);
     }
 
@@ -789,9 +787,9 @@ class Server {
         }
         SchemeProcess* target = SchemeProcess::find(process);
         if (!target) {
-            Dict response{{"status", Value(statuses({"error", "unknown-session", "done"}))},
-                          {"err", Value("nREPL: the session's process " + process +
-                                        " has exited\n")}};
+            Dict response{
+                {"status", Value(statuses({"error", "unknown-session", "done"}))},
+                {"err", Value("nREPL: the session's process " + process + " has exited\n")}};
             reply(Conn, Msg, std::move(response), Session);
             return;
         }

@@ -35,8 +35,8 @@ std::expected<PatternPtr, CompileError> compileUncached(const char* Pattern) {
 PatternPtr xtlangPattern(const char* Function, const char* Pattern) {
     auto re = compile(Pattern);
     if (!re) {
-        log::warn("{}: invalid regex \"{}\" at offset {}: {}", Function, Pattern,
-                  re.error().offset, re.error().message);
+        log::warn("{}: invalid regex \"{}\" at offset {}: {}", Function, Pattern, re.error().offset,
+                  re.error().message);
         return nullptr;
     }
     return *re;

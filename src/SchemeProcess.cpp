@@ -181,8 +181,9 @@ SchemeProcess* SchemeProcess::find(const std::string& Name) {
 static std::string readyMessage(int LegacyPort) {
     const std::uint16_t nreplPort = nrepl::boundPort();
     if (nreplPort != 0 && UNIV::LEGACY_SERVER) {
-        return std::format("Ready: connect your editor to nREPL port {} (or the legacy server on {})",
-                           nreplPort, LegacyPort);
+        return std::format(
+            "Ready: connect your editor to nREPL port {} (or the legacy server on {})", nreplPort,
+            LegacyPort);
     }
     if (nreplPort != 0) {
         return std::format("Ready: connect your editor to nREPL port {}", nreplPort);
@@ -218,8 +219,7 @@ bool SchemeProcess::start(bool subsume) {
             m_running = false;
             return false;
         }
-        log::debug(log::server, "the {} process is listening on TCP port {}", m_name,
-                   m_serverPort);
+        log::debug(log::server, "the {} process is listening on TCP port {}", m_name, m_serverPort);
     }
     if (subsume) {
         m_threadTask.setSubsume();
@@ -389,9 +389,10 @@ void* SchemeProcess::taskImpl() {
         }
         // the base library is in, and the servers are listening
         if (UNIV::MODE == UNIV::Mode::Session) {
-            pushTask(SchemeTask(extemp::UNIV::TIME, startupBudget,
-                                new std::string("(log:info \"" + readyMessage(m_serverPort) + "\")"),
-                                "file_init", SchemeTask::Type::LOCAL_PROCESS_STRING));
+            pushTask(
+                SchemeTask(extemp::UNIV::TIME, startupBudget,
+                           new std::string("(log:info \"" + readyMessage(m_serverPort) + "\")"),
+                           "file_init", SchemeTask::Type::LOCAL_PROCESS_STRING));
         }
         if (!m_initExpr.empty()) {
             if (UNIV::MODE == UNIV::Mode::Session) {
@@ -682,8 +683,9 @@ void* SchemeProcess::serverImpl() {
                     disconnected = true;
 #else
                     if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK) {
-                        log::error(log::server, "could not read from a client of the {} process: {}",
-                                   m_name, strerror(errno));
+                        log::error(log::server,
+                                   "could not read from a client of the {} process: {}", m_name,
+                                   strerror(errno));
                         disconnected = true;
                     }
 #endif
