@@ -1,0 +1,84 @@
+;;; tests/core/names.xtm -- no two library files define the same Scheme name
+
+;; Author: Ben Swift
+;; Keywords: extempore
+;; Required dylibs:
+
+;;; Commentary:
+
+;; Scheme has one set of names, so a name which two files define belongs to
+;; whichever of them loaded last. This reads the top-level forms of every file
+;; in runtime/ and libs/ (sys:definitions) and fails for a name with a define in
+;; more than one of them. Names from bind-func and the other xtlang forms aren't
+;; checked: xtlang overloads a name by type.
+
+;;; Code:
+
+;; The names two files are meant to share. The note-level libraries
+;; (libs/core/instruments-scm.xtm, libs/core/pattern-language.xtm) and the
+;; studio's pattern language (libs/studio/pattern.xtm) each have these, with
+;; different meanings, so a session uses one pattern language or the other.
+(define *names:shared* '("choose" "euclid" "rev" "scale" "sub"))
+
+;; every .xtm file under DIR, as paths from the share directory
+(define names:xtm-files
+  (lambda (dir)
+    (apply append
+           (map (lambda (entry)
+                  (let ((path (string-append dir "/" entry)))
+                    (if (regex:match? entry "[.]xtm$")
+                        (list path)
+                        (names:xtm-files path))))
+                (sys:directory-list dir)))))
+
+;; the text of each line of TEXT, as a vector indexed from 1
+(define names:lines
+  (lambda (text)
+    (let loop ((start 0) (i 0) (acc '("")))
+      (cond ((= i (string-length text))
+             (list->vector (reverse (cons (substring text start i) acc))))
+            ((char=? (string-ref text i) #\newline)
+             (loop (+ i 1) (+ i 1) (cons (substring text start i) acc)))
+            (else (loop start (+ i 1) acc))))))
+
+;; the names the top-level define forms of TEXT define, each once
+(define names:scheme-definitions
+  (lambda (text)
+    (let ((lines (names:lines text)))
+      (let loop ((defs (sys:definitions text)) (acc '()))
+        (cond ((null? defs) acc)
+              ((and (regex:match? (vector-ref lines (cdar defs)) "^[(]define")
+                    (not (member (caar defs) acc)))
+               (loop (cdr defs) (cons (caar defs) acc)))
+              (else (loop (cdr defs) acc)))))))
+
+;; ((name file ...) ...) for each name which more than one of SOURCES defines,
+;; where SOURCES is ((file . text) ...)
+(define names:collisions
+  (lambda (sources)
+    (let ((where (make-hash-table)))
+      (for-each (lambda (source)
+                  (for-each (lambda (name)
+                              (hash-table-set! where name
+                                               (cons (car source)
+                                                     (or (hash-table-ref where name) '()))))
+                            (names:scheme-definitions (cdr source))))
+                sources)
+      (let loop ((entries (map values where)) (acc '()))
+        (cond ((null? entries) acc)
+              ((and (pair? (cddar entries)) (not (member (caar entries) *names:shared*)))
+               (loop (cdr entries) (cons (car entries) acc)))
+              (else (loop (cdr entries) acc)))))))
+
+(xtmtest-result (names:collisions (map (lambda (file) (cons file (sys:slurp-file file)))
+                                       (append (names:xtm-files "runtime")
+                                               (names:xtm-files "libs"))))
+                '()
+                "no-name-defined-in-two-files")
+
+;; the check itself finds a collision, and reads only define forms
+(xtmtest-result (map car
+                     (names:collisions '(("a.xtm" . "(define shared 1)\n(define-macro (only-a) 1)\n(bind-func poly (lambda () 1))\n")
+                                         ("b.xtm" . "(define (shared x) x)\n(bind-func poly (lambda (x:i64) x))\n"))))
+                '("shared")
+                "finds-a-shared-define")

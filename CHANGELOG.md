@@ -79,7 +79,8 @@ slots; without the studio they are still the notes. `*root*`, `*chord*` and
 `*scale*` are defined once, in `pc_ivl.xtm`, with the values the pattern
 language gave them. `pattern-language.xtm` no longer defines `bd2`, `bd3`,
 `bd4`, `mt2`, `ht2`, `rc2`, `rc3` and `ma2`: `pc_ivl.xtm`'s drum numbers of
-those names always replaced them.
+those names always replaced them. A test (`tests/core/names.xtm`) fails when two
+library files define the same Scheme name.
 
 An eval which only logs a warning has worked: `extempore send` exits 0 for it
 (it used to exit 1), and an editor on the language server shows the warning
