@@ -43,9 +43,7 @@
 #include <span>
 #include <string_view>
 
-namespace extemp {
-
-namespace ffi {
+namespace extemp::ffi {
 
 // One Scheme primitive: the name it binds to and the C function behind it.
 // FFI_DEF (SchemeS7Private.h) expands to one of these and registers the
@@ -96,6 +94,4 @@ inline void ffiPrintError(std::string_view Message) {
     log::emit(log::Level::Error, "scheme", Message);
 }
 
-}  // namespace ffi
-
-}  // namespace extemp
+}  // namespace extemp::ffi

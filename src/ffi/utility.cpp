@@ -44,9 +44,7 @@
 #include <cstdlib>
 #include <sstream>
 
-namespace extemp {
-
-namespace ffi {
+namespace extemp::ffi {
 
 static pointer asciiColor(scheme* Scheme, pointer Args) {
     schemeWriteColor(Scheme, bool(argInt(Scheme, Args, 1)), unsigned(argInt(Scheme, Args, 2)),
@@ -112,6 +110,4 @@ std::span<const FFIEntry> utilityDefs() {
     return defs;
 }
 
-}  // namespace ffi
-
-}  // namespace extemp
+}  // namespace extemp::ffi

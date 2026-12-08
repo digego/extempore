@@ -73,11 +73,9 @@ static bool poll_interrupted() {
 
 static const char TERMINATION_CHAR = 23;
 
-namespace extemp {
-namespace zones {
+namespace extemp::zones {
 llvm_zone_t* llvm_zone_create(uint64_t);
-}
-}  // namespace extemp
+}  // namespace extemp::zones
 
 #include "EXTLLVM.h"
 

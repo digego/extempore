@@ -9,8 +9,8 @@
 // The closure address table is an intrusive singly linked list whose layout
 // generated code depends on (runtime/bitcode.ll declares %clsvar and
 // add_address_table); do not turn it into a map.
-namespace extemp {
-namespace closure_table {
+
+namespace extemp::closure_table {
 EXPORT closure_address_table* get_address_table(const char* name, closure_address_table* table) {
     for (; table; table = table->next) {
         if (std::string_view(table->name) == name) {
@@ -75,5 +75,4 @@ EXPORT closure_address_table* add_address_table(llvm_zone_t* zone, char* name, u
     t->next = table;
     return t;
 }
-}  // namespace closure_table
-}  // namespace extemp
+}  // namespace extemp::closure_table

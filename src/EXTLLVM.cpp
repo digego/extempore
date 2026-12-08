@@ -372,8 +372,7 @@ EXPORT float xtc_rand2_f(float Start, float Limit) {
     return xtc_randf() * (Limit - Start) + Start;
 }
 
-namespace extemp {
-namespace jit {
+namespace extemp::jit {
 
 // ORC JIT
 std::unique_ptr<llvm::orc::LLJIT> JIT = nullptr;
@@ -1419,5 +1418,4 @@ void initLLVM() {
     return;
 }
 
-}  // namespace jit
-}  // namespace extemp
+}  // namespace extemp::jit

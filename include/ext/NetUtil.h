@@ -14,8 +14,7 @@
 #include <arpa/inet.h>
 #endif
 
-namespace extemp {
-namespace net_util {
+namespace extemp::net_util {
 
 // On Windows, getaddrinfo silently returns WSANOTINITIALISED until
 // WSAStartup has been called. The extempore binary initialises Winsock
@@ -48,5 +47,4 @@ inline uint32_t resolve_ipv4(const char* host) {
     return addr;
 }
 
-}  // namespace net_util
-}  // namespace extemp
+}  // namespace extemp::net_util

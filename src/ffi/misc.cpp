@@ -56,9 +56,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace extemp {
-
-namespace ffi {
+namespace extemp::ffi {
 
 template <typename T> static T* getPtr(scheme* Scheme, pointer Args) {
     return reinterpret_cast<T*>(reinterpret_cast<uintptr_t>(argCptr(Scheme, Args, 1)) +
@@ -484,6 +482,4 @@ std::span<const FFIEntry> miscDefs() {
     return defs;
 }
 
-}  // namespace ffi
-
-}  // namespace extemp
+}  // namespace extemp::ffi

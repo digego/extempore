@@ -55,9 +55,7 @@
 #include <dlfcn.h>
 #endif
 
-namespace extemp {
-
-namespace ffi {
+namespace extemp::ffi {
 
 static pointer pointerSize(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, 8 * sizeof(uintptr_t));
@@ -389,6 +387,4 @@ std::span<const FFIEntry> sysDefs() {
     return defs;
 }
 
-}  // namespace ffi
-
-}  // namespace extemp
+}  // namespace extemp::ffi

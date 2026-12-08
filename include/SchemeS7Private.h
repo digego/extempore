@@ -12,7 +12,7 @@
 
 namespace extemp {
 class SchemeProcess;
-}
+}  // namespace extemp
 
 struct scheme {
     s7_scheme* sc;

@@ -44,8 +44,7 @@ inline int closesocket(SOCKET Socket) {
 }
 #endif
 
-namespace extemp {
-namespace net {
+namespace extemp::net {
 
 // Winsock refuses every socket call until WSAStartup has run; a no-op on
 // POSIX.
@@ -118,5 +117,4 @@ inline int poll(std::vector<pollfd>& Fds, int TimeoutMs) {
 #endif
 }
 
-}  // namespace net
-}  // namespace extemp
+}  // namespace extemp::net

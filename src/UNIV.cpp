@@ -332,9 +332,7 @@ std::filesystem::path executable_path() {
 
 }  // namespace
 
-namespace extemp {
-
-namespace univ {
+namespace extemp::univ {
 
 std::string executable_file() {
     return executable_path().string();
@@ -526,6 +524,4 @@ void printSchemeCell(scheme* _sc, std::stringstream& ss, pointer val, bool full,
     }
 }
 
-}  // namespace univ
-
-}  // namespace extemp
+}  // namespace extemp::univ

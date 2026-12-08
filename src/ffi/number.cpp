@@ -40,9 +40,7 @@
 
 #include <cstdint>
 
-namespace extemp {
-
-namespace ffi {
+namespace extemp::ffi {
 
 static pointer randomReal(scheme* Scheme, pointer Args) {
     return mk_real(Scheme, xtc_randd());
@@ -160,6 +158,4 @@ std::span<const FFIEntry> numberDefs() {
     return defs;
 }
 
-}  // namespace ffi
-
-}  // namespace extemp
+}  // namespace extemp::ffi

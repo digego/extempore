@@ -40,9 +40,7 @@
 #include "EXTRuntime.h"
 #include "SchemeProcess.h"
 
-namespace extemp {
-
-namespace ffi {
+namespace extemp::ffi {
 
 static pointer createMallocZone(scheme* Scheme, pointer Args) {
     if (Args == Scheme->NIL) {
@@ -97,6 +95,4 @@ std::span<const FFIEntry> sysZoneDefs() {
     return defs;
 }
 
-}  // namespace ffi
-
-}  // namespace extemp
+}  // namespace extemp::ffi

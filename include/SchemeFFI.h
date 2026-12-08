@@ -38,9 +38,7 @@
 #include "SchemeS7.h"
 #include "SchemeS7Private.h"
 
-namespace extemp {
-
-namespace ffi {
+namespace extemp::ffi {
 
 void initSchemeFFI(scheme* Scheme);
 
@@ -48,6 +46,4 @@ void initSchemeFFI(scheme* Scheme);
 // the .nrepl-port file and ends the process without running destructors.
 [[noreturn]] void exitExtempore(int Status);
 
-}  // namespace ffi
-
-}  // namespace extemp
+}  // namespace extemp::ffi

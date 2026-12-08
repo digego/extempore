@@ -13,8 +13,7 @@
 #include <string_view>
 #include <type_traits>
 
-namespace extemp {
-namespace osc_text {
+namespace extemp::osc_text {
 
 // Characters the OSC 1.0 spec reserves for address-pattern matching, plus
 // space and anything non-printable.
@@ -119,5 +118,4 @@ template <class T> inline std::string scheme_real_literal(T Value) {
     return out;
 }
 
-}  // namespace osc_text
-}  // namespace extemp
+}  // namespace extemp::osc_text

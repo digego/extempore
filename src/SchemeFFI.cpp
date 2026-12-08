@@ -41,9 +41,7 @@
 #include <cstdint>
 #include <span>
 
-namespace extemp {
-
-namespace ffi {
+namespace extemp::ffi {
 
 void initSchemeFFI(scheme* sc) {
     static const struct {
@@ -73,6 +71,4 @@ void initSchemeFFI(scheme* sc) {
     }
 }
 
-}  // namespace ffi
-
-}  // namespace extemp
+}  // namespace extemp::ffi

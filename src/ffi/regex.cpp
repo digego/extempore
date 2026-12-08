@@ -40,9 +40,7 @@
 #include <string>
 #include <string_view>
 
-namespace extemp {
-
-namespace ffi {
+namespace extemp::ffi {
 
 using regex::matchDataFor;
 
@@ -183,6 +181,4 @@ std::span<const FFIEntry> regexDefs() {
     return defs;
 }
 
-}  // namespace ffi
-
-}  // namespace extemp
+}  // namespace extemp::ffi

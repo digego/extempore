@@ -43,9 +43,7 @@
 #include <sstream>
 #include <string>
 
-namespace extemp {
-
-namespace ffi {
+namespace extemp::ffi {
 
 // ipc stuff
 
@@ -192,6 +190,4 @@ std::span<const FFIEntry> ipcDefs() {
     return defs;
 }
 
-}  // namespace ffi
-
-}  // namespace extemp
+}  // namespace extemp::ffi

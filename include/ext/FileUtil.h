@@ -3,8 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace extemp {
-namespace file_util {
+namespace extemp::file_util {
 
 inline char* slurp_file(const char* path) {
     std::FILE* fp = std::fopen(path, "rb");
@@ -38,5 +37,4 @@ inline char* slurp_file(const char* path) {
     return buf;
 }
 
-}  // namespace file_util
-}  // namespace extemp
+}  // namespace extemp::file_util

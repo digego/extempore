@@ -104,9 +104,7 @@
 #include <dlfcn.h>
 #endif
 
-namespace extemp {
-
-namespace ffi {
+namespace extemp::ffi {
 
 static llvm::Module* jitCompile(const std::string& String);
 
@@ -1380,6 +1378,4 @@ std::span<const FFIEntry> llvmDefs() {
     return defs;
 }
 
-}  // namespace ffi
-
-}  // namespace extemp
+}  // namespace extemp::ffi

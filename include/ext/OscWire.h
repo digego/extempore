@@ -13,8 +13,7 @@
 #include <string_view>
 #include <vector>
 
-namespace extemp {
-namespace osc {
+namespace extemp::osc {
 
 // Every platform we target is little-endian, so a value goes to and from the
 // wire through std::byteswap.
@@ -67,5 +66,4 @@ class Writer {
     std::vector<std::byte> m_buf;
 };
 
-}  // namespace osc
-}  // namespace extemp
+}  // namespace extemp::osc

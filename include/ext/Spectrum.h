@@ -11,8 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace extemp {
-namespace spectrum {
+namespace extemp::spectrum {
 
 // what silence reads as, in dB
 inline constexpr float FLOOR_DB = -100.0f;
@@ -140,5 +139,4 @@ inline void bands(std::span<const float> Magnitudes, double SampleRate, double L
     }
 }
 
-}  // namespace spectrum
-}  // namespace extemp
+}  // namespace extemp::spectrum

@@ -38,9 +38,7 @@
 #include "AudioDevice.h"
 #include "UNIV.h"
 
-namespace extemp {
-
-namespace ffi {
+namespace extemp::ffi {
 
 static pointer setClockOffset(scheme* Scheme, pointer Args) {
     univ::CLOCK_OFFSET = argReal(Scheme, Args, 1);
@@ -79,6 +77,4 @@ std::span<const FFIEntry> clockDefs() {
     return defs;
 }
 
-}  // namespace ffi
-
-}  // namespace extemp
+}  // namespace extemp::ffi

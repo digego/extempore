@@ -5,8 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace extemp {
-namespace share_dir {
+namespace extemp::share_dir {
 
 // Where Extempore's files live. An installed tree --- a release archive, or a
 // `cmake --install` prefix --- is
@@ -98,5 +97,4 @@ inline Dirs pick(std::string_view explicit_share_dir, const std::filesystem::pat
     return dirs;
 }
 
-}  // namespace share_dir
-}  // namespace extemp
+}  // namespace extemp::share_dir
