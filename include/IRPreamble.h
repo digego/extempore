@@ -38,7 +38,7 @@
 // The IR preamble: the text prepended to every xtlang compile so it can
 // reference types, functions and globals from earlier compiles and the
 // runtime helpers in runtime/bitcode.ll. Everything here is plain text
-// processing on LLVM IR, independent of LLVM itself, so SchemeFFI.cpp can
+// processing on LLVM IR, independent of LLVM itself, so src/ffi/llvm.cpp can
 // use it and tests/cpp-unit can exercise it directly.
 
 #include <cctype>

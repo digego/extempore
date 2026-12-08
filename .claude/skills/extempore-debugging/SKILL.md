@@ -16,23 +16,22 @@ description:
 ```
 llvm:compile-ir
   -> llvm:jit-compile-ir-string (Scheme FFI)
-    -> jitCompile() in src/SchemeFFI.cpp
-      -> initializeTemplateModule() parses runtime/bitcode.ll once
-      -> parseAssemblyInto() of (type defs + user IR)
-      -> EXTLLVM::addTrackedModule() (ORC JIT)
-      -> EXTLLVM::addModule() (metadata tracking)
+    -> jitCompile() in src/ffi/llvm.cpp
+      -> ir_preamble::select() picks the declarations the IR references
+      -> parseAssemblyInto() of (preamble + user IR)
+      -> jit::addTrackedModule() (ORC JIT, and the symbol map)
 ```
 
 ### AOT compilation
 
-When `*impc:aot:current-output-port*` is set:
+When `*xtc:aot:current-output-port*` is set:
 
 ```
 llvm:compile-ir
-  -> impc:compiler:queue-ir-for-compilation
-    -> appends to *impc:compiler:queued-llvm-ir-string*
+  -> xtc:codegen:queue-ir-for-compilation
+    -> appends to *xtc:codegen:queued-llvm-ir-string*
 
-impc:compiler:flush-jit-compilation-queue
+xtc:codegen:flush-jit-compilation-queue
   -> llvm:jit-compile-ir-string with accumulated IR
 ```
 
@@ -40,12 +39,13 @@ impc:compiler:flush-jit-compilation-queue
 
 1. C++ `main()` in Extempore.cpp
 2. SchemeProcess ctor loads `runtime/init.xtm`
-3. SchemeProcess task loads `runtime/scheme.xtm`, `runtime/llvmti.xtm`,
-   `runtime/llvmir.xtm`
+3. SchemeProcess task loads `runtime/index.xtm`, `runtime/scheme.xtm`, the
+   compiler (`runtime/xtc-*.xtm`) and `runtime/nrepl.xtm`, in the order
+   `SchemeProcess.cpp` lists them
 4. Primary process compiles `runtime/init.ll` via `sys:compile-init-ll`
 5. If `EXT_LOADBASE` is true (default), loads `libs/base/base.xtm`
 6. `base.xtm` triggers AOT cache loading via
-   `impc:aot:insert-header`/`impc:aot:import-ll`
+   `xtc:aot:insert-header`/`xtc:aot:import-ll`
 7. AOT cache files (e.g. `libs/aot-cache/base.xtm`) call `llvm:compile-ir` with
    `.ll` files
 
@@ -72,36 +72,27 @@ full two-process setup (utility + primary) with the legacy eval server.
 
 **Bugs may reproduce in one but not the other.** The xtlang compiler's type
 inference state can differ because a session has a utility process that also
-loads the base library into shared C++ statics (`sTypeDefinitions`,
-`sGlobalMap`). Always try both when investigating user-reported bugs, since
-users typically work interactively (equivalent to `-e` / TCP eval).
+loads the base library into shared C++ statics (`sPreamble`, `sGlobalMap`).
+Always try both when investigating user-reported bugs, since users typically
+work interactively (equivalent to `-e` / TCP eval).
 
 ## Symbol tracking
 
-`EXTLLVM::addModule()` populates `sGlobalMap` with function/global pointers:
+`jit::addTrackedModule()` (`src/EXTLLVM.cpp`) fills `sGlobalMap` with function
+and global pointers:
 
 - Key: symbol name (string)
 - Value: pointer to `llvm::GlobalValue` in the metadata module clone
 
-`EXTLLVM::getFunction()` / `EXTLLVM::getGlobalValue()` look up symbols in this
-map.
+`jit::getFunction()` / `jit::getGlobalValue()` look up symbols in this map.
 
-## sTypeDefinitions accumulator
+## The IR preamble
 
-`jitCompile()` maintains a static string `sTypeDefinitions` (~400KB after full
-library loading). It accumulates LLVM IR declarations (struct types, function
-declarations, external globals) from every successful compilation so that
-subsequent modules can reference earlier symbols. It is prepended to every user
-IR string before parsing:
-
-```
-fullIR = sTypeDefinitions + userIR
-```
-
-This is parsed via `parseAssemblyInto()` into a cloned template module (from
-`bitcode.ll`). If `sTypeDefinitions` contains a declaration that conflicts with
-something already defined in the template module, the parse fails and the Scheme
-layer sees `#f` from `llvm:jit-compile-ir-string`, producing "FLUSH FAILED".
+`jitCompile()` keeps the declarations of every successful compile (struct types,
+function declarations, external globals) and the helpers of `runtime/bitcode.ll`
+in `sPreamble`, and prepends to each compile the ones its IR references.
+`include/IRPreamble.h` describes it. When the parse fails, the Scheme layer sees
+`#f` from `llvm:jit-compile-ir-string` and the log has "invalid LLVM IR".
 
 ## Adhoc polymorphism names
 
@@ -113,8 +104,8 @@ using the pattern:
 ```
 
 For example: `xtm_play_adhoc_492_W05vdGVEYXRhKi...`. The base64 portion
-(`cname-encode`/`cname-decode` in `runtime/llvmir.xtm`) encodes the full type
-signature. These names can be extremely long (hundreds of characters).
+(`cname-encode`/`cname-decode`) encodes the full type signature. These names can
+be extremely long (hundreds of characters).
 
 ## Common issues
 
@@ -133,7 +124,7 @@ line-by-line parsing with explicit CR stripping.
 Check that:
 
 1. Module was added to ORC JIT successfully
-2. `EXTLLVM::addModule()` was called with the metadata clone
+2. The module's symbols reached `sGlobalMap` (`jit::addTrackedModule()`)
 3. Symbol name matches exactly (including mangling like `_adhoc_`, `_poly_`)
 
 ### Bug doesn't reproduce under exec
@@ -226,11 +217,11 @@ rebuilding and lets you inspect internal state.
 ```bash
 # Redefine a compiler function to add debug output
 # (use define, not set! --- set! gets mangled by some code paths)
-printf '(define impc:ti:callback-check
-  (let ((old impc:ti:callback-check))
-    (lambda (ast vars kts request?)
+printf '(define xtc:desugar:first-transform
+  (let ((old xtc:desugar:first-transform))
+    (lambda (ast inbody?)
       (println (quote DEBUG) (quote ast:) ast)
-      (old ast vars kts request?))))\r\n' | nc -w 10 localhost 17099 > /dev/null
+      (old ast inbody?))))\r\n' | nc -w 10 localhost 17099 > /dev/null
 
 # Now trigger the code path you want to debug
 printf '(bind-func my_test (lambda (x:i64) x))\r\n' | nc -w 10 localhost 17099 > /dev/null
@@ -241,10 +232,11 @@ tail /tmp/xtm_output.log
 
 Key runtime functions to instrument:
 
-- `impc:ti:callback-check` (`llvmti.xtm`): callback arity/type checking
-- `impc:ti:first-transform` (`llvmti.xtm`): AST transformation (macro expand)
-- `impc:ir:compiler:callback` (`llvmir.xtm`): callback IR generation
-- `impc:ti:get-closure-arg-types` (`llvmti.xtm`): closure type lookup
+- `xtc:desugar:first-transform` (`xtc-transforms.xtm`): AST transformation
+  (macro expand)
+- `xtc:desugar:callback` (`xtc-transforms.xtm`): what a `callback` form becomes
+- `xtc:codegen:compiler:callback` (`xtc-codegen.xtm`): callback IR generation
+- `xtc:cache:get-closure-arg-types` (`xtc-caches.xtm`): closure type lookup
 
 ## Testing in isolation
 
