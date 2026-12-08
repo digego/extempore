@@ -1032,8 +1032,6 @@
           (begin
             (eval (list 'define library (car dylib-pair))
                   (interaction-environment))
-            (set! *xtc:aot:current-load-dylib-info*
-                  (cons library (cdr dylib-pair)))
             (xtc:diagnostics:print-dylib-loading-details-to-log (cdr dylib-pair))
             #t)
           (xtc:diagnostics:print-error

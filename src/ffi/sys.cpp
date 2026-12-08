@@ -122,9 +122,6 @@ pointer openDynamicLib(scheme* Scheme, pointer Args) {
 #ifdef _WIN32
     // set up the DLL load path
     SetDllDirectory("");  // Plug "binary planting" security hole.
-    if (!SetDllDirectory((extemp::univ::LIB_DIR + "/aot-cache").c_str())) {
-        log::warn("couldn't add the lib dir's aot-cache/ to the DLL search path");
-    }
     void* lib_handle = LoadLibraryA(libname);
 #else
     void* lib_handle = dlopen(libname, RTLD_LAZY | RTLD_GLOBAL);  // TODO: RTLD_NOW

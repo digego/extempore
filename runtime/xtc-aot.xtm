@@ -7,10 +7,6 @@
 ;; aborted compile can remove it
 (define *xtc:aot:current-output-path* #f)
 (define *xtc:aot:current-lib-name* "xtmdylib")
-(define *xtc:aot:func-defs-in-mod* '())
-;; should be a cons pair e.g. '(libGLU .
-;; "/System/Library/Frameworks/OpenGL.framework/OpenGL")
-(define *xtc:aot:current-load-dylib-info* #f)
 
 (define xtc:aot:currently-compiling?
   (lambda ()
@@ -296,18 +292,13 @@
         (xtc:aot:windows-convert-unix-path path)
         path)))
 
-;; The DLLs xtlang binds, and those AOT compilation wrote to the cache dir,
-;; on PATH: AOT-compiled DLLs import from each other, and the lib dir's
-;; aot-cache/ is the DLL directory already (openDynamicLib, src/ffi/sys.cpp).
+;; the DLLs xtlang binds (the lib dir's platform-shlibs/), on PATH
 (define xtc:aot:windows-add-libdir-to-path
   (lambda ()
     (let ((path (sys:command-output "echo %PATH%"))
-          (dirs (list (sys:lib-path "platform-shlibs") (sys:aot-cache-output-dir))))
-      (for-each (lambda (dir)
-                  (if (not (string-contains? path dir))
-                      (set! path (string-append path ";" dir))))
-                dirs)
-      (sys:set-env "PATH" path))))
+          (dir (sys:lib-path "platform-shlibs")))
+      (if (not (string-contains? path dir))
+          (sys:set-env "PATH" (string-append path ";" dir))))))
 
 ;; do it!
 (if (string=? (sys:platform) "Windows")
@@ -399,7 +390,6 @@
                   ;; open output file, ready for writing
                   (set! *xtc:aot:current-output-port* (open-output-file aot-compilation-file-path))
                   (set! *xtc:aot:current-output-path* aot-compilation-file-path)
-                  (set! *xtc:aot:func-defs-in-mod* '())
                   (if (xtc:aot:currently-compiling?)
                       (begin
                         (llvm:optimize #t); // should this be restored later?

@@ -458,10 +458,6 @@ if(WIN32)
     target_compile_definitions(extempore PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
     target_compile_options(extempore PRIVATE /bigobj ${EXTEMPORE_WARNING_FLAGS})
     target_link_options(extempore PRIVATE "/DEF:${CMAKE_CURRENT_SOURCE_DIR}/src/extempore.def")
-    # The import library, which AOT-compiled code links against
-    # (runtime/xtc-aot.xtm).
-    set_target_properties(extempore PROPERTIES
-        ARCHIVE_OUTPUT_DIRECTORY $<1:${EXT_PLATFORM_SHLIBS_DIR}>)
 elseif(APPLE)
     set_source_files_properties(src/Extempore.cpp src/SchemeFFI.cpp src/UNIV.cpp
         PROPERTIES LANGUAGE OBJCXX)
@@ -568,8 +564,7 @@ install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/CHANGELOG.md
     DESTINATION share/doc/extempore)
 # The MSVC runtime DLLs, beside extempore.exe, so a machine without the Visual
-# C++ Redistributable runs it. AOT-compiled DLLs link the same runtime
-# (msvcrt.lib in runtime/xtc-aot.xtm) and use the copies the exe has loaded.
+# C++ Redistributable runs it.
 if(MSVC)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION bin)
     include(InstallRequiredSystemLibraries)
