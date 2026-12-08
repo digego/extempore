@@ -92,6 +92,7 @@ cmake --build build --target aot_core            # AOT compile the core stdlib
 cmake --build build --target clean_aot           # delete build/libs/aot-cache
 cmake --build build --target xtmdoc              # generate docs
 cmake --build build --target tidy                # clang-tidy; CI fails on any finding
+cmake --build build --target format              # clang-format the C++ (CI runs format-check)
 build/extempore --no-audio                       # run without audio
 build/extempore --repl                           # interactive REPL (Linux/macOS only)
 build/extempore fmt libs examples tests runtime extras  # format the .xtm sources (CI checks)
@@ -104,6 +105,20 @@ all three together.
 `extras/compiler-stress/stress.py` measures how compile time grows with input
 size. Its README describes how to check that a compiler change leaves the
 generated IR alone.
+
+## Names
+
+Scheme has one set of names and xtlang another, each shared by every library, so
+a prefix is the only namespace.
+
+- Scheme: a library's internals take a colon prefix (`studio:`, `pc:`,
+  `xtc:codegen:`). A bare name is one a user types, and has a docstring.
+- xtlang: a library's functions and types take its file's name as a prefix
+  (`padsynth_`, `audiofile_`).
+- `tests/core/names.xtm` fails when two library files define the same Scheme
+  name.
+- The libraries' existing bare names are public API: ask Ben before renaming
+  one. `runtime/` is private and can change freely.
 
 ## The studio
 
