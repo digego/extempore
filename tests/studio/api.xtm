@@ -281,5 +281,6 @@
 (xtmtest-result (string? (known "fast" 'doc)) #t "a-transformation-has-one")
 (xtmtest-result (known "vel" 'args) '(pattern) "a-control-is-described")
 (xtmtest-result (string? (known "d4" 'doc)) #t "and-a-pattern-slot")
-(xtmtest-result (regex:match? (known "ctl" 'file) "libs/studio/api.xtm$") #t
+;; the path is the platform's own, so either separator
+(xtmtest-result (regex:match? (known "ctl" 'file) "libs[/\\\\]studio[/\\\\]api[.]xtm$") #t
                 "and-all-of-them-have-a-place")
