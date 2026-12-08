@@ -161,6 +161,22 @@ without the event:
 The libraries use `callback-unreported` for their own machinery (clocks, polls,
 note-offs), which is why none of it has a lane.
 
+The strip of time is in seconds: the display knows of no beats or bars. A piece
+with a pulse can give it a lane to read the others against, with an event at
+each time it counts:
+
+```scheme
+(define pulse
+  (lambda (beat)
+    (telemetry:event 'pulse (*metro* beat) 0)
+    (callback-unreported (*metro* (+ beat .5)) 'pulse (+ beat 1))))
+
+(pulse (*metro* 'get-beat 1))
+```
+
+The times are whatever the piece counts in: every fourth beat, each cycle of a
+pattern, groups of uneven length, or a lane each for two tempos.
+
 With telemetry off, `callback` costs what it did. With it on, a named one takes
 5 to 8 microseconds longer to schedule (measured over 100,000 of them on one
 machine), which doesn't move the time it runs. Callbacks scheduled from xtlang
