@@ -194,9 +194,9 @@ struct Queued {
     bool cancelled = false;  // interrupted before it began
 };
 
-// A client which will read and edit its buffers for others: an editor's
-// language server, which asked with extempore/editor. What is asked of it goes
-// out under that request's id.
+// A client which will read and edit its buffers for others, and shows what has
+// been evaluated in them: an editor's language server, which asked with
+// extempore/editor. What it is asked and told goes out under that request's id.
 struct Editor {
     std::shared_ptr<Connection> conn;
     Value id;
@@ -263,10 +263,16 @@ struct Request {
     bool done = false;
     // the first error logged during the request's eval, as its first line
     std::optional<std::string> loggedError;
+    // how the eval went, for the editors
+    bool failed = false;
+    std::optional<Value> error;  // its extempore/error
 
     void reply(Dict Response) {
         if (done) {
             return;
+        }
+        if (const Value* what = bencode::find(Response, "extempore/error")) {
+            error = *what;
         }
         if (!Response.contains("out")) {
             flushOut();
@@ -274,6 +280,9 @@ struct Request {
         if (const Value* status = bencode::find(Response, "status"); status && status->isList()) {
             for (const auto& s : status->list) {
                 done = done || (s.isString() && s.string == "done");
+                failed =
+                    failed || (s.isString() && (s.string == "eval-error" || s.string == "error" ||
+                                                s.string == "interrupted"));
             }
         }
         stamp(msg, Response, session);
@@ -442,6 +451,37 @@ class Server {
         return true;
     }
 
+    // Tells the editors of an eval or a load-file which has ended: what was
+    // evaluated, where it is from, who sent it, and whether it failed.
+    void tellEditors(const Request& Of) {
+        const auto op = bencode::findString(Of.msg, "op");
+        const bool whole = op == "load-file";
+        if (!whole && op != "eval") {
+            return;
+        }
+        Dict word;
+        const auto copy = [&](const char* From, const char* To) {
+            if (const Value* value = bencode::find(Of.msg, From)) {
+                word[To] = *value;
+            }
+        };
+        copy(whole ? "file" : "code", "extempore/evaluated");
+        copy(whole ? "file-path" : "file", "file");
+        copy("line", "line");
+        copy("extempore/client", "extempore/client");
+        if (Of.failed) {
+            word["failed"] = Value(1);
+            if (Of.error) {
+                word["extempore/error"] = *Of.error;
+            }
+        }
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        for (const Editor& editor : m_editors) {
+            word["id"] = editor.id;
+            editor.conn->write(bencode::encode(Value(word)));
+        }
+    }
+
     void clearRunning(const std::string& Process) {
         const std::lock_guard<std::mutex> lock(m_mutex);
         m_running.erase(Process);
@@ -457,8 +497,10 @@ class Server {
     std::unordered_map<std::string, Session> m_sessions;
     std::unordered_map<std::string, Running> m_running;  // by process name
     std::unordered_map<std::uint64_t, Queued> m_queued;  // by request serial
-    // the server's own thread's
+    // changed by the server's own thread alone, with m_mutex held for the
+    // others which read it
     std::vector<Editor> m_editors;
+    // the server's own thread's
     std::map<std::int64_t, BufferRequest> m_buffers;  // by the number each was passed on with
     std::int64_t m_bufferRequests = 0;
 
@@ -508,7 +550,10 @@ class Server {
                 return !owner || owner == Conn;
             });
         }
-        std::erase_if(m_editors, [&](const Editor& E) { return E.conn == Conn; });
+        {
+            const std::lock_guard<std::mutex> lock(m_mutex);
+            std::erase_if(m_editors, [&](const Editor& E) { return E.conn == Conn; });
+        }
         for (auto it = m_buffers.begin(); it != m_buffers.end();) {
             it = editorDone(it, Conn.get());
         }
@@ -556,6 +601,7 @@ class Server {
         } else if (op == "extempore/editor") {
             // answered by each request passed to it, and never done
             const Value* id = bencode::find(Msg, "id");
+            const std::lock_guard<std::mutex> lock(m_mutex);
             m_editors.push_back(
                 Editor{Conn, id ? *id : Value(""), std::string(bencode::findString(Msg, "name"))});
         } else if (op == "extempore/buffer") {
@@ -667,7 +713,11 @@ class Server {
             {"extempore/editor", op("Offers to answer extempore/buffer requests, as name. "
                                     "Each comes as a response to this request, numbered "
                                     "extempore/buffer, to answer with "
-                                    "extempore/buffer-reply.")},
+                                    "extempore/buffer-reply. So does word of each eval and "
+                                    "load-file, whoever sent it, as it ends: "
+                                    "extempore/evaluated (its code), file, line, "
+                                    "extempore/client, and if it failed, failed and any "
+                                    "extempore/error.")},
             {"eval", op("Evaluates code on the session's process. Evals on one process run "
                         "one at a time, in arrival order, whichever session sent them. "
                         "extempore/client names who sent it, which telemetry passes on.")},
@@ -1046,6 +1096,7 @@ void runRequest(scheme* Scheme, Request* Req, std::uint64_t MaxDuration) {
         }
         break;
     }
+    s_server->tellEditors(*req);
     req->reply(Dict{{"status", Value(statuses({"done"}))}});
     t_request = nullptr;
 }

@@ -196,6 +196,45 @@ class Protocol(unittest.TestCase):
             (described,) = asker.request(op="describe")
             self.assertEqual(described["aux"]["extempore/editors"], [])
 
+    def test_editors_hear_of_each_eval(self) -> None:
+        with self.xtm.client() as sender, self.xtm.client() as editor:
+            offer = editor.send(op="extempore/editor", name="an-editor")
+            editor.request(op="describe")  # which is answered after the offer
+
+            sender.request(
+                op="eval",
+                code="(+ 1 2)",
+                file="/a/song.xtm",
+                line=7,
+                **{"extempore/client": "claude"},
+            )
+            self.assertEqual(
+                editor.read(),
+                {
+                    "id": offer,
+                    "extempore/evaluated": "(+ 1 2)",
+                    "file": "/a/song.xtm",
+                    "line": 7,
+                    "extempore/client": "claude",
+                },
+            )
+
+            # one which failed says so, with its error
+            sender.request(
+                op="load-file", file="1\n(car 1)", **{"file-path": "/b.xtm"}
+            )
+            heard = editor.read()
+            self.assertEqual(
+                (heard["extempore/evaluated"], heard["file"], heard["failed"]),
+                ("1\n(car 1)", "/b.xtm", 1),
+            )
+            self.assertEqual(heard["extempore/error"]["line"], 2)
+
+            # and what isn't an eval is nothing to hear of
+            sender.request(op="completions", prefix="ca")
+            sender.request(op="eval", code="'last")
+            self.assertEqual(editor.read()["extempore/evaluated"], "'last")
+
     def test_an_eval_which_logs_an_error_is_an_eval_error(self) -> None:
         rs = self.eval(
             """(begin (log:error "the first" 'problem) (log:error "another") 42)"""
