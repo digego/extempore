@@ -37,7 +37,7 @@ if(NOT EXTEMPORE_VERSION)
 endif()
 message(STATUS "Extempore version: ${EXTEMPORE_VERSION}")
 
-option(ASSETS "download multimedia assets (approx 250MB)" OFF)
+option(ASSETS "download multimedia assets (approx 520MB)" OFF)
 option(BUILD_TESTS "build test targets (including examples)" ON)
 set(EXTEMPORE_SANITIZE "" CACHE STRING "Build with sanitizer: asan, ubsan, tsan, asan+ubsan")
 set_property(CACHE EXTEMPORE_SANITIZE PROPERTY STRINGS "" "asan" "ubsan" "tsan" "asan+ubsan")
@@ -527,7 +527,7 @@ add_custom_target(format-check
 add_custom_target(assets
     COMMAND ${CMAKE_COMMAND}
         -DASSETS_PATH=${CMAKE_CURRENT_SOURCE_DIR}/assets
-        -DASSETS_VERSION=v0.9.0-beta
+        -DASSETS_VERSION=v0.14.0
         -P ${CMAKE_CURRENT_SOURCE_DIR}/extras/cmake/download_assets.cmake)
 
 if(ASSETS)
