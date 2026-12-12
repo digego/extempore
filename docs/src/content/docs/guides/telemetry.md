@@ -33,6 +33,13 @@ colour, so it runs in a pane of the terminal you perform in. It needs
 [uv](https://docs.astral.sh/uv/), which builds the grammar the first time the
 display runs, and for that a C compiler.
 
+`--colours` draws it in other colours, two or more from the bottom of the
+spectrum to the top. The code and the lanes take them too:
+
+```sh
+extras/telemetry/display.py --colours 963714,f6821f,fbad41,ffe2b8
+```
+
 ## Where it goes
 
 Telemetry goes to port 7770 on the same machine, which is where the display
@@ -140,20 +147,17 @@ So a temporal recursion has a lane as soon as it is running:
     (callback (*metro* (+ beat (* .5 dur))) 'bass-loop (+ beat dur) dur)))
 ```
 
-This one is called back half a duration before the beat its note plays on, and
-that is where its marks are. There are two ways to put them on the beat. One is
-to say when callbacks are due, for the whole piece, by redefining
-`telemetry:callback-due` (in `runtime/scheme.xtm`):
+This one is called back half a duration before the beat its note plays on. Its
+marks are on the beat, because it passes the beat as its first argument: where
+that comes after the time of the callback, and no further after it than the
+callback is from now, it is taken to be what the callback is for. A piece which
+does it some other way can redefine `telemetry:callback-due` (in
+`runtime/scheme.xtm`), which is given the callback's time and a list of its
+arguments and returns the time to show.
 
-```scheme
-;; this piece's callbacks pass their beat as the first argument
-(define (telemetry:callback-due time args)
-  (if (and (pair? args) (real? (car args))) (*metro* (car args)) time))
-```
-
-The other is for the loop to send its own events, which can then have a
-duration, and to schedule itself with `callback-unreported`, which is `callback`
-without the event:
+A loop can also send its own events, which can then have a duration, and
+schedule itself with `callback-unreported`, which is `callback` without the
+event:
 
 ```scheme
 (define bass-loop
@@ -183,7 +187,7 @@ The times are whatever the piece counts in: every fourth beat, each cycle of a
 pattern, groups of uneven length, or a lane each for two tempos.
 
 With telemetry off and no editor showing code as it runs, `callback` costs what
-it did. With either, a named one takes 5 to 8 microseconds longer to schedule
+it did. With either, a named one takes 2 to 8 microseconds longer to schedule
 (measured over 100,000 of them on one machine), which doesn't move the time it
 runs. Callbacks scheduled from xtlang aren't events.
 

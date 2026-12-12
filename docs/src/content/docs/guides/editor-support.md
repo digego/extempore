@@ -189,13 +189,18 @@ An editor with semantic highlighting shows what is running where it is written:
   `(note '(c2 ~ c2 c3))`, and with it the step of `(vel '(0.7 1))` the note took
   its velocity from. A sequence with a name of its own,
   `(define chords '#(...))`, is lit where it is defined
-- the name again, for an instant, each time a callback runs, or a pattern plays
-  a note with no steps to light
+- the `play` or `mplay` of each note while it sounds, in a temporal recursion or
+  any other function: of several, the ones whose `if` came up this time
+- the name again, for an instant, on the beat of each callback, or as a pattern
+  plays a note with no steps to light
 
 Nothing has to be added to the code, and it needs no `--telemetry`. A callback
 has to name its function with a symbol (`'bass`), and a sequence has to be
 written out as a quoted list, vector or symbol: one with something unquoted in
-it, or made by a function, can't be found. The
+it, or made by a function, can't be found. Where a name is defined more than
+once, what is shown is the definition which was last evaluated. A callback is
+shown [on the beat](/guides/telemetry/#events) it passes as its first argument,
+which is often a little after it runs. The
 [pattern language](/guides/pattern-language/) (`:>`) has its names shown and not
 its steps.
 
@@ -206,7 +211,7 @@ modifiers so that a theme can colour them:
 | ----------------------------- | ---------- | -------------- |
 | a name which is running       | `function` | `async`        |
 | a name at the instant it runs | `event`    | `async`        |
-| a step which is sounding      | `event`    | `modification` |
+| a step or note as it sounds   | `event`    | `modification` |
 
 The language server tells the editor to ask again each time they change
 (`workspace/semanticTokens/refresh`), so only an editor which supports that is

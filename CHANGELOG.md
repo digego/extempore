@@ -34,7 +34,7 @@ in one which is running, and it goes to port 7770 on the same machine;
 `extras/telemetry/display.py` draws it in a terminal pane: the spectrum, a level
 meter, a lane of marks for each name which has events, and the latest evals with
 whether each one worked, the newest as it was written and highlighted with the
-tree-sitter grammar. Each eval has a bar in a colour for the client which sent
+tree-sitter grammar. `--colours` draws it in others. Each eval has a bar in a colour for the client which sent
 it: `extempore send`, `repl` and `lsp` send theirs under a name (`send`, `repl`,
 the editor's own), which `--as NAME` or `EXTEMPORE_CLIENT` changes. The
 telemetry guide in the docs has the messages, for anyone writing another
@@ -71,12 +71,14 @@ temporal recursion is renamed in one edit, where the editor has linked editing),
 and `extempore.eval` takes `lines` in place of a `range`.
 
 An editor with semantic highlighting shows code as it runs: the name of each
-temporal recursion and pattern which is going, a flash each time a callback
-runs, and the steps of a studio pattern as they sound (the `c3` in
-`(note '(c2 ~ c2 c3))`). It needs no `--telemetry` and nothing added to the
+temporal recursion and pattern which is going, a flash on the beat of each
+callback, the `play` or `mplay` of each note as it sounds, and the steps of a
+studio pattern as they do (the `c3` in `(note '(c2 ~ c2 c3))`). It needs no `--telemetry` and nothing added to the
 code. The notes themselves need an editor which is quick to ask for its tokens
 again when it is told to, as Mitos is; others are shown which names are running.
-A pattern's events, from `query`, now say which steps they came from.
+A pattern's events, from `query`, now say which steps they came from. A callback
+which passes its beat as its first argument is drawn on that beat by the
+telemetry display too, with no need to redefine `telemetry:callback-due`.
 
 Some of the older Scheme tools in `libs/core` work again. `close-note-gate`
 releases a note (it scheduled a function which didn't exist), `set_lfo1` to
