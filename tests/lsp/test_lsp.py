@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,7 @@ class Editor:
         utf8: bool = False,
         name: str | None = None,
         edits: bool = False,
+        hints: bool = False,
     ):
         self.proc = subprocess.Popen(
             [str(BIN), "lsp", *args],
@@ -52,6 +54,10 @@ class Editor:
             capabilities["workspace"] = {
                 "applyEdit": True,
                 "workspaceEdit": {"documentChanges": True},
+            }
+        if hints:
+            capabilities.setdefault("workspace", {})["inlayHint"] = {
+                "refreshSupport": True
             }
         self.capabilities = self.request(
             "initialize",
@@ -214,6 +220,28 @@ class Editor:
     def message(self, timeout: float = 60) -> tuple[int, str]:
         shown = self.notification("window/showMessage", timeout)
         return shown["type"], shown["message"]
+
+    def marks(self, uri: str = URI) -> list[tuple[int, int, str]]:
+        """The hints in the whole buffer: line, character and label."""
+        end = {"line": self.text.count("\n") + 1, "character": 0}
+        hints = self.request(
+            "textDocument/inlayHint",
+            {
+                "textDocument": {"uri": uri},
+                "range": {"start": {"line": 0, "character": 0}, "end": end},
+            },
+        )
+        return [
+            (h["position"]["line"], h["position"]["character"], h["label"])
+            for h in hints
+        ]
+
+    def refreshed(self, timeout: float = 30) -> None:
+        """Waits for the server to ask for its hints to be asked for again."""
+        asked = self._next(
+            lambda m: m.get("method") == "workspace/inlayHint/refresh", timeout
+        )
+        self._send({"id": asked["id"], "result": None})
 
     def stop(self) -> None:
         try:
@@ -488,6 +516,39 @@ class WithoutExtempore(unittest.TestCase):
             },
         )
 
+    def test_a_definitions_name_is_linked_to_where_it_names_itself(self) -> None:
+        self.editor.open("")
+        linked = self.editor.at_cursor(
+            "textDocument/linkedEditingRange",
+            "(define root 36)\n"
+            "(define (ba|ss beat)\n"
+            "  (ctl 'bass 'gain 1)\n"
+            "  (callback (*metro* beat) 'bass beat))\n",
+        )
+        self.assertEqual(
+            linked["ranges"],
+            [
+                {
+                    "start": {"line": line, "character": start},
+                    "end": {"line": line, "character": start + 4},
+                }
+                for line, start in ((1, 9), (3, 28))
+            ],
+        )
+        for word, whole in (("bass-2!", True), ("pc:bass", True), ("bass 2", False)):
+            matched = re.fullmatch(linked["wordPattern"], word)
+            self.assertEqual(bool(matched), whole, word)
+        # a name which is said once has nothing to link to
+        self.assertIsNone(
+            self.editor.at_cursor(
+                "textDocument/linkedEditingRange", "(define ro|ot 36)\n"
+            )
+        )
+
+    def test_nothing_is_marked_as_evaluated(self) -> None:
+        self.editor.open(SONG)
+        self.assertEqual(self.editor.marks(), [])
+
     def test_unknown_requests_get_an_error(self) -> None:
         with self.assertRaises(RuntimeError):
             self.editor.request("textDocument/rename", {"textDocument": {"uri": URI}})
@@ -568,6 +629,23 @@ class WithExtempore(unittest.TestCase):
         self.editor.diagnostics()
         self.editor.eval_at(1, 2)
         self.assertEqual(self.editor.message(), (INFO, "=> 42"))
+
+    def test_eval_by_lines_counted_from_one(self) -> None:
+        self.open("(+ 1 2)\n\n(* 6\n   7)\n")
+
+        def eval_lines(first: int, last: int) -> tuple[int, str]:
+            self.editor.request(
+                "workspace/executeCommand",
+                {
+                    "command": "extempore.eval",
+                    "arguments": [{"uri": URI, "lines": [first, last]}],
+                },
+            )
+            return self.editor.message()
+
+        # one line is a cursor, in its form; several are evaluated whole
+        self.assertEqual(eval_lines(4, 4), (INFO, "=> 42"))
+        self.assertEqual(eval_lines(1, 4), (INFO, "=> 3  => 42"))
 
     def test_a_selection(self) -> None:
         self.open("(list (+ 1 2) (* 6 7))\n")
@@ -997,6 +1075,81 @@ class WithExtempore(unittest.TestCase):
         self.assertEqual(editor.message(), (INFO, '=> "utility"'))
 
 
+class Marks(unittest.TestCase):
+    """A tick after each form which is in the extempore as it is written,
+    whoever sent it."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.xtm = Extempore()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.xtm.stop()
+
+    def setUp(self) -> None:
+        self.editor = Editor(options={"port": self.xtm.port}, name="ed", hints=True)
+        self.addCleanup(self.editor.stop)
+
+    def open(self, text: str) -> None:
+        self.editor.open(text)
+        # an eval connects the editor, if opening the file hasn't yet
+        self.editor.request(
+            "workspace/executeCommand",
+            {
+                "command": "extempore.eval",
+                "arguments": [{"uri": URI, "lines": [1, 1]}],
+            },
+        )
+        self.editor.refreshed()
+
+    def send(self, code: str, client: str = "claude", **more: object) -> None:
+        with self.xtm.client() as c:
+            c.request(op="eval", code=code, **{"extempore/client": client}, **more)
+        self.editor.refreshed()
+
+    def test_a_form_is_marked_until_it_is_edited(self) -> None:
+        self.open("(define root 36)\n\n(ctl\n  root)\n")
+        self.assertEqual(self.editor.marks(), [(0, 16, "\u2713")])
+        self.editor.change("(define root 43)\n\n(ctl\n  root)\n")
+        self.assertEqual(self.editor.marks(), [])
+        # changed back, it is what was evaluated; and it may move and reindent
+        self.editor.change("\n  (define root 36)\n")
+        self.assertEqual(self.editor.marks(), [(1, 18, "\u2713")])
+
+    def test_another_clients_forms_are_marked_with_its_name(self) -> None:
+        self.open("(define a 1)\n(define b\n  2)\n")
+        self.send("(define b\n  2)")
+        self.assertEqual(
+            self.editor.marks(), [(0, 12, "\u2713"), (2, 4, "\u2713 claude")]
+        )
+
+    def test_a_later_definition_takes_the_mark(self) -> None:
+        self.open("(define riff 1)\n(define riff 2)\n")
+        self.assertEqual(self.editor.marks(), [(0, 15, "\u2713")])
+        self.send("(define riff 2)")
+        self.assertEqual(self.editor.marks(), [(1, 15, "\u2713 claude")])
+        # one from outside the buffer too
+        self.send("(define riff 3)")
+        self.assertEqual(self.editor.marks(), [])
+
+    def test_another_clients_error_is_marked_in_the_buffer(self) -> None:
+        self.open("(define a 1)\n(car a)\n(+ a 1)\n")
+        while self.editor.kept or not self.editor.inbox.empty():
+            self.editor.kept.clear()
+            try:
+                self.editor.inbox.get_nowait()
+            except queue.Empty:
+                pass
+        self.send("(+ a 1)\n(car a)\n(define a 2)")
+        (failed,) = self.editor.diagnostics()
+        self.assertEqual(failed["range"]["start"], {"line": 1, "character": 0})
+        # the form before it was evaluated, and the one after it wasn't
+        self.assertEqual(
+            self.editor.marks(), [(0, 12, "\u2713"), (2, 7, "\u2713 claude")]
+        )
+
+
 class EvalResults(unittest.TestCase):
     """With evalResults "response", an eval's request is answered when it
     finishes, with its result, and nothing is said with showMessage."""
@@ -1257,6 +1410,36 @@ class Buffers(unittest.TestCase):
 
 
 class Reconnect(unittest.TestCase):
+    def test_an_extempore_which_starts_later_has_the_editors_buffers(self) -> None:
+        port = next(p for p in range(46000, 46999) if _free(p))
+        editor = Editor(options={"port": port}, name="early", hints=True)
+        self.addCleanup(editor.stop)
+        editor.open("(define a 1)\n")
+
+        def registered(xtm: Extempore) -> None:
+            deadline = time.monotonic() + 30
+            while True:
+                with xtm.client() as c:
+                    (described,) = c.request(op="describe")
+                if described["aux"]["extempore/editors"] == ["early"]:
+                    return
+                self.assertLess(time.monotonic(), deadline, "it never registered")
+                time.sleep(0.05)
+
+        # and again, having forgotten what was evaluated, when it is restarted
+        for _ in range(2):
+            xtm = Extempore(nrepl_port=port)
+            try:
+                registered(xtm)
+                self.assertEqual(editor.marks(), [])
+                editor.eval_at(0)
+                editor.refreshed()
+                self.assertEqual(editor.marks(), [(0, 12, "\u2713")])
+            finally:
+                xtm.stop()
+            editor.refreshed()
+            self.assertEqual(editor.marks(), [])
+
     def test_it_finds_extempore_again_after_a_restart(self) -> None:
         port = next(p for p in range(47000, 47999) if _free(p))
         xtm = Extempore(nrepl_port=port)

@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -225,20 +226,28 @@ std::string firstLine(std::string_view Text) {
 struct Document {
     std::string text;
     std::optional<std::int64_t> version;  // the editor's number for this text
-    // Forms whose last evaluation failed, by formKey, with the report. A
-    // diagnostic follows its form about the file, and through reformatting,
-    // and goes when the form is edited or evaluates cleanly.
-    std::map<std::string, std::string, std::less<>> failed;
     // Reader problems are found when the file is opened or saved. Once shown
     // they follow each edit until they are fixed; a form which is open only
     // because it is being typed isn't called a problem.
     bool hasProblems = false;
 };
 
+// What has been evaluated in the extempore, by anyone: it tells its editors of
+// each eval. Forms are known by their formKey, so what is said of one follows it
+// about a buffer, and through reformatting, until its text changes.
+struct Evaluated {
+    // Who sent each form which has been evaluated as it is written and which
+    // no later definition of the same name has replaced.
+    std::map<std::string, std::string, std::less<>> clean;
+    std::map<std::string, std::string, std::less<>> definitions;  // name -> formKey
+    // Each form whose last evaluation failed, with the report. It goes when
+    // the form is edited or evaluates cleanly.
+    std::map<std::string, std::string, std::less<>> failed;
+};
+
 // An evaluation which has been sent and not yet finished.
 struct Pending {
     std::string uri;
-    std::string key;     // the form's formKey, for its diagnostic ("" for none)
     bool whole = false;  // the whole buffer
     std::string out;
     std::string err;
@@ -421,6 +430,10 @@ class Server {
             respond(Id, signatureHelp(Params, Lock));
         } else if (Method == "textDocument/definition") {
             respond(Id, definition(Params, Lock));
+        } else if (Method == "textDocument/inlayHint") {
+            respond(Id, inlayHints(Params));
+        } else if (Method == "textDocument/linkedEditingRange") {
+            respond(Id, linkedRanges(Params));
         } else if (Method == "workspace/executeCommand") {
             if (!executeCommand(Id, Params)) {
                 respond(Id, nullptr);
@@ -442,9 +455,13 @@ class Server {
             doc.version = document->getInteger("version");
             doc.hasProblems = !forms::problems(doc.text).empty();
             publishDiagnostics(uri);
-            // its extempore, if one is running, learns of this editor now: an
-            // eval or a completion finds one which starts later
-            connect(pathFromUri(uri), true);
+            // its extempore learns of this editor now, or when it starts
+            m_looking = !(m_link && m_link->alive);
+            if (!m_finding) {
+                m_finding = true;
+                std::thread([this] { keepConnected(); }).detach();
+            }
+            m_wake.notify_all();
         } else if (Method == "textDocument/didChange") {
             const json::Array* changes = Params.getArray("contentChanges");
             const auto found = m_documents.find(uri);
@@ -504,6 +521,8 @@ class Server {
                 m_applyEdit = workspace->getBoolean("applyEdit").value_or(false);
                 const json::Object* edits = workspace->getObject("workspaceEdit");
                 m_versionedEdits = edits && edits->getBoolean("documentChanges").value_or(false);
+                const json::Object* hints = workspace->getObject("inlayHint");
+                m_refreshHints = hints && hints->getBoolean("refreshSupport").value_or(false);
             }
             if (const json::Object* general = capabilities->getObject("general")) {
                 if (const json::Array* encodings = general->getArray("positionEncodings")) {
@@ -534,6 +553,8 @@ class Server {
                  {"signatureHelpProvider",
                   json::Object{{"triggerCharacters", json::Array{"(", " "}}}},
                  {"definitionProvider", true},
+                 {"inlayHintProvider", true},
+                 {"linkedEditingRangeProvider", true},
                  {"executeCommandProvider",
                   json::Object{{"commands", json::Array{"extempore.eval", "extempore.evalBuffer",
                                                         "extempore.interrupt"}}}},
@@ -608,6 +629,58 @@ class Server {
             }
         }
         return result;
+    }
+
+    // A tick after each form which has been evaluated as it is written, with
+    // who sent it if that wasn't this editor.
+    json::Value inlayHints(const json::Object& Params) {
+        json::Array result;
+        const auto found = m_documents.find(uriOf(Params));
+        const json::Object* where = Params.getObject("range");
+        if (found == m_documents.end() || m_evaluated.clean.empty()) {
+            return result;
+        }
+        const Document& doc = found->second;
+        const std::size_t begin = where ? offsetIn(doc, where->getObject("start")) : 0;
+        const std::size_t end = where ? offsetIn(doc, where->getObject("end")) : doc.text.size();
+        for (const auto& form : forms::topLevel(doc.text)) {
+            if (form.end < begin || form.end > end) {
+                continue;
+            }
+            const auto sent = m_evaluated.clean.find(keyOf(doc.text, form));
+            if (sent == m_evaluated.clean.end()) {
+                continue;
+            }
+            std::string label = "\u2713";
+            if (!sent->second.empty() && sent->second != m_target.client) {
+                label += " " + sent->second;
+            }
+            result.push_back(
+                json::Object{{"position", std::move(*range(doc, form.end, form.end).get("end"))},
+                             {"label", json::fixUTF8(label)},
+                             {"paddingLeft", true}});
+        }
+        return result;
+    }
+
+    // With the cursor in the name a form defines, everywhere the form names
+    // itself: the editor changes them together.
+    json::Value linkedRanges(const json::Object& Params) {
+        const auto found = m_documents.find(uriOf(Params));
+        if (found == m_documents.end()) {
+            return nullptr;
+        }
+        const Document& doc = found->second;
+        const auto names =
+            forms::selfNamesAt(doc.text, offsetIn(doc, Params.getObject("position")));
+        if (!names || names->offsets.size() < 2) {
+            return nullptr;
+        }
+        json::Array ranges;
+        for (const std::size_t at : names->offsets) {
+            ranges.push_back(range(doc, at, at + names->name.size()));
+        }
+        return json::Object{{"ranges", std::move(ranges)}, {"wordPattern", "[^\\s()'\"`,;]+"}};
     }
 
     // The edits which format a document (extempore fmt), or the lines of a
@@ -719,7 +792,9 @@ class Server {
     // is released while waiting.
     std::optional<bencode::Dict> ask(const std::string& Uri, bencode::Dict Message,
                                      std::unique_lock<std::mutex>& Lock) {
-        if (!connect(pathFromUri(Uri), true)) {
+        // a file just opened may be about to have an extempore to ask
+        m_answered.wait_for(Lock, std::chrono::milliseconds(1500), [&] { return !m_looking; });
+        if (!connected(nrepl::client::findPort(m_target.port, pathFromUri(Uri)))) {
             return std::nullopt;
         }
         const std::shared_ptr<Link> link = m_link;
@@ -1154,16 +1229,17 @@ class Server {
             Doc.hasProblems = !forms::problems(Doc.text).empty();
         }
         // a failed form which has been edited is no longer that form
-        if (!Doc.failed.empty()) {
+        if (!m_evaluated.failed.empty()) {
             std::map<std::string, std::string, std::less<>> still;
-            for (const auto& form : forms::topLevel(Doc.text)) {
-                const auto key =
-                    formKey(std::string_view(Doc.text).substr(form.begin, form.end - form.begin));
-                if (const auto found = Doc.failed.find(key); found != Doc.failed.end()) {
-                    still.insert(*found);
+            for (const auto& [uri, doc] : m_documents) {
+                for (const auto& form : forms::topLevel(doc.text)) {
+                    if (const auto found = m_evaluated.failed.find(keyOf(doc.text, form));
+                        found != m_evaluated.failed.end()) {
+                        still.insert(*found);
+                    }
                 }
             }
-            Doc.failed = std::move(still);
+            m_evaluated.failed = std::move(still);
         }
         publishDiagnostics(Uri);
     }
@@ -1189,19 +1265,116 @@ class Server {
                     std::string(problem.message));
             }
         }
-        if (!doc.failed.empty()) {
+        if (!m_evaluated.failed.empty()) {
             for (const auto& form : forms::topLevel(doc.text)) {
-                const auto found_ = doc.failed.find(
-                    formKey(std::string_view(doc.text).substr(form.begin, form.end - form.begin)));
-                if (found_ != doc.failed.end()) {
+                const auto failed = m_evaluated.failed.find(keyOf(doc.text, form));
+                if (failed != m_evaluated.failed.end()) {
                     // on the form's first line, the only place nREPL names
                     add(form.begin, std::min(endOfLine(doc.text, form.begin), form.end),
-                        found_->second);
+                        failed->second);
                 }
             }
         }
         notify("textDocument/publishDiagnostics",
                json::Object{{"uri", Uri}, {"diagnostics", std::move(diagnostics)}});
+    }
+
+    static std::string keyOf(std::string_view Text, const forms::Form& Form) {
+        return formKey(Text.substr(Form.begin, Form.end - Form.begin));
+    }
+
+    // Show what is now known of the forms in the open buffers.
+    void showEvaluated() {
+        for (const auto& document : m_documents) {
+            publishDiagnostics(document.first);
+        }
+        if (m_refreshHints) {
+            write(json::Object{{"id", "extempore/hints/" + std::to_string(++m_refreshes)},
+                               {"method", "workspace/inlayHint/refresh"}});
+        }
+    }
+
+    // The extempore's word of an eval which has ended, whoever sent it.
+    void evalEnded(const bencode::Dict& Message) {
+        const std::string code(bencode::findString(Message, "extempore/evaluated"));
+        const std::string client(bencode::findString(Message, "extempore/client"));
+        const bool failed = bencode::find(Message, "failed") != nullptr;
+        // the line the form which failed starts on, where the error has one,
+        // and the line the code starts on
+        std::int64_t errorLine = 0;
+        std::string report;
+        if (const bencode::Value* error = bencode::find(Message, "extempore/error");
+            error && error->isDict()) {
+            const bencode::Value* line = bencode::find(error->dict, "line");
+            errorLine = line && line->isInteger() ? line->integer : 0;
+            report = trimmed(bencode::findString(error->dict, "message"));
+        }
+        const bencode::Value* line = bencode::find(Message, "line");
+        const std::int64_t first = line && line->isInteger() ? line->integer : 1;
+
+        const auto forms = forms::topLevel(code);
+        const auto definitions = forms::definitions(code);
+        for (const auto& form : forms) {
+            // the forms before one which raised an error were evaluated, and
+            // the ones after it weren't. An error with no line (one which was
+            // logged, or an interrupt) could be any of them.
+            const std::int64_t at = first + std::int64_t(form.line) - 1;
+            if (failed && (errorLine == 0 || at >= errorLine)) {
+                break;
+            }
+            const std::string key = keyOf(code, form);
+            const auto names = std::ranges::find_if(
+                definitions, [&](const auto& D) { return D.form.begin == form.begin; });
+            if (names != definitions.end()) {
+                std::string& now = m_evaluated.definitions[std::string(names->name)];
+                if (now != key) {
+                    m_evaluated.clean.erase(now);
+                    now = key;
+                }
+            }
+            m_evaluated.clean[key] = client;
+            m_evaluated.failed.erase(key);
+        }
+        if (failed && !report.empty()) {
+            if (const std::string key = failedForm(Message, code, forms, errorLine, first);
+                !key.empty()) {
+                m_evaluated.failed[key] = report;
+                m_evaluated.clean.erase(key);
+            }
+        }
+        showEvaluated();
+    }
+
+    // The formKey of the form an error is in: one of the code's own, or if the
+    // code was part of a form, that form of the buffer it came from.
+    std::string failedForm(const bencode::Dict& Message, const std::string& Code,
+                           const std::vector<forms::Form>& Forms, std::int64_t ErrorLine,
+                           std::int64_t First) const {
+        const std::string file(bencode::findString(Message, "file"));
+        const auto holds = [&](const auto& Entry) {
+            return sameFile(pathFromUri(Entry.first), file);
+        };
+        const auto found =
+            file.empty() ? m_documents.end() : std::ranges::find_if(m_documents, holds);
+        if (found != m_documents.end()) {
+            const std::string_view text = found->second.text;
+            const std::size_t at = forms::offsetOf(text, std::size_t(First), 1);
+            const std::size_t end = endOfLine(text, at);
+            for (const auto& form : forms::topLevel(text)) {
+                const auto inside = text.substr(form.begin, form.end - form.begin).find(Code);
+                if (form.begin <= end && at < form.end && inside != std::string_view::npos &&
+                    inside > 0) {
+                    return keyOf(text, form);
+                }
+            }
+        }
+        for (const auto& form : Forms) {
+            if (ErrorLine == 0 ? Forms.size() == 1
+                               : First + std::int64_t(form.line) - 1 == ErrorLine) {
+                return keyOf(Code, form);
+            }
+        }
+        return {};
     }
 
     // --- evaluation
@@ -1249,14 +1422,8 @@ class Server {
                        {"file", bencode::Value(doc.text)},
                        {"file-path", bencode::Value(path)}};
         } else {
-            const json::Object* where = argument->getObject("range");
-            const std::size_t begin = offsetIn(doc, where ? where->getObject("start") : nullptr);
-            const std::size_t end = offsetIn(doc, where ? where->getObject("end") : nullptr);
+            const auto [begin, end] = evalRange(doc, *argument);
             const auto form = forms::at(doc.text, begin);
-            if (form) {
-                pending.key = formKey(
-                    std::string_view(doc.text).substr(form->begin, form->end - form->begin));
-            }
             std::string code;
             std::int64_t line = 1;
             if (isSelection(doc.text, begin, end)) {
@@ -1276,7 +1443,7 @@ class Server {
                        {"file", bencode::Value(path)},
                        {"line", bencode::Value(line)}};
         }
-        if (!connect(path, false)) {
+        if (!connect(path)) {
             return false;
         }
         message["session"] = bencode::Value(m_link->session);
@@ -1292,57 +1459,128 @@ class Server {
         return answersLater;
     }
 
-    // Makes sure there is a connection to the extempore for a file at Path.
-    // If there is none to be had, a command says so to the user; a question
-    // asked on the user's behalf (Quiet) doesn't, and isn't asked again for a
-    // few seconds.
-    bool connect(const std::string& Path, bool Quiet) {
-        const std::uint16_t port = nrepl::client::findPort(m_target.port, Path);
-        if (m_link && m_link->alive && m_link->port == port && m_link->host == m_target.host) {
-            return true;
+    // What an extempore.eval is of: its range, or lines, the first and last
+    // line of a selection counted from 1, as an editor's own commands have
+    // them. Several lines are taken whole; one is a cursor.
+    std::pair<std::size_t, std::size_t> evalRange(const Document& Doc,
+                                                  const json::Object& Argument) const {
+        if (const json::Array* lines = Argument.getArray("lines"); lines && lines->size() == 2) {
+            const auto line = [&](std::size_t I) {
+                return std::size_t(
+                    std::max<std::int64_t>((*lines)[I].getAsInteger().value_or(1), 1));
+            };
+            const std::size_t begin = forms::offsetOf(Doc.text, line(0), 1);
+            return {begin, line(1) > line(0)
+                               ? endOfLine(Doc.text, forms::offsetOf(Doc.text, line(1), 1))
+                               : begin};
         }
-        const auto now = std::chrono::steady_clock::now();
-        if (Quiet && now - m_lastFailure < std::chrono::seconds(3)) {
-            return false;
-        }
-        if (m_link) {
-            m_link->connection.shutdown();  // its reader thread ends
-        }
-        const auto link = std::make_shared<Link>();
-        link->host = m_target.host;
-        link->port = port;
-        const std::string where = link->host + ":" + std::to_string(port);
-        if (const std::string why = link->connection.open(link->host, port); !why.empty()) {
-            m_link.reset();
-            m_lastFailure = now;
-            if (!Quiet) {
-                showMessage(Error, "no extempore to talk to: no nREPL server at " + where + " (" +
-                                       why + ")");
-            }
-            return false;
+        const json::Object* where = Argument.getObject("range");
+        return {offsetIn(Doc, where ? where->getObject("start") : nullptr),
+                offsetIn(Doc, where ? where->getObject("end") : nullptr)};
+    }
+
+    // Opens a connection to an extempore, with a session on its process. Sets
+    // Why if there is none to be had. It can take a while (an extempore which
+    // is starting answers once its libraries are loaded).
+    static std::shared_ptr<Link> dial(const nrepl::client::Target& To, std::uint16_t Port,
+                                      std::string& Why) {
+        auto link = std::make_shared<Link>();
+        link->host = To.host;
+        link->port = Port;
+        const std::string where = link->host + ":" + std::to_string(Port);
+        if (const std::string why = link->connection.open(link->host, Port); !why.empty()) {
+            Why = "no extempore to talk to: no nREPL server at " + where + " (" + why + ")";
+            return nullptr;
         }
         bencode::Dict clone{{"op", bencode::Value("clone")}};
-        if (!m_target.process.empty()) {
-            clone["extempore/process"] = bencode::Value(m_target.process);
+        if (!To.process.empty()) {
+            clone["extempore/process"] = bencode::Value(To.process);
         }
         bencode::Dict reply;
         if (!link->connection.request(std::move(clone), reply) ||
             bencode::findString(reply, "new-session").empty()) {
-            m_link.reset();
-            m_lastFailure = now;
             const auto err = bencode::findString(reply, "err");
-            if (!Quiet) {
-                showMessage(Error, err.empty() ? "the extempore at " + where + " gave no session"
-                                               : trimmed(err));
-            }
-            return false;
+            Why = err.empty() ? "the extempore at " + where + " gave no session" : trimmed(err);
+            return nullptr;
         }
         link->session = std::string(bencode::findString(reply, "new-session"));
-        link->editorId = link->connection.send(bencode::Dict{
+        return link;
+    }
+
+    // Takes up a connection: offers its extempore our buffers and listens to
+    // it. Nothing has been evaluated in it that we know of.
+    void adopt(const std::shared_ptr<Link>& Link_) {
+        if (m_link) {
+            m_link->connection.shutdown();  // its reader thread ends
+        }
+        m_link = Link_;
+        m_link->editorId = m_link->connection.send(bencode::Dict{
             {"op", bencode::Value("extempore/editor")}, {"name", bencode::Value(m_target.client)}});
-        m_link = link;
-        std::thread([this, link] { readFrom(link); }).detach();
+        std::thread([this, Link_] { readFrom(Link_); }).detach();
+        forgetEvaluated();
+    }
+
+    void forgetEvaluated() {
+        if (!m_evaluated.clean.empty() || !m_evaluated.failed.empty()) {
+            m_evaluated = {};
+            showEvaluated();
+        }
+    }
+
+    bool connected(std::uint16_t Port) const {
+        return m_link && m_link->alive && m_link->port == Port && m_link->host == m_target.host;
+    }
+
+    // Makes sure there is a connection to the extempore for a file at Path,
+    // and tells the user if there is none to be had.
+    bool connect(const std::string& Path) {
+        const std::uint16_t port = nrepl::client::findPort(m_target.port, Path);
+        if (connected(port)) {
+            return true;
+        }
+        std::string why;
+        const auto link = dial(m_target, port, why);
+        if (!link) {
+            showMessage(Error, why);
+            return false;
+        }
+        adopt(link);
         return true;
+    }
+
+    // The finder thread: while a file is open and there is no extempore, looks
+    // for one, so that one which starts after the editor, or starts again,
+    // has its buffers and can say what is evaluated. It dials without holding
+    // m_mutex, so the editor never waits for it.
+    void keepConnected() {
+        std::unique_lock<std::mutex> lock(m_mutex);
+        for (;;) {
+            if (!m_documents.empty() && !(m_link && m_link->alive)) {
+                const nrepl::client::Target target = m_target;
+                std::vector<std::string> paths;
+                paths.reserve(m_documents.size());
+                for (const auto& document : m_documents) {
+                    paths.push_back(pathFromUri(document.first));
+                }
+                lock.unlock();
+                std::set<std::uint16_t> ports;
+                for (const auto& path : paths) {
+                    ports.insert(nrepl::client::findPort(target.port, path));
+                }
+                std::shared_ptr<Link> link;
+                for (const std::uint16_t port : ports) {
+                    std::string why;
+                    link = link ? link : dial(target, port, why);
+                }
+                lock.lock();
+                if (link && !(m_link && m_link->alive)) {
+                    adopt(link);
+                }
+            }
+            m_looking = false;
+            m_answered.notify_all();
+            m_wake.wait_for(lock, std::chrono::seconds(1));
+        }
     }
 
     // The reader thread of one connection: every message extempore sends.
@@ -1352,7 +1590,11 @@ class Server {
             const std::lock_guard<std::mutex> lock(m_mutex);
             const auto id = bencode::findString(message, "id");
             if (!id.empty() && id == Link_->editorId) {
-                bufferRequest(Link_, message);
+                if (bencode::find(message, "extempore/evaluated")) {
+                    evalEnded(message);
+                } else {
+                    bufferRequest(Link_, message);
+                }
                 continue;
             }
             if (const auto query = Link_->queries.find(id); query != Link_->queries.end()) {
@@ -1392,6 +1634,9 @@ class Server {
         const std::lock_guard<std::mutex> lock(m_mutex);
         Link_->alive = false;
         m_answered.notify_all();
+        if (m_link == Link_) {
+            forgetEvaluated();  // it has gone, with whatever was evaluated
+        }
         if (!Link_->pending.empty()) {
             bool told = false;
             for (auto& [id, pending] : Link_->pending) {
@@ -1523,78 +1768,50 @@ class Server {
         edit.link->connection.send(std::move(reply));
     }
 
-    // An evaluation is done: tell the user, and mark or clear its form.
+    // An evaluation of ours is done: tell the user. What becomes of its forms'
+    // marks is evalEnded's.
     void finished(Pending& Eval) {
-        if (!trimmed(Eval.out).empty() && !Eval.request) {
-            notify("window/logMessage",
-                   json::Object{{"type", int(Log)}, {"message", json::fixUTF8(Eval.out)}});
-        }
-        // err alone is a warning, and the evaluation worked
-        const bool failed = Eval.failed;
-        const auto found = m_documents.find(Eval.uri);
-        Document* doc = found == m_documents.end() ? nullptr : &found->second;
-        if (doc && Eval.whole) {
-            doc->failed.clear();
-            // the error names the line its form starts on
-            if (failed && Eval.errorLine > 0) {
-                for (const auto& form : forms::topLevel(doc->text)) {
-                    if (std::int64_t(form.line) == Eval.errorLine) {
-                        Eval.key = formKey(
-                            std::string_view(doc->text).substr(form.begin, form.end - form.begin));
-                    }
-                }
-            }
-        }
         if (Eval.request) {
-            if (failed && Eval.message.empty()) {
+            if (Eval.failed && Eval.message.empty()) {
                 Eval.message = trimmed(Eval.err);
             }
             // the buffer's failing form, for the client to show the error at
-            if (doc && Eval.whole && failed && Eval.errorLine > 0) {
-                for (const auto& form : forms::topLevel(doc->text)) {
+            const auto found = m_documents.find(Eval.uri);
+            if (found != m_documents.end() && Eval.whole && Eval.failed && Eval.errorLine > 0) {
+                const Document& doc = found->second;
+                for (const auto& form : forms::topLevel(doc.text)) {
                     if (std::int64_t(form.line) == Eval.errorLine) {
-                        Eval.range = range(*doc, form.begin, form.end);
+                        Eval.range = range(doc, form.begin, form.end);
                     }
                 }
             }
             answer(Eval);
+            return;
+        }
+        if (!trimmed(Eval.out).empty()) {
+            notify("window/logMessage",
+                   json::Object{{"type", int(Log)}, {"message", json::fixUTF8(Eval.out)}});
         }
         if (Eval.interrupted) {
-            if (!Eval.request) {
-                showMessage(Warning, "interrupted");
-            }
-        } else if (failed) {
+            showMessage(Warning, "interrupted");
+            return;
+        }
+        if (Eval.failed) {
             // the message alone where the server gives one: the report around
             // it says where, which the diagnostic's own place already does
-            std::string report = trimmed(Eval.message.empty() ? Eval.err : Eval.message);
-            if (report.empty()) {
-                report = "the evaluation failed";
-            }
-            if (!Eval.request) {
-                showMessage(Error, firstLine(report));
-            }
-            if (doc && !Eval.key.empty()) {
-                doc->failed[Eval.key] = report;
-            }
-        } else {
-            std::string summary = firstLine(Eval.out);
-            for (const auto& value : Eval.values) {
-                summary += (summary.empty() ? "=> " : "  => ") + value;
-            }
-            if (const std::string warned = trimmed(Eval.err); !warned.empty()) {
-                summary = firstLine(warned) + (summary.empty() ? "" : "  " + summary);
-                if (!Eval.request) {
-                    showMessage(Warning, summary);
-                }
-            } else if (!Eval.request) {
-                showMessage(Info, summary.empty() ? "evaluated" : summary);
-            }
-            if (doc && !Eval.key.empty()) {
-                doc->failed.erase(Eval.key);
-            }
+            const std::string report = firstLine(Eval.message.empty() ? Eval.err : Eval.message);
+            showMessage(Error, report.empty() ? "the evaluation failed" : report);
+            return;
         }
-        if (doc) {
-            publishDiagnostics(Eval.uri);
+        std::string summary = firstLine(Eval.out);
+        for (const auto& value : Eval.values) {
+            summary += (summary.empty() ? "=> " : "  => ") + value;
+        }
+        // err alone is a warning, and the evaluation worked
+        if (const std::string warned = firstLine(Eval.err); !warned.empty()) {
+            showMessage(Warning, warned + (summary.empty() ? "" : "  " + summary));
+        } else {
+            showMessage(Info, summary.empty() ? "evaluated" : summary);
         }
     }
 
@@ -1637,17 +1854,22 @@ class Server {
     bool m_utf8 = false;
     bool m_applyEdit = false;       // the editor makes edits we ask for,
     bool m_versionedEdits = false;  // and ones against a version of a document
+    bool m_refreshHints = false;    // and asks again for its hints if told to
     bool m_evalResults = false;
     bool m_shutdown = false;
     // Guards everything below; the reader threads take it for each message.
     std::mutex m_mutex;
     std::condition_variable m_answered;  // a Query has its reply
-    std::chrono::steady_clock::time_point m_lastFailure{};
     std::mutex m_outMutex;
     std::map<std::string, Document> m_documents;  // by URI
+    Evaluated m_evaluated;
     std::shared_ptr<Link> m_link;
+    bool m_finding = false;          // keepConnected is running
+    bool m_looking = false;          // and is about to look for a file just opened
+    std::condition_variable m_wake;  // a file was opened
     std::map<std::string, Edit, std::less<>> m_edits;  // by the id of our request
     std::int64_t m_editsAsked = 0;
+    std::int64_t m_refreshes = 0;
 };
 
 }  // namespace
@@ -1658,7 +1880,10 @@ int run(const nrepl::client::Target& Defaults) {
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
-    return Server(Defaults).run();
+    // Never destroyed: its threads may be in the middle of something as the
+    // process ends.
+    auto* server = new Server(Defaults);
+    return server->run();
 }
 
 }  // namespace extemp::lsp
