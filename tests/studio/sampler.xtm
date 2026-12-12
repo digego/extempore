@@ -25,6 +25,27 @@
 (xtmtest-result (test_sampler_choke 1.0 0.03) 1 "a-choke-shortens-a-long-release")
 (xtmtest-result (test_sampler_choke 0.01 0.01) 1 "a-choke-keeps-a-quicker-release")
 
+;; A sample with no period near its note's (a slow sine under a high key):
+;; its autocorrelation falls almost in a line across the lags searched, and
+;; the peak of a parabola through three points of a line can be anywhere.
+;; The loop must still be a stretch of the sample.
+(bind-func test_sampler_loop_without_period
+  (lambda ()
+    (let ((n:i64 132300)
+          (ab (AudioBuffer n 1 44100.0))
+          (data (AudioBuffer_data ab))
+          (out:i64* (alloc 4))
+          (i:i64 0))
+      (dotimes (i n)
+        (pset! data i (convert (* 0.5 (sin (/ (* 6.283185307179586 (convert i double)) 2000.0))) SAMPLE)))
+      (pfill! out 0 0 0 0)
+      (sampler_find_loop ab 1244.5 0 out)
+      (if (and (>= (pref out 0) 0) (<= (pref out 1) n) (> (- (pref out 1) (pref out 0)) 1000))
+          1
+          (begin (printf "    loop from %lld to %lld\n" (pref out 0) (pref out 1)) 0)))))
+
+(xtmtest-result (test_sampler_loop_without_period) 1 "a-loop-is-a-stretch-of-the-sample-whatever-its-period")
+
 ;; A sampler only specifies the defaults it changes, in any order.
 (def-instrument sampletest
   "a sampler without any recordings"

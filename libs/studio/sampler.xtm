@@ -713,7 +713,11 @@ sample has no steady part long enough"
               (set! rho (/ exy (sqrt (+ (* exx eyy) 1.0e-20))))
               (if (> rho best)
                   (begin (set! best rho) (set! bestlag lag) void)))
-            ;; refine to a fraction of a frame by a parabola through the peak
+            ;; refine to a fraction of a frame by a parabola through the peak.
+            ;; Only where the best lag is one: a sample with no period near
+            ;; the note's has its best lag at the edge of those searched, and
+            ;; there the three points can lie almost in a line, which puts
+            ;; the parabola's peak anywhere, below zero included.
             (set! p (convert bestlag double))
             (set! rm 0.0)
             (set! r0 0.0)
@@ -733,7 +737,7 @@ sample has no steady part long enough"
               (if (= m 0) (set! rm rho))
               (if (= m 1) (set! r0 rho))
               (if (= m 2) (set! rp rho)))
-            (if (> (fabs (+ (- rm (* 2.0 r0)) rp)) 1.0e-9)
+            (if (and (>= r0 rm) (>= r0 rp) (> (fabs (+ (- rm (* 2.0 r0)) rp)) 1.0e-9))
                 (set! p (+ p (/ (* 0.5 (- rm rp)) (+ (- rm (* 2.0 r0)) rp)))))
             ;; the loop is about 1.5 seconds, or less in a short sample
             (set! target (convert (* 1.5 sr) i64))
