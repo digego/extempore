@@ -189,7 +189,7 @@ An editor with semantic highlighting shows what is running where it is written:
   `(note '(c2 ~ c2 c3))`, and with it the step of `(vel '(0.7 1))` the note took
   its velocity from. A sequence with a name of its own,
   `(define chords '#(...))`, is lit where it is defined
-- the `play` or `mplay` of each note while it sounds, in a temporal recursion or
+- the `play`, `play-on` or `mplay` of each note while it sounds, in a temporal recursion or
   any other function: of several, the ones whose `if` came up this time
 - the name again, for an instant, on the beat of each callback, or as a pattern
   plays a note with no steps to light

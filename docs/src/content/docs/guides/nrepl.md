@@ -144,7 +144,7 @@ scheduled: `extempore/event` is its name, and `in` and `lasts` are how long
 until it happens and how long it goes on for, in microseconds. A note of a
 studio pattern has `steps`, a list of the steps it came from, each a list of a
 quoted sequence's atoms (a string, with a space between them) and the number of
-one of them, from 0. A note played by `play` or `mplay` has an empty name and one
+one of them, from 0. A note played by `play`, `play-on` or `mplay` has an empty name and one
 step: the atoms of the call, and 0. Telemetry needn't be running. An editor which falls behind
 misses some.
 

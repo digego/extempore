@@ -302,14 +302,14 @@
   (define (atoms x)
     (cond ((null? x) '())
           ((vector? x) (atoms (vector->list x)))
-          ((and (pair? x) (eq? (car x) 'quote)) (atoms (cdr x)))
+          ((and (pair? x) (memq (car x) (list 'quote #_quote))) (atoms (cdr x))) ; 'x is read as (#_quote x)
           ((pair? x) (append (atoms (car x)) (atoms (cdr x))))
           (else (list " " (object->string x)))))
   (let ((text (atoms form)))
     (if (pair? text)
         (sys:telemetry-note (apply string-append (cdr text)) time duration))))
 
-;; For a macro which plays a note, as play and mplay do: the code for it, which
+;; For a macro which plays a note, as play, play-on and mplay do: the code for it, which
 ;; also says so if anyone wants to know. (code time duration) is the code which
 ;; plays it, and is given the two to use, each evaluated once.
 (define (telemetry:note-code form time duration code)

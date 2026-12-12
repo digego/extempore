@@ -1267,7 +1267,7 @@ class Running(unittest.TestCase):
         self.editor.open(
             "(define kit 'a-drumkit)\n"
             "(define (hits beat dur n)\n"
-            "  (play kit 36 80 1/4)\n"
+            "  (play-on 'drums 36 80 1/4)\n"
             "  (if (= (modulo beat 2) 1) (play kit 38 80 (* .5 dur)))\n"
             "  (if (> n 0)\n"
             "      (callback (*metro* (+ beat (* .5 dur))) 'hits (+ beat dur) dur (- n 1))))\n"
@@ -1284,7 +1284,7 @@ class Running(unittest.TestCase):
         self.evaluate(1, 2, 7)
         seen = self.editor.watch(6)
         names = [at for at, r in seen if (1, 9, "hits", STRUCK) in r]
-        kicks = [at for at, r in seen if (2, 3, "play", STEP) in r]
+        kicks = [at for at, r in seen if (2, 3, "play-on", STEP) in r]
         snares = [at for at, r in seen if (3, 29, "play", STEP) in r]
         self.assertEqual({line for _at, r in seen for line, *_ in r}, {1, 2, 3})
 
