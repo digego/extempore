@@ -423,6 +423,21 @@ pointer telemetryEvent(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
+// (sys:telemetry-note call time duration): tells the editors which want events
+// that a note played by a call is to sound. The call is its atoms, with a space
+// between them.
+pointer telemetryNote(scheme* Scheme, pointer Args) {
+    const int64_t time = argFrames(Scheme, Args, 2);
+    const int64_t duration = argFrames(Scheme, Args, 3);
+    if (nrepl::editorsWantEvents()) {
+        nrepl::tellEditors({{},
+                            telemetry::secondsUntil(time),
+                            double(duration) / double(univ::SAMPLE_RATE),
+                            {{argString(Scheme, Args, 1), 0}}});
+    }
+    return Scheme->T;
+}
+
 }  // namespace
 
 std::span<const FFIEntry> telemetryDefs() {
@@ -433,6 +448,7 @@ std::span<const FFIEntry> telemetryDefs() {
         FFI_DEF("sys:telemetry-wanted?", telemetryWanted, 0, 0, false),
         FFI_DEF("sys:telemetry-send", telemetrySend, 1, 0, true),
         FFI_DEF("sys:telemetry-event", telemetryEvent, 4, 0, true),
+        FFI_DEF("sys:telemetry-note", telemetryNote, 3, 0, false),
     };
     return defs;
 }

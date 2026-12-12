@@ -295,11 +295,46 @@
                         (#_object->string arg #t 100)))
                   args))))
 
+;; A note which is played by a call: an editor lights the call while the note
+;; sounds. The call is found in the code by its atoms, so `form' is the whole of
+;; it, as written.
+(define (telemetry:note form time duration)
+  (define (atoms x)
+    (cond ((null? x) '())
+          ((vector? x) (atoms (vector->list x)))
+          ((and (pair? x) (eq? (car x) 'quote)) (atoms (cdr x)))
+          ((pair? x) (append (atoms (car x)) (atoms (cdr x))))
+          (else (list " " (object->string x)))))
+  (let ((text (atoms form)))
+    (if (pair? text)
+        (sys:telemetry-note (apply string-append (cdr text)) time duration))))
+
+;; For a macro which plays a note, as play and mplay do: the code for it, which
+;; also says so if anyone wants to know. (code time duration) is the code which
+;; plays it, and is given the two to use, each evaluated once.
+(define (telemetry:note-code form time duration code)
+  (if (sys:telemetry-wanted?)
+      ;; not gensyms, which are never freed: this is for every note
+      `(let* ((telemetry:at ,time) (telemetry:lasts ,duration))
+         (telemetry:note ',form telemetry:at telemetry:lasts)
+         ,(code 'telemetry:at 'telemetry:lasts))
+      (code time duration)))
+
 ;; A callback which names its function with a symbol is an event under that
-;; name, due when it runs. A piece whose callbacks run ahead of what they are
-;; for can redefine telemetry:callback-due to return the time a display should
-;; draw each one at.
-(define (telemetry:callback-due time args) time)
+;; name, at the time this returns. A temporal recursion usually calls itself
+;; back a little ahead of its beat, and passes the beat first:
+;;
+;;   (callback (*metro* (+ beat (* .5 dur))) 'bass (+ beat dur) dur)
+;;
+;; so if the first argument is a beat which comes after the callback, and no
+;; further after it than the callback is from now, it is due on that beat. If
+;; not, it is when the callback runs. A piece with some other way of doing it
+;; can redefine this.
+(define (telemetry:callback-due time args)
+  (if (and (pair? args) (real? (car args)) (defined? '*metro*))
+      (let ((beat (*metro* (car args))))
+        (if (<= time beat (- (* 2 time) (now))) beat time))
+      time))
 
 ;; An error in here mustn't cost the callback it is reporting.
 (define (telemetry:callback time name args)

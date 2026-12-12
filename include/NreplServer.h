@@ -38,11 +38,12 @@ void removePortFile();
 // pattern's note is known before its time, so an editor hears of it with the
 // time to go and can be on time itself.
 struct Event {
-    std::string_view name;
-    double in = 0.0;     // seconds from now
-    double lasts = 0.0;  // seconds, or 0 for one which just happens
+    std::string_view name;  // empty for a note, which has only the call that plays it
+    double in = 0.0;        // seconds from now
+    double lasts = 0.0;     // seconds, or 0 for one which just happens
     // the steps of a pattern it came from: a quoted sequence, as its atoms
-    // with a space between them, and which of them this is, from 0
+    // with a space between them, and which of them this is, from 0. For a note,
+    // the atoms of the call, and 0.
     std::vector<std::pair<std::string_view, std::int64_t>> steps;
 };
 
