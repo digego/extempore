@@ -231,6 +231,7 @@ if(Python3_Interpreter_FOUND)
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/lsp
         ENVIRONMENT "EXTEMPORE_BIN=$<TARGET_FILE:extempore>"
         TIMEOUT ${EXTEMPORE_PYTHON_TEST_TIMEOUT}
+        RUN_SERIAL TRUE  # it times what is shown as it runs
         LABELS lsp)
 endif()
 

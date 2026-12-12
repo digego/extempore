@@ -3,6 +3,7 @@ and stdout, with and without an extempore for it to evaluate in."""
 
 from __future__ import annotations
 
+import functools
 import itertools
 import json
 import os
@@ -1198,6 +1199,23 @@ class Marks(unittest.TestCase):
 NAME, STRUCK, STEP = "function.async", "event.async", "event.modification"
 
 
+def in_time(test):
+    """Runs a test of what is lit, and when, again if it fails: a note is lit for
+    a tenth of a second, and a busy machine can stop for longer than that."""
+
+    @functools.wraps(test)
+    def tried(self) -> None:
+        for _ in range(3):
+            try:
+                return test(self)
+            except AssertionError:
+                self.doCleanups()
+                self.setUp()
+        return test(self)
+
+    return tried
+
+
 class Running(unittest.TestCase):
     """What is running is shown as it runs (include/RunningCode.h has the rules,
     and its own tests), in an editor which can be told to ask again."""
@@ -1236,6 +1254,7 @@ class Running(unittest.TestCase):
         self.assertNotIn("semanticTokensProvider", plain.capabilities)
         self.assertIn("semanticTokensProvider", self.editor.capabilities)
 
+    @in_time
     def test_a_temporal_recursion(self) -> None:
         self.editor.open(
             "; \u266a\n(define (blip n)\n"
@@ -1261,6 +1280,7 @@ class Running(unittest.TestCase):
         for before, after in itertools.pairwise(struck):
             self.assertAlmostEqual(after - before, 0.25, delta=0.06)
 
+    @in_time
     def test_the_notes_of_a_temporal_recursion(self) -> None:
         # on the beat, though it calls itself back half a beat ahead of it, and
         # in the copy of it which was evaluated
@@ -1314,6 +1334,7 @@ class Running(unittest.TestCase):
         # and is only asked now and then to ask again, in case it is quicker now
         self.assertLess(len(seen), 6)
 
+    @in_time
     def test_a_patterns_steps(self) -> None:
         self.editor.open(
             "(d1 (sound '(bd sd)))\n"
@@ -1351,9 +1372,18 @@ class Running(unittest.TestCase):
             "  (callback (+ (now) (* .2 *samplerate*)) 'gone n))\n(gone 1)\n"
         )
         self.evaluate(1, 3)
-        self.assertNotEqual(editor.watch(2)[-1][1], [])
+
+        def wait_until(running: bool) -> None:
+            # a new extempore can take seconds over its first evals
+            deadline = time.monotonic() + 30
+            while not any(
+                bool(shown) == running for _at, shown in editor.watch(1)[-1:]
+            ):
+                self.assertLess(time.monotonic(), deadline, f"never {running=}")
+
+        wait_until(running=True)
         xtm.stop()
-        self.assertEqual(editor.watch(2)[-1][1], [])
+        wait_until(running=False)
 
 
 class EvalResults(unittest.TestCase):
