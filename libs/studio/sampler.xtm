@@ -885,14 +885,20 @@ otherwise the quietest"
                 (begin (set! best i) (set! quietest (tref s 13))))))
       (pref-ptr slots best))))
 
+(bind-func static sampler_release_slot
+  "Start a release, keeping any quicker fade already in progress."
+  (lambda (s:SamplerSlot* seconds:SAMPLE)
+    (let ((coeff (sampler_release_coeff seconds)))
+      (if (or (< (tref s 14) SAMPLER_RELEASE) (< coeff (tref s 17)))
+          (begin
+            (tset! s 14 SAMPLER_RELEASE)
+            (tset! s 17 coeff)))
+      void)))
+
 (bind-func static sampler_choke
   "fade a slot out quickly"
   (lambda (s:SamplerSlot*)
-    (let ((fast (sampler_release_coeff SAMPLER_CHOKE_SECONDS)))
-      (tset! s 14 SAMPLER_RELEASE)
-      (if (or (< (tref s 17) fast) (= (tref s 17) 0.0))
-          (tset! s 17 fast))
-      void)))
+    (sampler_release_slot s SAMPLER_CHOKE_SECONDS)))
 
 (bind-func static sampler_start_region
   "start region r in slot s, for the note the voice v is playing"
@@ -1106,20 +1112,11 @@ one-shots. A forced release (the length parameter) takes `release` seconds;
 otherwise a region's own ampeg_release applies if it's longer."
   (lambda (slots:SamplerSlot* note:i64 release:SAMPLE force:i1)
     (let ((s:SamplerSlot* null)
-          (coeff:SAMPLE 0.0)
           (i:i64 0))
       (dotimes (i SAMPLER_SLOTS)
         (set! s (pref-ptr slots i))
         (if (and (tref s 0) (= (tref s 1) note) (or force (<> (tref s 8) SAMPLER_ONE_SHOT)))
-            (begin
-              (set! coeff (sampler_release_coeff (if force release (max release (tref s 16)))))
-              ;; a slot already fading keeps the quicker of its fade and this one
-              (if (or (< (tref s 14) SAMPLER_RELEASE) (< coeff (tref s 17)))
-                  (begin
-                    (tset! s 14 SAMPLER_RELEASE)
-                    (tset! s 17 coeff)
-                    void))
-              void)))
+            (sampler_release_slot s (if force release (max release (tref s 16))))))
       void)))
 
 (bind-func sampler_voice_c

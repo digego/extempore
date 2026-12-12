@@ -1,0 +1,26 @@
+;;; tests/studio/sampler.xtm -- sample playback and envelopes
+
+(sys:load "libs/studio/sampler.xtm" 'quiet)
+
+;; Hold the read head on a constant sample so we can measure the release
+;; directly. A choke should take at most 30 ms to drop 60 dB, even if the
+;; sample is already fading.
+(bind-func test_sampler_choke
+  (lambda (release:SAMPLE seconds:SAMPLE)
+    (let ((s:SamplerSlot* (alloc))
+          (data:SAMPLE* (alloc 4))
+          (out:SAMPLE* (alloc 2))
+          (i:i64 0))
+      (pfill! data 1.0 1.0 1.0 1.0)
+      (tfill! s #t 1 data 1 1 4.0 1.0 0.0 0 0.0 4.0 1.0 1.0 1.0
+              SAMPLER_RELEASE 0.0 0.0 (sampler_release_coeff release) 0)
+      (sampler_choke s)
+      (dotimes (i (convert (* seconds SRf) i64))
+        (pfill! out 0.0 0.0)
+        (sampler_slot_play s out 1.0 1.0))
+      (if (and (> (pref out 0) 0.00095) (< (pref out 0) 0.00105))
+          1
+          (begin (printf "    level after choke: %f\n" (convert (pref out 0) double)) 0)))))
+
+(xtmtest-result (test_sampler_choke 1.0 0.03) 1 "a-choke-shortens-a-long-release")
+(xtmtest-result (test_sampler_choke 0.01 0.01) 1 "a-choke-keeps-a-quicker-release")
