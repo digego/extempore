@@ -33,6 +33,10 @@ extempore send --as claude --file set.xtm --buffer --line 42   # evaluate the fo
 Put `--as claude` on everything which evaluates. The display colours your evals
 by it, and each form you evaluate has `✓ claude` after it in their editor.
 
+Their editor also lights the steps of a studio pattern as they sound, for them
+and whoever is watching, if the sequence is written out: prefer
+`(note '(c2 ~ c2 c3))` to one which is built by a function or has `,` in it.
+
 - `--old` is text which is in the buffer exactly once; give enough of it.
 - `--append TEXT` adds a form at the end, in place of `--old` and `--new`.
 - `--send` evaluates the top-level forms the new text is in. Use it for every
