@@ -231,17 +231,28 @@ Anything about the note or its track can be patterned.
 | `dur`                                      | length in seconds                                       |
 | `nudge`                                    | seconds to shift the note later                         |
 | `gain` `pan`                               | the note's own level and place, on top of the track's   |
-| `(param 'name ...)`                        | any parameter of the track's instrument, for that note  |
+| `(param 'name ...)`                        | an instrument parameter (see below)                     |
 | `reverb` `delay` `lpf` `hpf` `lpq` `shape` | the rest of the track's mixer strip                     |
 | `crush` `coarse` `fold` `ringmod` `ringf`  | and its dirt                                            |
 
-`gain`, `pan` and an instrument's parameters belong to the note: they go to the
-voice which plays it, and the notes already sounding keep their own. So
-`(pan sine)` on a kit's hi-hats leaves the kick in the middle, and each note of
-a chord can have its own filter cutoff. The strip's filters, sends, `shape` and
-dirt are one for the whole track. `ctl` still sets a parameter for every voice at
-once, and `note-on` takes parameters for its one note:
-`(note-on 'bass 36 0.8 0.5 'cutoff 900 'pan 0.2)`.
+Give a note its own cutoff with `note-on` or `param`. The next note takes
+the track's cutoff, even if the first one is still ringing.
+
+```extempore
+(ctl 'bass 'cutoff 300)
+(note-on 'bass 36 0.8 0.5 'cutoff 900) ; 900 Hz for this note
+(note-on 'bass 43 0.8 0.5)             ; back to 300 Hz
+```
+
+A later `ctl` or `preset` changes the sound of every voice, including held
+notes. A note's `gain` and `pan` apply on top of the track's, so you can pan
+the hi-hats and leave the kick in the middle.
+
+Some controls affect the whole track. The organ has one rotary speaker, for
+example, so changing its speed on a note changes it for all the notes.
+`params` and editor completions mark these instrument controls `[shared]`.
+The strip's filters, sends and distortion also apply to the whole track.
+The delay and reverb sends glide over a few milliseconds when you change them.
 
 `sine`, `saw`, `tri`, `square`, `rand` and `perlin` are signals: patterns with a
 value at every moment, which run from 0 to 1 once per cycle. `between` stretches

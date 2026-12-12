@@ -200,6 +200,7 @@
 (xtmtest-result (studio:find-param 'lead 'cutoff) #f "no-alias-yet")
 (midi-controls 'lead '((cutoff 43) (resonance 44)))
 (xtmtest-result (studio:find-param 'lead 'cutoff) (studio:find-param 'lead 'cc43) "controller-by-name")
+(xtmtest-result (studio:find-note-param 'lead 'cutoff) (studio:find-param 'lead 'cc43) "a-controller-is-shared")
 (xtmtest-result (pair? (studio:find-param 'lead 'cc127)) #t "controller-by-number")
 ;; another track's names are its own
 (xtmtest-result (studio:param-name 'bass 'cutoff) 'cutoff "aliases-belong-to-a-track")

@@ -118,12 +118,12 @@
 
 ;; a pattern's pan and gain belong to its notes, and leave the track's alone
 (run_studio 2.0)
-(ctl 'bass 'pan 0.5 'gain 1.0)
+(ctl 'bass 'pan 0.5 'gain 1.0 'cutoff 550)
 (once (note '(c2 c3)) (sound 'bass) (pan 0.1) (gain 0.5) (param 'cutoff 700))
 (xtmtest-result (> (run_studio 0.6) 0.01) #t "a-pattern-with-pan-and-gain-plays")
 (xtmtest-result (studio:param-value 'bass 'pan) 0.5 "its-pan-is-not-the-track's")
 (xtmtest-result (studio:param-value 'bass 'gain) 1.0 "nor-is-its-gain")
-(xtmtest-result (studio:param-value 'bass 'cutoff) 700.0 "an-instrument-parameter-reaches-the-instrument-too")
+(xtmtest-result (studio:param-value 'bass 'cutoff) 550.0 "a-pattern-leaves-the-track-cutoff-alone")
 (xtmtest-result (studio:find-note-param 'bass 'lpf) (studio:find-param 'bass 'lpf) "the-strip's-filter-is-the-track's")
 (run_studio 2.0)
 
@@ -142,7 +142,7 @@
 ;; note-on can carry parameters, and can hold a note until its note-off
 (note-on 'bass 36 0.8 0.1 'cutoff 450)
 (run_studio 0.3)
-(xtmtest-result (studio:param-value 'bass 'cutoff) 450.0 "note-on-with-a-parameter")
+(xtmtest-result (studio:param-value 'bass 'cutoff) 550.0 "note-on-leaves-the-track-cutoff-alone")
 (run_studio 2.0)
 (note-on 'bass 36 0.8)
 (run_studio 2.0)
@@ -284,3 +284,12 @@
 ;; the path is the platform's own, so either separator
 (xtmtest-result (regex:match? (known "ctl" 'file) "libs[/\\\\]studio[/\\\\]api[.]xtm$") #t
                 "and-all-of-them-have-a-place")
+
+;; The chorus processes all the voices together.
+(track 'pad 'polysynth)
+(ctl 'pad 'cutoff 1200)
+(note-on 'pad 60 0.8 0.1 'chorus 2 'cutoff 456)
+(run_studio 0.2)
+(xtmtest-result (studio:param-value 'pad 'chorus) 2.0 "a-shared-effect-changes-for-the-track")
+(xtmtest-result (studio:param-value 'pad 'cutoff) 1200.0 "the-filter-belongs-to-the-note")
+(untrack 'pad)

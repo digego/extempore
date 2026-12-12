@@ -39,10 +39,15 @@ parameters, and an optional effect on their sum. The engine allocates voices,
 counts down note lengths and delivers parameter changes on the right frame. An
 instrument file says only what one voice sounds like.
 
-Each voice reads its own copy of the parameters. `ctl` changes every copy; a
-parameter sent with a note (from a pattern, or `note-on`) goes only to the voice
-which plays that note, so each note can have its own. The engine also gives each
-note a gain and a pan of its own, applied to whatever the voice puts out.
+Each voice starts with a copy of the track's settings. A parameter on a note
+overrides that copy alone. A later `ctl` changes the setting for every voice,
+including the ones already sounding. Each note also has its own gain and pan
+on top of the track's.
+
+For a control that affects the sum of the voices, put `shared` after its
+description, e.g. `(chorus 0.35 "stereo chorus on the output" shared)`.
+A change to that control on a note or in a pattern sets it for the whole track.
+`(params 'keys)` and editor completions show these controls as `[shared]`.
 
 ## Writing an instrument
 
@@ -163,9 +168,7 @@ buffers the instrument needs here or in the voice constructor.
 
 `(inst_voice_params inst i)` is voice `i`'s own copy of the parameters: make
 each voice with it, after setting the defaults. `(inst_params inst)` is the
-instrument's copy, which is what an effect on the summed voices should read. (A
-voice made with `(inst_params inst)` still works, but then a note's own
-parameters change every voice.)
+instrument's copy, which is what an effect on the summed voices should read.
 
 Three more things `<name>_make` can set:
 

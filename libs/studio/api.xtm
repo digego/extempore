@@ -30,7 +30,7 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; name -> (doc params presets sounds), where
-;;   params  is a list of (name index default doc)
+;;   params  is a list of (name index default doc shared?)
 ;;   presets is a list of (name (param value) ...)
 ;;   sounds  is a list of (name pitch), for instruments like drum kits whose
 ;;           notes are different sounds
@@ -300,8 +300,8 @@
 
 ;; where a parameter lives: (event-kind index), or #f if the track has no
 ;; parameter with that name
-(define studio:find-param
-  (lambda (track-name param)
+(define studio:resolve-param
+  (lambda (track-name param note?)
     (if (eq? track-name 'master)
         (let ((p (assoc param *studio:master-params*)))
           (if p (list studio:event-master-param (cadr p)) #f))
@@ -309,23 +309,21 @@
                (param (studio:param-name track-name param))
                (p (and instrument (assoc param (studio:instrument-params instrument)))))
           (if p
-              (list studio:event-inst-param (cadr p))
+              (list (if (and note? (not (list-ref p 4))) studio:event-note-param studio:event-inst-param) (cadr p))
               (let ((p (assoc param *studio:strip-params*)))
                 (if p (list studio:event-track-param (cadr p)) #f)))))))
 
-;; Where a parameter which comes with a note goes. An instrument's parameter
-;; goes to the voice which plays the note, and so do gain and pan: each note
-;; has its own, on top of the track's. The rest of the mixer strip (the
-;; filters, the sends, the dirt and mute) is one for the whole track.
+(define studio:find-param
+  (lambda (track-name param)
+    (studio:resolve-param track-name param #f)))
+
+;; Gain and pan apply on top of the strip. The rest of the strip and any
+;; shared instrument controls (e.g. a chorus on the sum) affect the track.
 (define studio:find-note-param
   (lambda (track-name param)
     (cond ((eq? param 'gain) (list studio:event-note-param studio:note-gain))
           ((eq? param 'pan) (list studio:event-note-param studio:note-pan))
-          (else
-           (let ((where (studio:find-param track-name param)))
-             (if (and where (= (car where) studio:event-inst-param))
-                 (list studio:event-note-param (cadr where))
-                 where))))))
+          (else (studio:resolve-param track-name param #t)))))
 
 (define studio:ctl-at
   (lambda (time track-name param value)
@@ -466,8 +464,7 @@
 (define *studio:samplerate* (integer->real *samplerate*))
 
 ;; seconds is the note's length, or #f for a note which is held until its
-;; note-off. params-and-values (name value name value ...) are parameters for
-;; this note alone: see studio:find-note-param.
+;; note-off. See studio:find-note-param for the scope of each parameter.
 (define studio:note-at
   (lambda (time track-name pitch velocity seconds . params-and-values)
     (let ((i (studio:track-index track-name)))
@@ -489,8 +486,9 @@
   (lambda (track-name pitch velocity . more)
     "Play a note on a track, now: pitch as a MIDI note number, velocity 0.0 to 1.0,
      and length in seconds: (note-on 'bass 36 0.8 0.5). Without a length the note is
-     held until (note-off 'bass 36). Names and values after that are parameters for
-     this note alone: (note-on 'bass 36 0.8 0.5 'cutoff 900)."
+     held until (note-off 'bass 36). Give a note its own settings with
+     (note-on 'bass 36 0.8 0.5 'cutoff 900). Shared controls and
+     strip settings other than gain and pan change the whole track."
     (if (and (pair? more) (number? (car more)))
         (apply studio:note-at (studio_now) track-name pitch velocity (car more) (cdr more))
         (apply studio:note-at (studio_now) track-name pitch velocity #f more))))
@@ -680,7 +678,7 @@
         (number->string (/ (round (* 10000.0 value)) 10000.0))
         (#_format #f "~A" value))))
 
-;; an instrument's parameters (name index default doc) as a set's values
+;; an instrument's parameters (name index default doc shared?) as a set's values
 (define studio:param-values
   (lambda (params)
     (map (lambda (p)
@@ -808,7 +806,8 @@
   "Describe an instrument, in its file: (def-instrument name \"one line describing
    it\" (params (param-name default \"what it does\") ...) (presets (preset-name
    (param-name value) ...) ...) (sounds (sound-name pitch) ...)). The presets and
-   sounds clauses are optional. For an instrument called acid with a parameter called
+   sounds clauses are optional. Add shared after a parameter's description if it
+   affects the whole track. For an instrument called acid with a parameter called
    cutoff, it defines the xtlang macro (acid_cutoff p), the value of cutoff in the
    parameter array p, the macro (acid_nparams), the number of parameters, and the
    function (acid_defaults p), which sets every parameter to its default. The file
@@ -822,12 +821,12 @@
          (prefixed (lambda (sym)
                      (string->symbol
                       (string-append prefix (regex:replace-all (symbol->string sym) "-" "_")))))
-         (indices (let loop ((i 0) (ps (clause 'params)) (acc '()))
-                    (if (null? ps) (reverse acc) (loop (+ i 1) (cdr ps) (cons i acc)))))
          (params (map (lambda (p i)
-                        (list (car p) i (* 1.0 (cadr p)) (if (null? (cddr p)) "" (caddr p))))
-                      (clause 'params)
-                      indices)))
+                        (let ((desc (if (null? (cddr p)) "" (caddr p)))
+                              (shared (and (pair? (cddr p)) (equal? (cdddr p) '(shared)))))
+                          (list (car p) i (* 1.0 (cadr p))
+                                (if shared (string-append "[shared] " desc) desc) shared)))
+                      (clause 'params) (range (length (clause 'params))))))
     (for-each (lambda (p)
                 (if (assoc (car p) *studio:strip-params*)
                     (studio:error name "can't have a parameter called" (car p)

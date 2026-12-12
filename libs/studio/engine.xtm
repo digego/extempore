@@ -235,9 +235,7 @@ Set the instrument's defaults before making its voices."
       void)))
 
 (bind-func inst_note_param
-  "set a parameter for the next note only: it goes to the voice which plays
-that note, and to the instrument, and the voices already sounding keep what
-they have. idx is a parameter's index, or NOTE_GAIN or NOTE_PAN."
+  "set a parameter on the voice playing the next note only. idx is a parameter's index, or NOTE_GAIN or NOTE_PAN."
   (lambda (inst:Inst* idx:i64 value:SAMPLE)
     (let ((n (tref inst 11)))
       (if (= idx NOTE_GAIN) (tset! inst 14 value))
@@ -314,8 +312,7 @@ they have. idx is a parameter's index, or NOTE_GAIN or NOTE_PAN."
             (dotimes (i size)
               (pset! p i (pref base i)))
             (dotimes (i (tref inst 11))
-              (pset! p (pref (tref inst 12) i) (pref (tref inst 13) i))
-              (pset! base (pref (tref inst 12) i) (pref (tref inst 13) i)))
+              (pset! p (pref (tref inst 12) i) (pref (tref inst 13) i)))
             ;; the note's gain and pan, by the same equal-power law as a
             ;; track's pan. A legato note glides to them; any other starts
             ;; with them.

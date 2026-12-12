@@ -97,9 +97,9 @@
     (param 'cutoff '(200 400 800 1600))
     (delay '(0 0 0 0.5)))
 
-;; gain, pan and the instrument's parameters belong to each note, so on a kit
-;; the hi-hats can move about while the kick stays in the middle (the filters,
-;; the sends and shape are one for the whole track)
+;; Each note has its own gain and pan, so the hi-hats can move about while
+;; the kick stays in the middle. The strip's filters, sends and shape affect
+;; the whole track, as do instrument controls marked [shared] in params.
 (d1 (stack (sound 'bd*2)
            (with (sound 'hh*8) (pan '(0.2 0.8)) (gain '(1 0.6)))))
 

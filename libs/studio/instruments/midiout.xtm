@@ -39,12 +39,12 @@
      (port -1 "which MIDI port: a slot in the studio's table of them (midi-track sets it)")
      (channel 1 "MIDI channel, 1 to 16")
      (offset 0.0 "seconds to hold every message back by")
-     (bend 0.0 "pitch bend, -1.0 to 1.0")
-     (program -1 "program number, 0 to 127 (-1: don't send one)")
+     (bend 0.0 "pitch bend, -1.0 to 1.0" shared)
+     (program -1 "program number, 0 to 127 (-1: don't send one)" shared)
      ,@(map (lambda (n)
               (list (string->symbol (string-append "cc" (number->string n)))
                     -1
-                    (string-append "controller " (number->string n) ", 0.0 to 1.0 (-1: not sent)")))
+                    (string-append "controller " (number->string n) ", 0.0 to 1.0 (-1: not sent)") 'shared))
             (range 128))))
  (interaction-environment))
 

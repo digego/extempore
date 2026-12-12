@@ -173,7 +173,7 @@
 (xtmtest-result (test_params_are_bounded) 0.5 "parameters-outside-the-table-are-ignored")
 
 ;; each voice has its own copy of the parameters. One set for a note goes to
-;; that note's voice (and the instrument); one set outright goes to them all.
+;; that note's voice. A ctl change reaches them all.
 (bind-func test_param_voice_c
   (lambda (p:SAMPLE*)
     (lambda (v:Voice* out:SAMPLE*)
@@ -214,7 +214,7 @@
          (* 100 (test_voice_param inst 0))
          (test_voice_param inst 1)))))
 
-(xtmtest-result (test_note_params) 255050005050 "a-note's-parameters-go-to-its-own-voice")
+(xtmtest-result (test_note_params) 255025002550 "a-note's-parameters-go-to-its-own-voice")
 
 (bind-func test_set_param_reaches_every_voice
   (lambda ()
