@@ -94,8 +94,10 @@ struct Outline {
     struct Call {
         std::size_t begin = 0;
         std::size_t end = 0;
-        std::string_view head;   // its first element, if that is a symbol,
-        std::string_view first;  // and its first argument, if that is one or a quoted one
+        std::string_view head;      // its first element, if that is a symbol,
+        std::string_view first;     // and its first argument, if that is one or a quoted one
+        std::size_t firstAtom = 0;  // which of the atoms are in it, however deep
+        std::size_t endAtom = 0;
     };
     struct Quoted {
         std::size_t begin = 0;
@@ -103,6 +105,7 @@ struct Outline {
     };
     std::vector<Call> calls;
     std::vector<Quoted> quoted;
+    std::vector<std::string_view> atoms;  // the whole text's
 };
 
 // Comments, and what #; comments out, aren't in it. Nor is a quoted list with

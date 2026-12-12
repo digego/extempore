@@ -541,7 +541,7 @@ Outline outline(std::string_view Text) {
                     frame.quoted = true;
                 } else {
                     frame.call = result.calls.size();
-                    result.calls.push_back({i, n, {}, {}});
+                    result.calls.push_back({i, n, {}, {}, result.atoms.size(), 0});
                 }
             }
             quoteNext = false;
@@ -557,6 +557,7 @@ Outline outline(std::string_view Text) {
             frames.pop_back();
             if (frame.call) {
                 result.calls[*frame.call].end = i;
+                result.calls[*frame.call].endAtom = result.atoms.size();
             }
             if (frame.quoted) {
                 if (whole && !data->atoms.empty()) {
@@ -581,6 +582,9 @@ Outline outline(std::string_view Text) {
             }
             const std::string_view atom = Text.substr(begin, i - begin);
             const Frame& in = frames.back();
+            if (!muted()) {
+                result.atoms.push_back(atom);
+            }
             if (muted()) {
                 // it says nothing
             } else if (data) {

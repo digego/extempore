@@ -751,13 +751,15 @@ class Server {
             const auto now = RunningCode::Clock::now();
             const auto change = m_running.advance(now);
             m_stale |= change == RunningCode::Change::Names ||
-                       (change == RunningCode::Change::Instant && promptly());
+                       (change == RunningCode::Change::Instant &&
+                        (promptly() || now - m_lastRefresh > SLOW_RETRY));
             if (m_refreshSent && now - *m_refreshSent > UNANSWERED) {
                 m_refreshSent.reset();  // the buffer may not be on show
             }
             if (m_stale && !m_refreshSent) {
                 m_stale = false;
                 m_refreshSent = now;
+                m_lastRefresh = now;
                 write(json::Object{{"id", "extempore/running/" + std::to_string(++m_refreshes)},
                                    {"method", "workspace/semanticTokens/refresh"}});
             }
@@ -1468,9 +1470,7 @@ class Server {
             }
             m_evaluated.clean[key] = client;
             m_evaluated.failed.erase(key);
-            if (names == definitions.end()) {
-                evaluatedAt(file, at, key);
-            }
+            evaluatedAt(file, at, key);
         }
         if (failed && !report.empty()) {
             if (const std::string key = failedForm(Message, code, forms, errorLine, first);
@@ -2048,6 +2048,7 @@ class Server {
     // until it is on time again.
     static constexpr std::chrono::milliseconds PROMPT{60};
     static constexpr int SLOW_ANSWERS = 3;
+    static constexpr std::chrono::seconds SLOW_RETRY{2};  // in case it isn't slow any more
     static constexpr std::chrono::milliseconds UNANSWERED{500};
 
     bool m_showsRunning = false;  // the editor can show it
@@ -2055,6 +2056,7 @@ class Server {
     std::condition_variable m_tick;  // there is something to show, or to wait for
     bool m_stale = false;            // what is shown has changed since it was asked for
     std::optional<RunningCode::Time> m_refreshSent;  // and not yet answered
+    RunningCode::Time m_lastRefresh;
     int m_slowAnswers = SLOW_ANSWERS;
 };
 

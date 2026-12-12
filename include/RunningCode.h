@@ -2,7 +2,8 @@
 
 // Which parts of the open buffers are running, for the language server to show
 // as they do: the name of each callback and pattern which is going, an instant
-// each time one happens, and the steps of a pattern which are sounding. The
+// each time one happens, and the steps of a pattern and the calls of play which
+// are sounding. The
 // extempore says what is about to happen (nrepl::Event); this keeps it until
 // its time and finds the code it was written as.
 //
@@ -50,10 +51,12 @@ class RunningCode {
     void closed(const std::string& Uri);
 
     // The form at [Begin, End) of a buffer has been evaluated: of several
-    // calls which start a pattern of the same name, the one which is running.
+    // definitions of a name, or calls which start a pattern of the same name,
+    // the one which is running.
     void evaluated(const std::string& Uri, std::size_t Begin, std::size_t End);
 
     // Name is to happen at At, from these steps of a pattern if it was one.
+    // With no name, it is a note: the one step is the call which plays it.
     void hear(std::string Name, Time At, std::chrono::duration<double> Lasts,
               std::vector<Step> Steps);
 
@@ -119,8 +122,14 @@ class RunningCode {
     std::vector<Lit> m_lit;
     std::map<std::string, Named, std::less<>> m_names;      // what has run
     std::map<std::string, Place, std::less<>> m_evaluated;  // name -> its call
+    std::map<std::string, Place, std::less<>> m_defined;    // name -> its definition
 
-    bool written(const std::vector<Step>& Steps) const;
+    bool written(const Event& Of) const;
+    static std::vector<std::string_view> notesIn(const Buffer& In, const std::string& Call);
+    // The definition of Name which was last evaluated, or else the last there is.
+    std::optional<Found> definitionOf(std::string_view Name) const;
+    // Whether what is at an offset is in a definition, and that one.
+    bool defines(const Buffer& In, std::size_t At) const;
     std::vector<Found> callsOf(std::string_view Name) const;
     std::optional<Found> find(const std::string& Name) const;
     std::optional<Found> bestCall(const std::string& Name, const std::vector<Step>& Steps) const;

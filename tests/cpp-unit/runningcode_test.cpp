@@ -66,6 +66,57 @@ TEST(RunningCode, ATemporalRecursionIsStruckEachTimeItRuns) {
     EXPECT_EQ(code.next(), std::nullopt);
 }
 
+TEST(RunningCode, OfSeveralDefinitionsTheLastEvaluated) {
+    std::string text = "(define (bass b) 1)\n(define (bass b) 2)\n(define (bass b) (bass 3))";
+    RunningCode code;
+    code.buffer(SET, text);
+    code.hear("bass", START, 0s, {});
+    code.advance(START);
+    // a file which is loaded ends with the last
+    EXPECT_EQ(drawn(code, text),
+              "(define (bass b) 1)\n(define (bass b) 2)\n(define ({bass} b) (bass 3))");
+    evaluate(code, text, "(define (bass b) 2)");
+    EXPECT_EQ(drawn(code, text),
+              "(define (bass b) 1)\n(define ({bass} b) 2)\n(define (bass b) (bass 3))");
+    text.insert(0, "; new\n");
+    code.buffer(SET, text);
+    EXPECT_EQ(drawn(code, text),
+              "; new\n(define (bass b) 1)\n(define ({bass} b) 2)\n(define (bass b) (bass 3))");
+}
+
+TEST(RunningCode, ANoteLightsTheCallWhichPlaysIt) {
+    const std::string text = "(define (kick beat)\n"
+                             "  (play kit 36 80 .5) ; (play kit 38 80 .5)\n"
+                             "  (if #t (play kit (if a '(38 40) 41) 80 1/2)))\n"
+                             "(define (kick beat) (play kit 38 80 1/2))";
+    RunningCode code;
+    code.buffer(SET, text);
+    evaluate(code, text, "(define (kick beat)\n");
+    code.hear("", START, 1s, {{"play kit 36 80 0.5", 0}});
+    code.hear("", START + 1s, 1s, {{"play kit if a 38 40 41 80 0.5", 0}});
+    EXPECT_EQ(code.advance(START), RunningCode::Change::Instant);
+    EXPECT_EQ(drawn(code, text), "(define (kick beat)\n"
+                                 "  (<play> kit 36 80 .5) ; (play kit 38 80 .5)\n"
+                                 "  (if #t (play kit (if a '(38 40) 41) 80 1/2)))\n"
+                                 "(define (kick beat) (play kit 38 80 1/2))");
+    EXPECT_EQ(code.next(), START + 800ms);
+    EXPECT_EQ(code.advance(START + 1s), RunningCode::Change::Instant);
+    EXPECT_EQ(drawn(code, text), "(define (kick beat)\n"
+                                 "  (play kit 36 80 .5) ; (play kit 38 80 .5)\n"
+                                 "  (if #t (<play> kit (if a '(38 40) 41) 80 1/2)))\n"
+                                 "(define (kick beat) (play kit 38 80 1/2))");
+    code.advance(START + 2s);
+    EXPECT_EQ(drawn(code, text), text);
+    // one which is commented out, or in a definition which another replaced,
+    // isn't what sounded; and one which isn't in a buffer changes nothing
+    code.hear("", START + 2s, 1s, {{"play kit 38 80 0.5", 0}});
+    code.hear("", START + 3s, 1s, {{"play kit 99 80 0.5", 0}});
+    code.advance(START + 2s);
+    EXPECT_EQ(drawn(code, text), text);
+    code.advance(START + 2900ms);
+    EXPECT_EQ(code.advance(START + 3s), RunningCode::Change::None);
+}
+
 TEST(RunningCode, ASlowLoopIsStillRunningBetweenTimes) {
     const std::string text = "(define (pad beat) beat)";
     RunningCode code;

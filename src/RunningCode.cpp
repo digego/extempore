@@ -91,6 +91,9 @@ void RunningCode::buffer(const std::string& Uri, std::string Text) {
     for (auto& entry : m_evaluated) {
         move(entry.second);
     }
+    for (auto& entry : m_defined) {
+        move(entry.second);
+    }
     for (auto& entry : m_names) {
         if (entry.second.place) {
             move(*entry.second.place);
@@ -118,6 +121,13 @@ void RunningCode::evaluated(const std::string& Uri, std::size_t Begin, std::size
     if (found == m_buffers.end()) {
         return;
     }
+    for (const auto& definition : found->second.definitions) {
+        if (definition.form.begin >= Begin && definition.form.end <= End) {
+            m_defined.insert_or_assign(std::string(definition.name),
+                                       Place{Uri, definition.form.begin});
+            return;  // what it calls hasn't been
+        }
+    }
     for (const auto& call : found->second.outline.calls) {
         if (const auto name = startedBy(call);
             call.begin >= Begin && call.end <= End && !name.empty()) {
@@ -137,7 +147,9 @@ void RunningCode::hear(std::string Name, Time At, std::chrono::duration<double> 
     std::ranges::sort(Steps);
     const auto repeated = std::ranges::unique(Steps);
     Steps.erase(repeated.begin(), repeated.end());
-    ++m_names[Name].coming;
+    if (!Name.empty()) {
+        ++m_names[Name].coming;
+    }
     m_coming.emplace(At, Event{std::move(Name), Lasts, std::move(Steps)});
 }
 
@@ -149,31 +161,35 @@ RunningCode::Change RunningCode::advance(Time Now) {
         Event event = std::move(m_coming.begin()->second);
         m_coming.erase(m_coming.begin());
 
-        Named& name = m_names[event.name];
-        --name.coming;
         const auto lasts = std::chrono::duration_cast<Clock::duration>(event.lasts);
-        if (name.last != at) {
-            const Clock::duration between = name.last ? at - *name.last : GRACE;
-            name.until = at + lasts + std::clamp<Clock::duration>(between, GRACE, LONGEST_GRACE);
-            name.last = at;
-        }
-        std::optional<Place> place = name.place;
-        if (event.steps.empty()) {
-            // with nothing to go by, it is the last call's
-            if (const auto last = m_evaluated.find(event.name); last != m_evaluated.end()) {
-                place = last->second;
+        if (!event.name.empty()) {
+            Named& name = m_names[event.name];
+            --name.coming;
+            if (name.last != at) {
+                const Clock::duration between = name.last ? at - *name.last : GRACE;
+                name.until =
+                    at + lasts + std::clamp<Clock::duration>(between, GRACE, LONGEST_GRACE);
+                name.last = at;
             }
-        } else if (const auto call = bestCall(event.name, event.steps)) {
-            place = Place{*call->uri, call->begin};
+            std::optional<Place> place = name.place;
+            if (event.steps.empty()) {
+                // with nothing to go by, it is the last call's
+                if (const auto last = m_evaluated.find(event.name); last != m_evaluated.end()) {
+                    place = last->second;
+                }
+            } else if (const auto call = bestCall(event.name, event.steps)) {
+                place = Place{*call->uri, call->begin};
+            }
+            if (place != name.place) {
+                name.place = place;
+                changed(Change::Names);
+            }
         }
-        if (place != name.place) {
-            name.place = place;
-            changed(Change::Names);
-        }
-        changed(Change::Instant);
-
         // a sequence which is being rewritten has no steps to light
-        if (!written(event.steps)) {
+        if (!written(event)) {
+            if (event.name.empty()) {
+                continue;
+            }
             event.steps.clear();
         }
         Clock::duration lit = STRUCK;
@@ -183,6 +199,7 @@ RunningCode::Change RunningCode::advance(Time Now) {
         } else if (lasts > Clock::duration::zero()) {
             lit = std::clamp<Clock::duration>(lasts * 6 / 10, LEAST, STRUCK);
         }
+        changed(Change::Instant);
         if (at + lit > Now) {
             m_lit.push_back({std::move(event.name), std::move(event.steps), at + lit});
         }
@@ -218,11 +235,62 @@ std::optional<RunningCode::Time> RunningCode::next() const {
     return soonest;
 }
 
-// Whether any of these steps is in a buffer.
-bool RunningCode::written(const std::vector<Step>& Steps) const {
-    return std::ranges::any_of(Steps, [&](const Step& S) {
-        return std::ranges::any_of(
-            m_buffers, [&](const auto& Entry) { return Entry.second.quoted.contains(S.first); });
+// Whether a buffer has any of what an event came from.
+bool RunningCode::written(const Event& Of) const {
+    return std::ranges::any_of(Of.steps, [&](const Step& S) {
+        return std::ranges::any_of(m_buffers, [&](const auto& Entry) {
+            return Of.name.empty() ? !notesIn(Entry.second, S.first).empty()
+                                   : Entry.second.quoted.contains(S.first);
+        });
+    });
+}
+
+// The heads of the calls which are written with these atoms.
+std::vector<std::string_view> RunningCode::notesIn(const Buffer& In, const std::string& Call) {
+    const std::string_view head = std::string_view(Call).substr(0, Call.find(' '));
+    const auto length = std::size_t(std::ranges::count(Call, ' ')) + 1;
+    std::vector<std::string_view> heads;
+    for (const auto& call : In.outline.calls) {
+        if (call.head != head || call.endAtom != call.firstAtom + length) {
+            continue;
+        }
+        std::string atoms;
+        for (std::size_t i = call.firstAtom; i < call.endAtom; ++i) {
+            atoms += (atoms.empty() ? "" : " ") + normalised(In.outline.atoms[i]);
+        }
+        if (atoms == Call) {
+            heads.push_back(call.head);
+        }
+    }
+    return heads;
+}
+
+std::optional<RunningCode::Found> RunningCode::definitionOf(std::string_view Name) const {
+    const auto evaluated = m_defined.find(Name);
+    std::optional<Found> last;
+    for (const auto& [uri, buffer] : m_buffers) {
+        for (const auto& definition : buffer.definitions) {
+            if (definition.name != Name) {
+                continue;
+            }
+            last =
+                Found{&uri, &buffer, definition.form.begin, definition.form.end, definition.name};
+            if (evaluated != m_defined.end() && evaluated->second.uri == uri &&
+                evaluated->second.begin == definition.form.begin) {
+                return last;
+            }
+        }
+    }
+    return last;
+}
+
+bool RunningCode::defines(const Buffer& In, std::size_t At) const {
+    return std::ranges::any_of(In.definitions, [&](const auto& D) {
+        if (At < D.form.begin || At >= D.form.end) {
+            return false;
+        }
+        const auto current = definitionOf(D.name);
+        return current && current->buffer == &In && current->begin == D.form.begin;
     });
 }
 
@@ -279,13 +347,8 @@ std::optional<RunningCode::Found> RunningCode::bestCall(const std::string& Name,
 
 // Where Name is written: its definition, or the call which started it.
 std::optional<RunningCode::Found> RunningCode::find(const std::string& Name) const {
-    for (const auto& [uri, buffer] : m_buffers) {
-        for (const auto& definition : buffer.definitions) {
-            if (definition.name == Name) {
-                return Found{&uri, &buffer, definition.form.begin, definition.form.end,
-                             definition.name};
-            }
-        }
+    if (const auto definition = definitionOf(Name)) {
+        return definition;
     }
     const auto calls = callsOf(Name);
     const auto at = [&](const Place& Where) -> std::optional<Found> {
@@ -333,6 +396,14 @@ std::vector<RunningCode::Mark> RunningCode::marks(const std::string& Uri, bool I
         if (!Instants || lit.steps.empty()) {
             continue;
         }
+        if (lit.name.empty()) {
+            for (const std::string_view head : notesIn(buffer, lit.steps.front().first)) {
+                if (defines(buffer, std::size_t(head.data() - buffer.text.data()))) {
+                    add(head, Mark::Kind::Step);
+                }
+            }
+            continue;
+        }
         const auto call = find(lit.name);
         for (const auto& [literal, atom] : lit.steps) {
             // in the call itself, or else where a definition gives it a name:
@@ -340,11 +411,7 @@ std::vector<RunningCode::Mark> RunningCode::marks(const std::string& Uri, bool I
             const bool inCall = call && stepsIn(*call, {{literal, atom}}) > 0;
             const auto itsOwn = [&](std::size_t At) {
                 return inCall ? call->buffer == &buffer && At >= call->begin && At < call->end
-                              : std::ranges::any_of(
-                                    buffer.definitions,
-                                    [&](const auto& D) {
-                                        return At >= D.form.begin && At < D.form.end;
-                                    });
+                              : defines(buffer, At);
             };
             const auto [first, last] = buffer.quoted.equal_range(literal);
             for (auto entry = first; entry != last; ++entry) {
@@ -372,6 +439,7 @@ void RunningCode::forget() {
     m_lit.clear();
     m_names.clear();
     m_evaluated.clear();
+    m_defined.clear();
 }
 
 }  // namespace extemp

@@ -3,6 +3,7 @@ and stdout, with and without an extempore for it to evaluate in."""
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import queue
@@ -1257,8 +1258,46 @@ class Running(unittest.TestCase):
         self.assertEqual(shown.count(STRUCK), 6)
         self.assertEqual(seen[-1][1], [])
         struck = [at for at, running in seen if any(h == STRUCK for *_, h in running)]
-        for before, after in zip(struck, struck[1:]):
+        for before, after in itertools.pairwise(struck):
             self.assertAlmostEqual(after - before, 0.25, delta=0.06)
+
+    def test_the_notes_of_a_temporal_recursion(self) -> None:
+        # on the beat, though it calls itself back half a beat ahead of it, and
+        # in the copy of it which was evaluated
+        self.editor.open(
+            "(define kit 'a-drumkit)\n"
+            "(define (hits beat dur n)\n"
+            "  (play kit 36 80 1/4)\n"
+            "  (if (= (modulo beat 2) 1) (play kit 38 80 (* .5 dur)))\n"
+            "  (if (> n 0)\n"
+            "      (callback (*metro* (+ beat (* .5 dur))) 'hits (+ beat dur) dur (- n 1))))\n"
+            "(hits (*metro* 'get-beat 4) 1 5)\n"
+            "(define (hits beat dur n)\n  (play kit 36 80 1/4))\n"
+        )
+        # what is played isn't what is tested
+        with self.xtm.client() as c:
+            c.request(
+                op="eval",
+                code="""(begin (sys:load "libs/core/instruments-scm.xtm")
+                               (define play-note (lambda args #f)))""",
+            )
+        self.evaluate(1, 2, 7)
+        seen = self.editor.watch(6)
+        names = [at for at, r in seen if (1, 9, "hits", STRUCK) in r]
+        kicks = [at for at, r in seen if (2, 3, "play", STEP) in r]
+        snares = [at for at, r in seen if (3, 29, "play", STEP) in r]
+        self.assertEqual({line for _at, r in seen for line, *_ in r}, {1, 2, 3})
+
+        def starts(at: list[float]) -> list[float]:
+            return [b for a, b in zip([-9.0, *at], at) if b - a > 0.3]
+
+        names, kicks, snares = starts(names), starts(kicks), starts(snares)
+        self.assertEqual((len(kicks), len(snares)), (6, 3))
+        # the first is played by the call which starts it, not by a callback
+        self.assertEqual(len(names), 5)
+        for name, kick in zip(names, kicks[1:]):
+            self.assertAlmostEqual(name, kick, delta=0.05)
+        self.assertEqual(seen[-1][1], [])
 
     def test_an_editor_which_is_slow_to_ask_is_shown_names_alone(self) -> None:
         self.editor.open(
@@ -1272,8 +1311,8 @@ class Running(unittest.TestCase):
         self.assertEqual(
             {how for _at, running in seen for *_where, how in running}, {NAME}
         )
-        # and isn't asked to ask again for what it isn't shown
-        self.assertLess(len(seen), 4)
+        # and is only asked now and then to ask again, in case it is quicker now
+        self.assertLess(len(seen), 6)
 
     def test_a_patterns_steps(self) -> None:
         self.editor.open(
