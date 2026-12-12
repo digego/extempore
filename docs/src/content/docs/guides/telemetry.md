@@ -22,9 +22,10 @@ extempore --telemetry
 
 The display draws the spectrum, a level meter, a lane for each name which has
 events, and the evals, each with a mark for whether it worked: the newest as it
-was written, in the colours of
-[tree-sitter-extempore](https://github.com/extemporelang/tree-sitter-extempore)'s
-highlights, under a line for each of the three before it. Each eval sits behind
+was written, highlighted by
+[tree-sitter-extempore](https://github.com/extemporelang/tree-sitter-extempore)
+in the terminal's own colours (so it matches an editor which uses those), under
+a line for each of the three before it. Each eval sits behind
 a thin bar in a colour for whoever sent it, so two people's (or a person's and
 an agent's) can be told apart. Where the code has a lane's name, the name is
 underlined in the lane's colour and lit as each of the lane's events starts,
@@ -34,7 +35,7 @@ colour, so it runs in a pane of the terminal you perform in. It needs
 display runs, and for that a C compiler.
 
 `--colours` draws it in other colours, two or more from the bottom of the
-spectrum to the top. The code and the lanes take them too:
+spectrum to the top. The lanes take them too:
 
 ```sh
 extras/telemetry/display.py --colours 963714,f6821f,fbad41,ffe2b8

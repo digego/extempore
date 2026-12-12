@@ -12,8 +12,9 @@ Extempore sends its telemetry as OSC over UDP (include/Telemetry.h has the
 messages). This listens for it and draws the spectrum and level of the audio
 output, a lane for each name which has events (a function which is being called
 back, a pattern), and the code as it is evaluated: the newest eval as it was
-written, in the colours of tree-sitter-extempore's highlights, under a line for
-each of the few before it, each with a bar in the colour of whoever sent it.
+written, highlighted as tree-sitter-extempore has it in the terminal's own
+colours, under a line for each of the few before it, each with a bar in the
+colour of whoever sent it.
 A lane's name is underlined in the lane's colour wherever the code has it, and
 lit with the lane as each event starts. Run it in a terminal pane:
 
@@ -124,19 +125,19 @@ OLDER_EVALS = 3
 
 # The colour of each of the scopes highlights.scm gives the code (they are
 # Helix's): a scope takes the colour of the longest of these it starts with.
-CODE = "\x1b[38;2;205;205;215m"
+# They are the terminal's own sixteen, as Helix's term16_dark theme gives them
+# out, so that the code here matches the code in an editor beside it which
+# takes the terminal's colours too. Each is what goes in an SGR sequence.
+CODE = "\x1b[22;39m"
 THEME = {
-    "comment": (125, 125, 138),
-    "punctuation": (140, 140, 152),
-    "keyword": (190, 160, 250),
-    "function": (120, 200, 230),
-    "operator": (120, 200, 230),
-    "string": (150, 220, 140),
-    "string.special.symbol": (250, 180, 90),
-    "constant": (250, 180, 90),
-    "type": (240, 220, 120),
-    "constructor": (240, 220, 120),
-    "variable.parameter": (240, 160, 190),
+    "comment": "2;37",
+    "keyword": "95",
+    "function": "94",
+    "string": "92",
+    "constant": "93",
+    "type": "34",
+    "constructor": "94",
+    "variable.parameter": "93",
 }
 
 
@@ -231,8 +232,8 @@ class State:
     clients: list[str] = field(default_factory=list)  # in the order they appeared
     lanes: dict[str, Lane] = field(default_factory=dict)  # in the order they appeared
     lanes_made: int = 0
-    # extempore's clock in frames, how far it moved since the frame before,
-    # and its sample rate
+    # extempore's clock in frames, how far it has moved since the last frame
+    # which was drawn, and its sample rate
     clock: int = 0
     moved: int = 0
     rate: int = 48000
@@ -293,7 +294,7 @@ def apply(state: State, address: str, args: list) -> None:
                 state.lanes = {}  # another extempore, with another clock
             # a display started late, or one whose extempore stopped for a
             # while, has no last frame to move on from
-            state.moved = min(max(clock - state.clock, 0), state.rate // 10)
+            state.moved += min(max(clock - state.clock, 0), state.rate // 10)
             state.clock = clock
 
 
@@ -310,6 +311,7 @@ def move_on(state: State, width: int) -> None:
         ]
         if not lane.events:
             del state.lanes[name]
+    state.moved = 0
 
 
 # --- drawing -----------------------------------------------------------------
@@ -440,8 +442,8 @@ def highlighter() -> tuple | None:
 def scope_colour(scope: str | None) -> str:
     parts = scope.split(".") if scope else []
     for count in range(len(parts), 0, -1):
-        if rgb := THEME.get(".".join(parts[:count])):
-            return "\x1b[38;2;{};{};{}m".format(*rgb)
+        if sgr := THEME.get(".".join(parts[:count])):
+            return f"\x1b[22;{sgr}m"  # 22: not dim, unless it says so
     return CODE
 
 
@@ -775,19 +777,13 @@ def colours(text: str) -> list[Colour]:
 
 def recolour(chosen: list[Colour]) -> None:
     """Draw in these colours: the spectrum runs through them from the bottom,
-    the meter has the middle one, and the lanes and the kinds of code take the
-    brighter ones in turn. What says how an eval ended, or who sent it, stays
-    as it is."""
+    the meter has the middle one, and the lanes take the brighter ones in
+    turn. The code keeps the terminal's colours, and what says how an eval
+    ended, or who sent it, stays as it is."""
     SPECTRUM_COLOURS[:] = chosen
-    bright = sorted(chosen, key=sum, reverse=True)[: max(2, len(chosen) - 1)]
-    LANE_COLOURS[:] = bright
+    LANE_COLOURS[:] = sorted(chosen, key=sum, reverse=True)[: max(2, len(chosen) - 1)]
     global METER
     METER = "\x1b[38;2;{};{};{}m".format(*chosen[len(chosen) // 2])
-    kinds = [kind for kind in THEME if kind not in ("comment", "punctuation")]
-    turns = {
-        tint: turn for turn, tint in enumerate(dict.fromkeys(THEME[k] for k in kinds))
-    }
-    THEME.update({kind: bright[turns[THEME[kind]] % len(bright)] for kind in kinds})
 
 
 def main() -> None:

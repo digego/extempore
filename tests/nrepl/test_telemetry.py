@@ -647,6 +647,7 @@ class DisplayColours(unittest.TestCase):
     def test_everything_but_the_marks_takes_the_colours(self) -> None:
         display = self.display
         marks, clients = dict(display.EVAL_MARKS), list(display.CLIENT_COLOURS)
+        code = dict(display.THEME)
         chosen = display.colours("#963714, f6821f,FBAD41")
         self.assertEqual(chosen, [(150, 55, 20), (246, 130, 31), (251, 173, 65)])
         display.recolour(chosen)
@@ -655,12 +656,12 @@ class DisplayColours(unittest.TestCase):
             rows, ["\x1b[38;2;{};{};{}m".format(*colour) for colour in chosen]
         )
         self.assertLessEqual(set(display.LANE_COLOURS), set(chosen))
-        code = {
-            v for k, v in display.THEME.items() if k not in ("comment", "punctuation")
-        }
-        self.assertLessEqual(code, set(chosen))
-        self.assertGreater(len(code), 1)
-        self.assertEqual((display.EVAL_MARKS, display.CLIENT_COLOURS), (marks, clients))
+        self.assertGreater(len(set(display.LANE_COLOURS)), 1)
+        # the code is in the terminal's colours, which a gig sets for itself
+        self.assertEqual(
+            (display.EVAL_MARKS, display.CLIENT_COLOURS, display.THEME),
+            (marks, clients, code),
+        )
 
     def test_what_is_not_a_list_of_colours_is_refused(self) -> None:
         for text in ("", "f6821f", "orange,red", "f6821f,12345"):
@@ -734,6 +735,22 @@ class Display(unittest.TestCase):
         display.apply(state, "/extempore/event", ["recent", 9 * 48000, 0])
         display.move_on(state, 80)
         self.assertEqual(list(state.lanes), ["lasting", "recent"])
+
+    def test_the_bars_fall_by_the_time_since_they_were_drawn(self) -> None:
+        display = self.display
+        state = display.State(clock=48000, rate=48000)
+        frame = [48000, 0.0, 0.0, *[0.0] * 64]
+        display.apply(state, "/extempore/frame", [48000, *frame])
+        display.move_on(state, 8)
+        loud = list(state.shown)
+        # two frames of silence arrive before the terminal is ready for one
+        for clock in (49600, 51200):
+            silence = [48000, -100.0, -100.0, *[-100.0] * 64]
+            display.apply(state, "/extempore/frame", [clock, *silence])
+        display.move_on(state, 8)
+        fallen = display.FALL_DB_PER_SECOND * 3200 / 48000
+        for before, after in zip(loud, state.shown):
+            self.assertAlmostEqual(before - after, fallen)
 
     def test_a_lane_has_its_newest_events_arguments(self) -> None:
         display = self.display
