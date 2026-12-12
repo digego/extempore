@@ -88,4 +88,25 @@ std::optional<Call> callAt(std::string_view Text, std::size_t Offset);
 // without its :type.
 std::vector<std::string_view> localsAt(std::string_view Text, std::size_t Offset);
 
+// What a text calls and what it quotes, at any depth of its code, for finding
+// where something which is running was written.
+struct Outline {
+    struct Call {
+        std::size_t begin = 0;
+        std::size_t end = 0;
+        std::string_view head;   // its first element, if that is a symbol,
+        std::string_view first;  // and its first argument, if that is one or a quoted one
+    };
+    struct Quoted {
+        std::size_t begin = 0;
+        std::vector<std::string_view> atoms;  // in order, however deep in its lists
+    };
+    std::vector<Call> calls;
+    std::vector<Quoted> quoted;
+};
+
+// Comments, and what #; comments out, aren't in it. Nor is a quoted list with
+// anything unquoted in it, since its atoms aren't all there to be read.
+Outline outline(std::string_view Text);
+
 }  // namespace extemp::forms

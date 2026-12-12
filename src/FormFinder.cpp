@@ -492,4 +492,113 @@ std::vector<std::string_view> localsAt(std::string_view Text, std::size_t Offset
     return names;
 }
 
+Outline outline(std::string_view Text) {
+    struct Frame {
+        std::optional<std::size_t> call;  // which of the calls it is, if it is code
+        std::size_t items = 0;
+        bool quoted = false;  // the list a quote is of
+        bool muted = false;   // commented out
+    };
+    Outline result;
+    std::vector<Frame> frames(1);
+    std::optional<Outline::Quoted> data;  // the quoted list being read
+    bool whole = true;                    // with nothing in it unquoted
+    bool quoteNext = false;
+    bool muteNext = false;
+    const auto muted = [&] { return frames.back().muted || muteNext; };
+    const auto datumEnded = [&] {
+        ++frames.back().items;
+        quoteNext = false;
+        muteNext = false;
+    };
+    const std::size_t n = Text.size();
+    for (std::size_t i = 0; i < n;) {
+        const char c = Text[i];
+        const char next = i + 1 < n ? Text[i + 1] : '\0';
+        if (isSpace(c)) {
+            ++i;
+        } else if (c == ';') {
+            i = std::min(Text.find('\n', i), n);
+        } else if (c == '#' && next == '|') {
+            const auto close = Text.find("|#", i + 2);
+            i = close == std::string_view::npos ? n : close + 2;
+        } else if (c == '#' && next == ';') {
+            muteNext = true;
+            i += 2;
+        } else if (c == '\'' || c == '`') {
+            quoteNext = true;
+            ++i;
+        } else if (c == ',') {
+            whole = false;
+            i += next == '@' ? 2 : 1;
+        } else if (c == '(' || (c == '#' && next == '(')) {
+            Frame frame;
+            frame.muted = muted();
+            if (!frame.muted && !data) {
+                if (quoteNext || c == '#') {
+                    data = Outline::Quoted{i, {}};
+                    whole = true;
+                    frame.quoted = true;
+                } else {
+                    frame.call = result.calls.size();
+                    result.calls.push_back({i, n, {}, {}});
+                }
+            }
+            quoteNext = false;
+            muteNext = false;
+            frames.push_back(frame);
+            i += c == '#' ? 2 : 1;
+        } else if (c == ')') {
+            ++i;
+            if (frames.size() == 1) {
+                continue;
+            }
+            const Frame frame = frames.back();
+            frames.pop_back();
+            if (frame.call) {
+                result.calls[*frame.call].end = i;
+            }
+            if (frame.quoted) {
+                if (whole && !data->atoms.empty()) {
+                    result.quoted.push_back(std::move(*data));
+                }
+                data.reset();
+            }
+            datumEnded();
+        } else {
+            const std::size_t begin = i;
+            if (c == '"') {
+                for (++i; i < n && Text[i] != '"'; ++i) {
+                    i += Text[i] == '\\' ? 1 : 0;
+                }
+                i = std::min(i + 1, n);
+            } else {
+                i += c == '#' && next == '\\' ? 3 : 1;  // the character after #\ is no delimiter
+                while (i < n && !isSpace(Text[i]) && !std::string_view("()\";").contains(Text[i])) {
+                    ++i;
+                }
+                i = std::min(i, n);
+            }
+            const std::string_view atom = Text.substr(begin, i - begin);
+            const Frame& in = frames.back();
+            if (muted()) {
+                // it says nothing
+            } else if (data) {
+                data->atoms.push_back(atom);
+            } else {
+                if (in.call && in.items == 0 && !quoteNext && isSymbol(atom)) {
+                    result.calls[*in.call].head = atom;
+                } else if (in.call && in.items == 1 && isSymbol(atom)) {
+                    result.calls[*in.call].first = atom;
+                }
+                if (quoteNext) {
+                    result.quoted.push_back({begin, {atom}});
+                }
+            }
+            datumEnded();
+        }
+    }
+    return result;
+}
+
 }  // namespace extemp::forms

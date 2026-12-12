@@ -239,7 +239,42 @@ std::string namesIn(std::string_view Text) {
     return text;
 }
 
+// Text's outline: each call as head/first, then each quoted datum's atoms.
+std::string outlineOf(std::string_view Text) {
+    const auto found = outline(Text);
+    std::string said;
+    for (const auto& call : found.calls) {
+        said += std::string(call.head) + "/" + std::string(call.first) + " ";
+    }
+    for (const auto& quoted : found.quoted) {
+        said += "[";
+        for (const auto atom : quoted.atoms) {
+            said += (said.back() == '[' ? "" : " ") + std::string(atom);
+        }
+        said += "]";
+    }
+    return said;
+}
+
 }  // namespace
+
+TEST(FormFinder, WhatATextCallsAndQuotes) {
+    EXPECT_EQ(outlineOf("(d1 (note '(c2 ~ (c3 <a b>*2)))\n    (sound 'bd*4))"),
+              "d1/ note/ sound/bd*4 [c2 ~ c3 <a b>*2][bd*4]");
+    EXPECT_EQ(outlineOf("(:> kick 4 0 (play) `(1 0.5) '#(a #(b c)))"),
+              ":>/kick play/ [1 0.5][a b c]");
+    EXPECT_EQ(outlineOf("(play-pattern 'bass x) (define (go) (d2 silence))"),
+              "play-pattern/bass define/ go/ d2/silence [bass]");
+    // what is commented out, and a list which isn't all there to be read
+    EXPECT_EQ(outlineOf("; (d1 '(a))\n#| (d1 '(b)) |# #;(d1 '(c)) (d1 `(x ,y) '(z))"), "d1/ [z]");
+    EXPECT_EQ(outlineOf("(f \"(d1 '(a))\" #\\( '(b \"c d\"))"), "f/ [b \"c d\"]");
+    // as it is being typed
+    EXPECT_EQ(outlineOf(") (d1 (sound '(a b"), "d1/ sound/ ");
+    EXPECT_EQ(outlineOf("(d1 '"), "d1/ ");
+    const std::string_view text = "(x) (d1 '(a))";
+    EXPECT_EQ(outline(text).calls[1].begin, 4u);
+    EXPECT_EQ(outline(text).calls[1].end, text.size());
+}
 
 TEST(FormFinder, WhereADefinitionNamesItself) {
     EXPECT_EQ(namesIn("(define (ba|ss beat) (callback (*metro* (+ beat 1)) 'bass (+ beat 1)))"),
