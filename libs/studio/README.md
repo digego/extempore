@@ -151,6 +151,23 @@ The rules:
 ### 3. Make the instrument
 
 ```scheme
+(studio:poly beep 8)
+```
+
+This defines `beep_make` with eight voices, each built by `beep_voice_c`.
+For an effect on their sum, pass its constructor as the last argument, e.g.
+`(studio:poly epiano 12 epiano_fx_c)`. It gets the instrument's parameter array.
+
+For a sampled instrument, load `libs/studio/sampler.xtm` and use a `sampler`
+clause in place of `params`. That gives you 32 voices and the seven parameters
+in `*sampler:params*` in the order the sampler reads them. List just the
+defaults you want to change, e.g. `(sampler (release 0.6) (level 1.0))`.
+See `instruments/flute.xtm` for how to load the samples.
+
+If the voices need extra arguments or share state, write the constructor
+yourself. Here's the longhand version of `(studio:poly beep 8)`.
+
+```scheme
 (bind-func beep_make
   (lambda ()
     (let ((inst (inst_make "beep" 8 (beep_nparams)))

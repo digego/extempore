@@ -147,12 +147,4 @@
               (set! next (% (+ next 8) 130))))
         void))))
 
-(bind-func midiout_make
-  (lambda ()
-    (let ((inst (inst_make "midiout" MIDIOUT_VOICES (midiout_nparams)))
-          (i:i64 0))
-      (midiout_defaults (inst_params inst))
-      (dotimes (i MIDIOUT_VOICES)
-        (inst_set_voice inst i (midiout_voice_c (inst_voice_params inst i))))
-      (inst_set_fx inst (midiout_fx_c (inst_params inst)))
-      inst)))
+(studio:poly midiout MIDIOUT_VOICES midiout_fx_c)

@@ -68,15 +68,7 @@
 
 (def-instrument piano
   "a sampled Yamaha grand piano (the Salamander piano)"
-  ;; the engine reads these seven by position (see *sampler:params*)
-  (params
-   (attack 0.002 "seconds to fade in")
-   (release 0.7 "seconds for a released note to fade by 60 dB (the damper)")
-   (tune 0.0 "transpose, in semitones")
-   (dynamics 30.0 "how much quieter a soft note is: dB between velocity 1.0 and 0.1")
-   (hardness 0.0 "-1.0 to 1.0: plays a softer or harder layer than the velocity would, at the same level")
-   (length 0.0 "seconds after which every note is released (0.0: no limit)")
-   (level 0.3 "output level"))
+  (sampler (release 0.7) (level 0.3))
   (presets
    (grand)
    (soft (dynamics 16.0) (hardness -0.2) (level 0.4))
@@ -85,14 +77,6 @@
    (staccato (release 0.12) (length 0.3))
    (swell (attack 0.4) (release 2.5) (hardness -0.2))
    (deep (tune -12.0) (release 1.5) (hardness 0.2))))
-
-(bind-func piano_make
-  (lambda ()
-    ;; 32 voices: with the sustain held down, a few bars of arpeggios keep
-    ;; that many notes ringing
-    (let ((inst (sampler_inst_make "piano" 32 (piano_nparams))))
-      (piano_defaults (inst_params inst))
-      inst)))
 
 ;;;;;;;;;;;;;;;;;;;;;;
 ;; loading the piano ;;

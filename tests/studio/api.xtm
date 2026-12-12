@@ -169,12 +169,7 @@
         (if (< (voice_gate v) 0.5) (voice_done v))
         void))))
 
-(bind-func nantest_make
-  (lambda ()
-    (let ((inst (inst_make "nantest" 1 (nantest_nparams))))
-      (nantest_defaults (inst_params inst))
-      (inst_set_voice inst 0 (nantest_voice_c (inst_params inst)))
-      inst)))
+(studio:poly nantest 1)
 
 (run_studio 2.0)
 (track 'broken 'nantest)

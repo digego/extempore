@@ -226,11 +226,4 @@
             (voice_done v))
         void))))
 
-(bind-func clatter_make
-  (lambda ()
-    (let ((inst (inst_make "clatter" 6 (clatter_nparams)))
-          (i:i64 0))
-      (clatter_defaults (inst_params inst))
-      (dotimes (i 6)
-        (inst_set_voice inst i (clatter_voice_c (inst_voice_params inst i))))
-      inst)))
+(studio:poly clatter 6)

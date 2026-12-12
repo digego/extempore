@@ -404,12 +404,4 @@
         (pset! frame 1 (* gr x))
         void))))
 
-(bind-func epiano_make
-  (lambda ()
-    (let ((inst (inst_make "epiano" 12 (epiano_nparams)))
-          (i:i64 0))
-      (epiano_defaults (inst_params inst))
-      (dotimes (i 12)
-        (inst_set_voice inst i (epiano_voice_c (inst_voice_params inst i))))
-      (inst_set_fx inst (epiano_fx_c (inst_params inst)))
-      inst)))
+(studio:poly epiano 12 epiano_fx_c)

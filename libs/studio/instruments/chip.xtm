@@ -332,12 +332,4 @@ Fewer than one level leaves the volume alone."
               (pset! frame 1 (/ (floor (+ 0.5 (* scale (pref frame 1)))) scale))))
         void))))
 
-(bind-func chip_make
-  (lambda ()
-    (let ((inst (inst_make "chip" 8 (chip_nparams)))
-          (i:i64 0))
-      (chip_defaults (inst_params inst))
-      (dotimes (i 8)
-        (inst_set_voice inst i (chip_voice_c (inst_voice_params inst i))))
-      (inst_set_fx inst (chip_fx_c (inst_params inst)))
-      inst)))
+(studio:poly chip 8 chip_fx_c)

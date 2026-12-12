@@ -37,15 +37,13 @@
 
 (def-instrument drumkit
   "a sampled acoustic drum kit (the Salamander kit)"
-  ;; the engine reads these seven by position (see *sampler:params*)
-  (params
-   (attack 0.0005 "seconds to fade in")
+  (sampler
+   (attack 0.0005)
    (release 0.08 "seconds to fade by 60 dB once a hit is cut short by length")
-   (tune 0.0 "transpose every drum, in semitones")
-   (dynamics 24.0 "how much quieter a soft hit is: dB between velocity 1.0 and 0.1")
+   (dynamics 24.0)
    (hardness 0.0 "unused: the kit has one recording of each drum")
    (length 0.0 "seconds after which every hit fades out (0.0: let it ring)")
-   (level 0.28 "output level"))
+   (level 0.28))
   (presets
    (kit)
    (tight (tune 1.0) (length 0.35))
@@ -56,12 +54,6 @@
   (sounds
    (bd 36) (rs 37) (sd 38) (hh 42) (lt 45) (oh 46) (mt 47) (cr 49) (ht 50) (rd 51) (cb 56)
    (bd2 35) (sd2 40) (ph 44) (cn 52) (rb 53) (sp 55) (cr2 57) (rd2 59)))
-
-(bind-func drumkit_make
-  (lambda ()
-    (let ((inst (sampler_inst_make "drumkit" 32 (drumkit_nparams))))
-      (drumkit_defaults (inst_params inst))
-      inst)))
 
 ;;;;;;;;;;;;;;;;;;;;
 ;; loading the kit ;;

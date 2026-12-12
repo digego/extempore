@@ -37,15 +37,13 @@
 
 (def-instrument kit808s
   "a sampled Roland TR-808 drum machine"
-  ;; the engine reads these seven by position (see *sampler:params*)
-  (params
-   (attack 0.0005 "seconds to fade in")
+  (sampler
+   (attack 0.0005)
    (release 0.04 "seconds to fade by 60 dB once a hit is cut short by length")
-   (tune 0.0 "transpose every sound, in semitones")
-   (dynamics 20.0 "how much quieter a soft hit is: dB between velocity 1.0 and 0.1")
+   (dynamics 20.0)
    (hardness 0.0 "unused: there is one recording of each sound")
    (length 0.0 "seconds after which every hit fades out (0.0: let it ring)")
-   (level 0.3 "output level"))
+   (level 0.3))
   (presets
    (classic)
    (tight (length 0.12))
@@ -56,12 +54,6 @@
   (sounds
    (bd 36) (rs 37) (sd 38) (cp 39) (hh 42) (lt 45) (oh 46) (mt 47) (cr 49) (ht 50) (cb 56)
    (sd2 40) (boom 53) (cg 48) (ma 51) (cl 63)))
-
-(bind-func kit808s_make
-  (lambda ()
-    (let ((inst (sampler_inst_make "kit808s" 32 (kit808s_nparams))))
-      (kit808s_defaults (inst_params inst))
-      inst)))
 
 ;;;;;;;;;;;;;;;;;;;;
 ;; loading the kit ;;

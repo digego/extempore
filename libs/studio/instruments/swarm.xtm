@@ -217,11 +217,4 @@
             (voice_done v))
         void))))
 
-(bind-func swarm_make
-  (lambda ()
-    (let ((inst (inst_make "swarm" 4 (swarm_nparams)))
-          (i:i64 0))
-      (swarm_defaults (inst_params inst))
-      (dotimes (i 4)
-        (inst_set_voice inst i (swarm_voice_c (inst_voice_params inst i))))
-      inst)))
+(studio:poly swarm 4)

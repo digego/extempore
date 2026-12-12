@@ -807,7 +807,8 @@
    it\" (params (param-name default \"what it does\") ...) (presets (preset-name
    (param-name value) ...) ...) (sounds (sound-name pitch) ...)). The presets and
    sounds clauses are optional. Add shared after a parameter's description if it
-   affects the whole track. For an instrument called acid with a parameter called
+   affects the whole track. A sampler clause in place of params supplies the
+   sampler parameters and constructor. For an instrument called acid with a parameter called
    cutoff, it defines the xtlang macro (acid_cutoff p), the value of cutoff in the
    parameter array p, the macro (acid_nparams), the number of parameters, and the
    function (acid_defaults p), which sets every parameter to its default. The file
@@ -816,6 +817,8 @@
   (let* ((clause (lambda (key)
                    (let ((c (assoc key clauses)))
                      (if c (cdr c) '()))))
+         (sampled (assoc 'sampler clauses))
+         (specs (if sampled (sampler:parameters (cdr sampled)) (clause 'params)))
          (prefix (string-append (symbol->string name) "_"))
          ;; xtlang names use underscores: (acid_env_mod p) for the parameter env-mod
          (prefixed (lambda (sym)
@@ -826,7 +829,7 @@
                               (shared (and (pair? (cddr p)) (equal? (cdddr p) '(shared)))))
                           (list (car p) i (* 1.0 (cadr p))
                                 (if shared (string-append "[shared] " desc) desc) shared)))
-                      (clause 'params) (range (length (clause 'params))))))
+                      specs (range (length specs)))))
     (for-each (lambda (p)
                 (if (assoc (car p) *studio:strip-params*)
                     (studio:error name "can't have a parameter called" (car p)
@@ -843,4 +846,25 @@
          (lambda (params:SAMPLE*)
            ,@(map (lambda (p) `(pset! params ,(cadr p) ,(caddr p))) params)
            void))
+       ,@(if sampled
+             `((bind-func ,(prefixed 'make)
+                 (lambda ()
+                   (let ((inst (sampler_inst_make ,(symbol->string name) 32 ,(length params))))
+                     (,(prefixed 'defaults) (inst_params inst))
+                     inst))))
+             '())
        (studio:register-instrument ',name ,doc ',params ',(clause 'presets) ',(clause 'sounds)))))
+
+(define-macro (studio:poly name voices . fx)
+  "Define name_make from name_voice_c and, optionally, an effect constructor."
+  (let* ((label (symbol->string name))
+         (fn (lambda (suffix) (string->symbol (string-append label suffix)))))
+    `(bind-func ,(fn "_make")
+       (lambda ()
+         (let ((inst (inst_make ,label ,voices (,(fn "_nparams"))))
+               (i:i64 0))
+           (,(fn "_defaults") (inst_params inst))
+           (dotimes (i (inst_nvoices inst))
+             (inst_set_voice inst i (,(fn "_voice_c") (inst_voice_params inst i))))
+           ,@(if (pair? fx) `((inst_set_fx inst (,(car fx) (inst_params inst)))) '())
+           inst)))))

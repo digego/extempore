@@ -2312,11 +2312,4 @@ full-velocity note to about -12 dBFS"
               void))
         void))))
 
-(bind-func macro_make
-  (lambda ()
-    (let ((inst (inst_make "macro" 6 (macro_nparams)))
-          (i:i64 0))
-      (macro_defaults (inst_params inst))
-      (dotimes (i 6)
-        (inst_set_voice inst i (macro_voice_c (inst_voice_params inst i))))
-      inst)))
+(studio:poly macro 6)

@@ -496,12 +496,4 @@
         (pset! frame 1 (* level (- y spread)))
         void))))
 
-(bind-func guitar_make
-  (lambda ()
-    (let ((inst (inst_make "guitar" 12 (guitar_nparams)))
-          (i:i64 0))
-      (guitar_defaults (inst_params inst))
-      (dotimes (i 12)
-        (inst_set_voice inst i (guitar_voice_c (inst_voice_params inst i))))
-      (inst_set_fx inst (guitar_fx_c (inst_params inst)))
-      inst)))
+(studio:poly guitar 12 guitar_fx_c)

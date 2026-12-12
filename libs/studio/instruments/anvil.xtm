@@ -308,11 +308,4 @@ phase 0.0."
             (voice_done v))
         void))))
 
-(bind-func anvil_make
-  (lambda ()
-    (let ((inst (inst_make "anvil" 4 (anvil_nparams)))
-          (i:i64 0))
-      (anvil_defaults (inst_params inst))
-      (dotimes (i 4)
-        (inst_set_voice inst i (anvil_voice_c (inst_voice_params inst i))))
-      inst)))
+(studio:poly anvil 4)

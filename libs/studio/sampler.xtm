@@ -427,10 +427,19 @@ file can't be read."
 ;; the parameters every sampler instrument has ;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; The voice reads these by position, so a sampler instrument's
-;; def-instrument must list them first, in this order. (sampler:check-params
-;; complains if it doesn't.) The defaults here are for the generic sampler;
-;; each instrument chooses its own.
+(define sampler:parameters
+  (lambda (overrides)
+    (for-each (lambda (p)
+                (if (not (assoc (car p) *sampler:params*))
+                    (studio:error "unknown sampler parameter" (car p))))
+              overrides)
+    (map (lambda (p)
+           (let ((override (assoc (car p) overrides)))
+             (cond ((not override) p)
+                   ((null? (cddr override)) (list (car p) (cadr override) (caddr p)))
+                   (else override))))
+         *sampler:params*)))
+
 (define *sampler:params*
   '((attack 0.002 "seconds to fade in (a region's ampeg_attack applies if it's longer)")
     (release 0.3 "seconds for a released note to fade by 60 dB (a region's ampeg_release applies if it's longer)")

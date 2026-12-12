@@ -54,16 +54,9 @@
             (voice_done v))
         void))))
 
-;; Last, make the instrument: eight voices, each with a voice function and
-;; its own copy of the parameters (so that each note can have its own).
-(bind-func beep_make
-  (lambda ()
-    (let ((inst (inst_make "beep" 8 (beep_nparams)))
-          (i:i64 0))
-      (beep_defaults (inst_params inst))
-      (dotimes (i 8)
-        (inst_set_voice inst i (beep_voice_c (inst_voice_params inst i))))
-      inst)))
+;; studio:poly defines beep_make. It calls beep_voice_c eight times, each
+;; time with a fresh copy of the parameters.
+(studio:poly beep 8)
 
 ;; It's an instrument like any other.
 (track 'lead 'beep)
@@ -113,18 +106,9 @@
             (voice_done v))
         void))))
 
-;; beep_make has to be compiled again, because it's what calls beep_voice_c
-;; and (beep_nparams) ...
-(bind-func beep_make
-  (lambda ()
-    (let ((inst (inst_make "beep" 8 (beep_nparams)))
-          (i:i64 0))
-      (beep_defaults (inst_params inst))
-      (dotimes (i 8)
-        (inst_set_voice inst i (beep_voice_c (inst_voice_params inst i))))
-      inst)))
-
-;; ... and the track has to be told to make itself a new one
+;; Recompile beep_make with the new voice and parameter count, then reload
+;; the track to hear the new instrument.
+(studio:poly beep 8)
 (reload 'lead)
 
 (d1 (note (scale 'c4 'pentatonic '(0 2 4 <7 5> 4 2 <9 8> 4)))

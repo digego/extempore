@@ -24,3 +24,14 @@
 
 (xtmtest-result (test_sampler_choke 1.0 0.03) 1 "a-choke-shortens-a-long-release")
 (xtmtest-result (test_sampler_choke 0.01 0.01) 1 "a-choke-keeps-a-quicker-release")
+
+;; A sampler only specifies the defaults it changes, in any order.
+(def-instrument sampletest
+  "a sampler without any recordings"
+  (sampler (level 0.25) (release 1.5)))
+
+(track 'samples 'sampletest)
+(xtmtest-result (studio:param-value 'samples 'level) 0.25 "sampler-level-override")
+(xtmtest-result (studio:param-value 'samples 'release) 1.5 "sampler-release-override")
+(xtmtest-result (studio:param-value 'samples 'dynamics) 30.0 "sampler-inherits-dynamics")
+(untrack 'samples)
