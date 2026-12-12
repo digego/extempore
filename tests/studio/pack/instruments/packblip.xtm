@@ -1,0 +1,20 @@
+;;; packblip.xtm -- a test fixture: an instrument which lives in a pack
+
+;; tests/studio/sampler.xtm adds this folder's parent as a pack and loads
+;; this instrument by name.
+
+(sys:load-preload-check 'studio-packblip)
+(define *xtmlib-studio-packblip-loaded* #t)
+
+(sys:load "libs/studio/sampler.xtm")
+
+(def-instrument packblip
+  "a 10 ms blip, from a pack"
+  (sampler (level 0.25))
+  (presets
+   (plain)
+   (low (tune -12.0))))
+
+(define packblip-setup
+  (lambda (inst)
+    (sampler:setup-sfz inst 'packblip "blips/blip.sfz" '(extend 0))))

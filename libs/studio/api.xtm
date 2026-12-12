@@ -55,9 +55,33 @@
 (define studio:instrument-presets (lambda (name) (list-ref (studio:instrument-info name) 2)))
 (define studio:instrument-sounds (lambda (name) (list-ref (studio:instrument-info name) 3)))
 
+;; A pack is a folder outside Extempore which adds instruments: its
+;; instruments folder holds instrument files, as libs/studio/instruments
+;; does, and the rest of it the samples they play (see sampler:library-file
+;; in libs/studio/sampler.xtm). (studio-pack dir) adds one. An instrument of
+;; Extempore's own wins over a pack's of the same name, and an earlier pack
+;; over a later one.
+(define *studio:packs* '())
+
+;; the path sys:load takes: relative to the Extempore folder for an
+;; instrument of its own, absolute for a pack's
 (define studio:instrument-file
   (lambda (name)
-    (string-append "libs/studio/instruments/" (symbol->string name) ".xtm")))
+    (let* ((file (string-append (symbol->string name) ".xtm"))
+           (own (string-append "libs/studio/instruments/" file)))
+      (if (file-exists? (string-append (sys:share-dir) "/" own))
+          own
+          (let loop ((packs *studio:packs*))
+            (cond ((null? packs) own)
+                  ((file-exists? (string-append (car packs) "/instruments/" file))
+                   (string-append (car packs) "/instruments/" file))
+                  (else (loop (cdr packs)))))))))
+
+(define studio:instrument-text
+  (lambda (name)
+    (let ((path (studio:instrument-file name)))
+      (or (sys:slurp-file path)
+          (sys:slurp-file (string-append (sys:share-dir) "/" path))))))
 
 ;; Loading an instrument compiles it, which keeps Scheme busy for a second or
 ;; more. The pattern clock (pattern.xtm) puts a function here which queues
@@ -439,24 +463,49 @@
 
 (define studio:instrument-names
   (lambda ()
-    (cl:sort (map (lambda (f) (string->symbol (car (regex:split f "[.]"))))
-                  (cl:remove-if-not
-                   (lambda (f) (regex:match? f "[.]xtm$"))
-                   (sys:directory-list (string-append (sys:share-dir) "/libs/studio/instruments"))))
-             (lambda (a b) (string<? (symbol->string a) (symbol->string b))))))
+    (let loop ((dirs (cons (string-append (sys:share-dir) "/libs/studio/instruments")
+                           (map (lambda (pack) (string-append pack "/instruments")) *studio:packs*)))
+               (names '()))
+      (if (null? dirs)
+          (cl:sort names (lambda (a b) (string<? (symbol->string a) (symbol->string b))))
+          (loop (cdr dirs)
+                (let add ((files (sys:directory-list (car dirs))) (names names))
+                  (cond ((null? files) names)
+                        ((not (regex:match? (car files) "[.]xtm$")) (add (cdr files) names))
+                        (else
+                         (let ((name (string->symbol (car (regex:split (car files) "[.]")))))
+                           (add (cdr files) (if (memq name names) names (cons name names))))))))))))
 
 (define instruments
   (lambda ()
-    "List the instruments in libs/studio/instruments, each with its description. This
-     reads each file without compiling it, so it is quick."
+    "List the instruments in libs/studio/instruments and in each pack, each with its
+     description. This reads each file without compiling it, so it is quick."
     (for-each
      (lambda (name)
-       (let* ((text (or (sys:slurp-file (string-append (sys:share-dir) "/" (studio:instrument-file name))) ""))
+       (let* ((text (or (studio:instrument-text name) ""))
               (found (regex:matched text "\\(def-instrument\\s+\\S+\\s+\"([^\"]*)\"")))
          (print-with-colors 'green 'default #t (display name))
          (studio:say " --" (if (and (pair? found) (pair? (cdr found))) (cadr found) ""))))
      (studio:instrument-names))
     #t))
+
+(define studio-pack
+  (lambda (dir)
+    "Add a pack of instruments from a folder outside Extempore: (studio-pack
+     \"~/samples/my-pack\"). The folder's instruments folder holds instrument files, and
+     the rest of it the samples they play. Its instruments then load by name, as
+     Extempore's own do: (track 'drums 'djembe)."
+    (let* ((path (sys:expand-path dir))
+           (files (cl:remove-if-not (lambda (f) (regex:match? f "[.]xtm$"))
+                                    (sys:directory-list (string-append path "/instruments")))))
+      (if (null? files)
+          (studio:error "there are no instrument files in" (string-append path "/instruments"))
+          (begin
+            (if (not (member path *studio:packs*))
+                (set! *studio:packs* (append *studio:packs* (list path))))
+            (studio:publish-instruments)
+            (studio:say "pack" path "---" (length files) "instruments")
+            #t)))))
 
 ;;;;;;;;;;;
 ;; notes ;;
@@ -725,7 +774,7 @@
 ;; anything, or #f.
 (define studio:read-description
   (lambda (name)
-    (let* ((text (sys:slurp-file (string-append (sys:share-dir) "/" (studio:instrument-file name))))
+    (let* ((text (studio:instrument-text name))
            (at (and text (string-position "(def-instrument" text))))
       (and at
            (*s7-catch* #t

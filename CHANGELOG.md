@@ -5,6 +5,13 @@ really bad at keeping a changelog. But hopefully we'll be better in the future.
 
 ## Unreleased
 
+The studio takes packs: `(studio-pack "~/samples/my-pack")` adds a folder of
+instruments from outside Extempore, with the samples they play. Its
+`instruments` folder holds instrument files like those in
+`libs/studio/instruments`, and `sampler:setup-sfz` finds an SFZ file relative to
+the pack's folder. The pack's instruments are then listed by `(instruments)`,
+completed in an editor and loaded by name.
+
 The language server knows what the code around the cursor is. It completes the
 values an argument takes where a library has said what they are, and the studio
 has: its tracks after `(ctl '`, a track's parameters after `(ctl 'bass '` (each

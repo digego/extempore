@@ -164,6 +164,13 @@ in `*sampler:params*` in the order the sampler reads them. List just the
 defaults you want to change, e.g. `(sampler (release 0.6) (level 1.0))`.
 See `instruments/flute.xtm` for how to load the samples.
 
+An instrument can also live in a pack: a folder outside Extempore whose
+`instruments` folder holds instrument files and whose other folders hold their
+samples. `(studio-pack "~/samples/my-pack")` adds one, and its instruments then
+load by name. `sampler:setup-sfz` looks for an SFZ file in `assets/studio` and
+then in each pack, so a pack's instrument names its file relative to the pack's
+folder. An instrument in `instruments/` wins over a pack's of the same name.
+
 If the voices need extra arguments or share state, write the constructor
 yourself. Here's the longhand version of `(studio:poly beep 8)`.
 

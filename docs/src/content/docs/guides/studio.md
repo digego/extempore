@@ -378,3 +378,8 @@ and then changes it while it plays, and `libs/studio/README.md` describes the
 instrument interface in full. To keep an instrument, put it in a file of its own
 in `libs/studio/instruments`: then `(instruments)` lists it and `track` loads it
 by name.
+
+Instruments you keep outside Extempore go in a pack: a folder with an
+`instruments` folder of instrument files, and beside it the samples they play.
+`(studio-pack "~/samples/my-pack")` adds the pack, and its instruments are then
+listed and loaded like the others.

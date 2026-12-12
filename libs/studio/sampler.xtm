@@ -1258,20 +1258,27 @@ parameters (the first seven are *sampler:params*)"
   (lambda (instrument subpath)
     (let ((dir (string-append (sys:share-dir) "/assets/" subpath)))
       (if (null? (sys:directory-list dir))
-          (begin
-            (if (regex:match? subpath "^studio/")
-                ;; the libraries in assets/studio aren't part of the assets
-                ;; download yet
-                (studio:error instrument "needs the samples in" dir
-                              "--- they aren't there, so it will be silent. That library"
-                              "isn't part of Extempore's assets download yet.")
-                (studio:error instrument "needs the samples in" dir
-                              "--- they aren't there, so it will be silent. They come with"
-                              "Extempore's optional assets download: run"
-                              "`cmake --build build --target assets` in the Extempore folder,"
-                              "or see assets/README.md."))
-            #f)
+          (studio:error instrument "needs the samples in" dir
+                        "--- they aren't there, so it will be silent. They come with"
+                        "Extempore's optional assets download: run"
+                        "`cmake --build build --target assets` in the Extempore folder,"
+                        "or see assets/README.md.")
           dir))))
+
+;; where a library's SFZ file is: sfz is relative to assets/studio, or to a
+;; pack's folder (studio-pack in libs/studio/api.xtm)
+(define sampler:library-file
+  (lambda (instrument sfz)
+    (let ((own (string-append (sys:share-dir) "/assets/studio/" sfz)))
+      (let loop ((files (cons own (map (lambda (pack) (string-append pack "/" sfz)) *studio:packs*))))
+        (cond ((null? files)
+               ;; the libraries in assets/studio aren't part of the assets
+               ;; download yet
+               (studio:error instrument "needs" own
+                             "--- it isn't there, nor in a pack, so it will be silent. That"
+                             "library isn't part of Extempore's assets download yet."))
+              ((file-exists? (car files)) (car files))
+              (else (loop (cdr files))))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; reading note names and paths ;;
@@ -1744,8 +1751,9 @@ parameters (the first seven are *sampler:params*)"
     (assq name options)))
 
 ;; For an instrument file which wraps one of the SFZ libraries in
-;; assets/studio: load it into the new instrument inst, or say what's
-;; missing. sfz is relative to assets/studio. The library's own envelope
+;; assets/studio or in a pack: load it into the new instrument inst, or say
+;; what's missing. sfz is relative to assets/studio, or to the pack's
+;; folder (sampler:library-file). The library's own envelope
 ;; times are left out, so that the instrument's attack and release
 ;; parameters (whose defaults the instrument file chooses) always apply.
 ;;
@@ -1767,12 +1775,11 @@ parameters (the first seven are *sampler:params*)"
 ;;                       instrument: the extension steers clear of them
 (define sampler:setup-sfz
   (lambda (inst instrument sfz . options)
-    (let ((dir (sampler:asset-folder instrument (string-append "studio/" (sampler:directory-of sfz))))
+    (let ((file (sampler:library-file instrument sfz))
           (bank (sampler_bank inst))
           (start (clock:clock)))
-      (if (and dir (sampler:check-params instrument))
-          (let ((result (sampler:load-sfz bank (string-append (sys:share-dir) "/assets/studio/" sfz)
-                                          '(ampeg_attack ampeg_release)))
+      (if (and file (sampler:check-params instrument))
+          (let ((result (sampler:load-sfz bank file '(ampeg_attack ampeg_release)))
                 (opt (lambda (name) (sampler:option options name))))
             (if (opt 'tune) (sampler:detune bank (cadr (opt 'tune))))
             (if (opt 'loop)

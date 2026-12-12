@@ -35,3 +35,15 @@
 (xtmtest-result (studio:param-value 'samples 'release) 1.5 "sampler-release-override")
 (xtmtest-result (studio:param-value 'samples 'dynamics) 30.0 "sampler-inherits-dynamics")
 (untrack 'samples)
+
+;; A pack adds instruments from a folder outside libs/studio/instruments,
+;; along with the samples they play.
+(xtmtest-result (if (memq 'packblip (studio:instrument-names)) #t #f) #f "a-pack-instrument-is-unknown-before-its-pack")
+(xtmtest-result (studio-pack (string-append (sys:share-dir) "/tests/studio/nowhere")) #f "a-folder-without-instruments-is-no-pack")
+(xtmtest-result (studio-pack (string-append (sys:share-dir) "/tests/studio/pack")) #t "a-pack-is-added")
+(xtmtest-result (if (memq 'packblip (studio:instrument-names)) #t #f) #t "a-pack-instrument-is-listed")
+(xtmtest-result (if (memq 'sampler (studio:instrument-names)) #t #f) #t "the-instruments-of-extempore-are-still-listed")
+(xtmtest-result (presets 'packblip) '(plain low) "a-pack-instrument-loads-by-name")
+(track 'blips 'packblip)
+(xtmtest-result (sampler_region_count (sampler:track-bank 'blips)) 1 "a-pack-instrument-finds-its-samples")
+(untrack 'blips)
