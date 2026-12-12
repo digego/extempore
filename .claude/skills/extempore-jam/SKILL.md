@@ -26,9 +26,12 @@ stop and ask them which version to keep, and can lose what they were typing.
 
 ```sh
 extempore buffer set.xtm                 # print the buffer as it is now
-extempore buffer set.xtm --old '(define root 36)' --new '(define root 43)' --send
-extempore send --file set.xtm --buffer --line 42   # evaluate the form at line 42
+extempore buffer set.xtm --as claude --send --old '(define root 36)' --new '(define root 43)'
+extempore send --as claude --file set.xtm --buffer --line 42   # evaluate the form at line 42
 ```
+
+Put `--as claude` on everything which evaluates. The display colours your evals
+by it, and each form you evaluate has `✓ claude` after it in their editor.
 
 - `--old` is text which is in the buffer exactly once; give enough of it.
 - `--append TEXT` adds a form at the end, in place of `--old` and `--new`.
@@ -37,7 +40,7 @@ extempore send --file set.xtm --buffer --line 42   # evaluate the form at line 4
 - For code with quotes or several lines, pass it through a heredoc:
 
   ```sh
-  extempore buffer set.xtm --send --append "$(cat <<'EOF'
+  extempore buffer set.xtm --as claude --send --append "$(cat <<'EOF'
   (define bass-line
     '(36 36 43 41))
   EOF
@@ -55,9 +58,9 @@ questions (what is this bound to?), never for music.
 ## Before the first edit
 
 `extempore status`, from the set's directory, lists the editors connected to the
-extempore. If theirs isn't there, ask them to evaluate something from the
-editor, then look again. If `extempore buffer` says no editor has the file open,
-ask which file the set is in.
+extempore. An editor with an `.xtm` file open connects by itself within a second
+or two. If `extempore buffer` says no editor has the file open, ask which file
+the set is in.
 
 ## Don't hold up the process
 
@@ -77,10 +80,6 @@ seconds.
   it out. If something you added has gone, they removed it: don't put it back
   unless asked. What you evaluated is still running, though, so say so if the
   buffer and the sound now differ.
-
-Your evals go out under the name `send`, and the person's under their editor's,
-which is how the display colours them differently. `EXTEMPORE_CLIENT=NAME` in
-the environment, or `--as NAME`, changes yours.
 
 ## The studio
 
