@@ -513,6 +513,7 @@ class Server {
                 m_target.process = std::string(*process);
             }
             m_evalResults = options->getString("evalResults") == llvm::StringRef("response");
+            m_running.showInstants(options->getString("running") != llvm::StringRef("names"));
         }
         // evals go under the editor's name, unless the command line gave one
         if (m_target.client.empty()) {
@@ -689,18 +690,14 @@ class Server {
     // --- what is running, as semantic tokens. Only the standard types and
     // modifiers have a colour in every editor, so these borrow them: a name
     // which is running is an async function; struck, or as a step which is
-    // sounding, it is an event.
+    // sounding, it is an event; and a form which is evaluated is a function
+    // being modified.
 
     static constexpr std::array TOKEN_TYPES{"function", "event"};
     static constexpr std::array TOKEN_MODIFIERS{"async", "modification"};
 
     json::Value running(const std::string& Uri) {
-        const auto now = RunningCode::Clock::now();
         if (m_refreshSent) {
-            // How long the editor took to ask. Many wait for a pause in
-            // refreshes first, a fifth of a second or more, and would light a
-            // note after it had gone: they are shown only which names run.
-            m_slowAnswers = now - *m_refreshSent > PROMPT ? m_slowAnswers + 1 : 0;
             m_refreshSent.reset();
             m_tick.notify_all();
         }
@@ -715,7 +712,7 @@ class Server {
         std::size_t line = 0;
         std::size_t lastLine = 0;
         std::size_t lastCharacter = 0;
-        for (const auto& mark : m_running.marks(Uri, promptly())) {
+        for (const auto& mark : m_running.marks(Uri)) {
             for (std::size_t newline = text.find('\n', lineStart); newline < mark.begin;
                  newline = text.find('\n', lineStart)) {
                 lineStart = newline + 1;
@@ -726,8 +723,8 @@ class Server {
                 positionAt(here, mark.begin - lineStart, m_utf8).character;
             const std::size_t end = positionAt(here, mark.end - lineStart, m_utf8).character;
             using Kind = RunningCode::Mark::Kind;
-            const int type = mark.kind == Kind::Running ? 0 : 1;
-            const int modifiers = mark.kind == Kind::Step ? 2 : 1;
+            const int type = mark.kind == Kind::Running || mark.kind == Kind::Evaluated ? 0 : 1;
+            const int modifiers = mark.kind == Kind::Step || mark.kind == Kind::Evaluated ? 2 : 1;
             data.push_back(std::int64_t(line - lastLine));
             data.push_back(std::int64_t(line == lastLine ? character - lastCharacter : character));
             data.push_back(std::int64_t(end - character));
@@ -739,10 +736,6 @@ class Server {
         return json::Object{{"data", std::move(data)}};
     }
 
-    bool promptly() const {
-        return m_slowAnswers < SLOW_ANSWERS;
-    }
-
     // The thread which keeps what is shown as running up with the time. The
     // editor is told to ask again when that changes, but not while it hasn't
     // yet asked since the last time: what it is told then is up to date.
@@ -750,17 +743,13 @@ class Server {
         std::unique_lock<std::mutex> lock(m_mutex);
         for (;;) {
             const auto now = RunningCode::Clock::now();
-            const auto change = m_running.advance(now);
-            m_stale |= change == RunningCode::Change::Names ||
-                       (change == RunningCode::Change::Instant &&
-                        (promptly() || now - m_lastRefresh > SLOW_RETRY));
+            m_stale |= m_running.advance(now);
             if (m_refreshSent && now - *m_refreshSent > UNANSWERED) {
                 m_refreshSent.reset();  // the buffer may not be on show
             }
             if (m_stale && !m_refreshSent) {
                 m_stale = false;
                 m_refreshSent = now;
-                m_lastRefresh = now;
                 write(json::Object{{"id", "extempore/running/" + std::to_string(++m_refreshes)},
                                    {"method", "workspace/semanticTokens/refresh"}});
             }
@@ -775,6 +764,12 @@ class Server {
                 m_tick.wait(lock);
             }
         }
+    }
+
+    // Lights what has been sent to be evaluated, for an instant.
+    void flash(const std::string& Uri, std::size_t Begin, std::size_t End) {
+        m_running.flash(Uri, Begin, End, RunningCode::Clock::now() + RunningCode::FLASH);
+        m_tick.notify_all();
     }
 
     // The extempore's word of something about to happen.
@@ -1360,6 +1355,7 @@ class Server {
     // The document's text changed (or was saved).
     void changed(const std::string& Uri, Document& Doc, bool Saved) {
         m_running.buffer(Uri, Doc.text);
+        m_tick.notify_all();  // what is lit may go off at another time now
         if (Saved || Doc.hasProblems) {
             Doc.hasProblems = !forms::problems(Doc.text).empty();
         }
@@ -1451,6 +1447,7 @@ class Server {
 
         const auto forms = forms::topLevel(code);
         const auto definitions = forms::definitions(code);
+        std::set<std::string, std::less<>> theirs;  // what someone else sent
         for (const auto& form : forms) {
             // the forms before one which raised an error were evaluated, and
             // the ones after it weren't. An error with no line (one which was
@@ -1472,6 +1469,20 @@ class Server {
             m_evaluated.clean[key] = client;
             m_evaluated.failed.erase(key);
             evaluatedAt(file, at, key);
+            if (client != m_target.client) {
+                theirs.insert(key);
+            }
+        }
+        // Each is lit for an instant wherever a buffer has it, as this
+        // editor's own was when it was sent.
+        if (!theirs.empty()) {
+            for (const auto& [uri, doc] : m_documents) {
+                for (const auto& form : forms::topLevel(doc.text)) {
+                    if (theirs.contains(keyOf(doc.text, form))) {
+                        flash(uri, form.begin, form.end);
+                    }
+                }
+            }
         }
         if (failed && !report.empty()) {
             if (const std::string key = failedForm(Message, code, forms, errorLine, first);
@@ -1502,6 +1513,7 @@ class Server {
             }
             if (nearest) {
                 m_running.evaluated(uri, nearest->begin, nearest->end);
+                m_tick.notify_all();
             }
             return;
         }
@@ -1578,6 +1590,7 @@ class Server {
             pending.request = Id;
         }
         bencode::Dict message;
+        std::pair<std::size_t, std::size_t> sent{0, doc.text.size()};
         if (command == "extempore.evalBuffer") {
             pending.whole = true;
             message = {{"op", bencode::Value("load-file")},
@@ -1592,10 +1605,12 @@ class Server {
                 code = doc.text.substr(begin, end - begin);
                 line = std::int64_t(positionAt(doc.text, begin, m_utf8).line) + 1;
                 pending.range = range(doc, begin, end);
+                sent = {begin, end};
             } else if (form) {
                 code = doc.text.substr(form->begin, form->end - form->begin);
                 line = std::int64_t(form->line);
                 pending.range = range(doc, form->begin, form->end);
+                sent = {form->begin, form->end};
             } else {
                 showMessage(Warning, "there is no form here to evaluate");
                 return false;
@@ -1618,6 +1633,7 @@ class Server {
         }
         const bool answersLater = pending.request.has_value();
         m_link->pending.emplace(id, std::move(pending));
+        flash(uri, sent.first, sent.second);
         return answersLater;
     }
 
@@ -2044,12 +2060,8 @@ class Server {
 
     // --- what is running
 
-    // An editor which asks for tokens within this of being told to is drawing
-    // them as they change. One which is late this many times in a row isn't,
-    // until it is on time again.
-    static constexpr std::chrono::milliseconds PROMPT{60};
-    static constexpr int SLOW_ANSWERS = 3;
-    static constexpr std::chrono::seconds SLOW_RETRY{2};  // in case it isn't slow any more
+    // An editor which hasn't asked for this long after being told to isn't
+    // going to: the buffer may not be on show.
     static constexpr std::chrono::milliseconds UNANSWERED{500};
 
     bool m_showsRunning = false;  // the editor can show it
@@ -2057,8 +2069,6 @@ class Server {
     std::condition_variable m_tick;  // there is something to show, or to wait for
     bool m_stale = false;            // what is shown has changed since it was asked for
     std::optional<RunningCode::Time> m_refreshSent;  // and not yet answered
-    RunningCode::Time m_lastRefresh;
-    int m_slowAnswers = SLOW_ANSWERS;
 };
 
 }  // namespace

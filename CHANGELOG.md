@@ -72,11 +72,12 @@ and `extempore.eval` takes `lines` in place of a `range`.
 
 An editor with semantic highlighting shows code as it runs: the name of each
 temporal recursion and pattern which is going, a flash on the beat of each
-callback, the `play`, `play-on` or `mplay` of each note as it sounds, and the
-steps of a studio pattern as they do (the `c3` in `(note '(c2 ~ c2 c3))`). It
-needs no `--telemetry` and nothing added to the code. The notes themselves need
-an editor which is quick to ask for its tokens again when it is told to, as
-Mitos is; others are shown which names are running. A pattern's events, from
+callback, the `play`, `play-on` or `mplay` of each note as it sounds, the steps
+of a studio pattern as they do (the `c3` in `(note '(c2 ~ c2 c3))`), and each
+form as it is evaluated, by this editor or by anyone else. It needs no
+`--telemetry` and nothing added to the code. An editor which is slow to ask for
+its tokens again when it is told to can ask for the names alone, with
+`"running": "names"` in its `initializationOptions`. A pattern's events, from
 `query`, now say which steps they came from. A callback which passes its beat as
 its first argument is drawn on that beat by the telemetry display too, with no
 need to redefine `telemetry:callback-due`.

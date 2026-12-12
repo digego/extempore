@@ -1,5 +1,6 @@
 // Which code is shown as running, and when. A buffer is drawn with each mark
-// in brackets: [name] runs, {name} is struck and <step> is sounding.
+// in brackets: [name] runs, {name} is struck, <step> is sounding and |a line|
+// has been evaluated.
 
 #include "RunningCode.h"
 
@@ -16,13 +17,14 @@ namespace {
 constexpr const char* SET = "file:///set.xtm";
 const RunningCode::Time START = RunningCode::Time() + 1h;
 
-std::string drawn(const RunningCode& Code, std::string Text, bool Instants = true,
-                  const std::string& Uri = SET) {
-    const auto marks = Code.marks(Uri, Instants);
+std::string drawn(const RunningCode& Code, std::string Text, const std::string& Uri = SET) {
+    using Kind = RunningCode::Mark::Kind;
+    const auto marks = Code.marks(Uri);
     for (auto mark = marks.rbegin(); mark != marks.rend(); ++mark) {
-        const std::string around = mark->kind == RunningCode::Mark::Kind::Running  ? "[]"
-                                   : mark->kind == RunningCode::Mark::Kind::Struck ? "{}"
-                                                                                   : "<>";
+        const std::string around = mark->kind == Kind::Running  ? "[]"
+                                   : mark->kind == Kind::Struck ? "{}"
+                                   : mark->kind == Kind::Step   ? "<>"
+                                                                : "||";
         Text.insert(mark->end, 1, around[1]);
         Text.insert(mark->begin, 1, around[0]);
     }
@@ -45,23 +47,24 @@ TEST(RunningCode, ATemporalRecursionIsStruckEachTimeItRuns) {
     code.buffer(SET, text);
     code.hear("bass", START + 500ms, 0s, {});
     EXPECT_EQ(code.next(), START + 500ms);
-    EXPECT_EQ(code.advance(START), RunningCode::Change::Names);  // it is going to
-    EXPECT_EQ(code.advance(START + 499ms), RunningCode::Change::None);
+    EXPECT_TRUE(code.advance(START));  // it is going to
+    EXPECT_FALSE(code.advance(START + 499ms));
     EXPECT_EQ(drawn(code, text), "(define ([bass] beat)\n  (callback (now) 'bass beat))\n(bass 0)");
-    EXPECT_EQ(code.advance(START + 500ms), RunningCode::Change::Instant);
+    EXPECT_TRUE(code.advance(START + 500ms));
     EXPECT_EQ(drawn(code, text), "(define ({bass} beat)\n  (callback (now) 'bass beat))\n(bass 0)");
     EXPECT_EQ(code.next(), START + 590ms);
-    EXPECT_EQ(code.advance(START + 590ms), RunningCode::Change::Instant);
+    EXPECT_TRUE(code.advance(START + 590ms));
     EXPECT_EQ(drawn(code, text), "(define ([bass] beat)\n  (callback (now) 'bass beat))\n(bass 0)");
     // an editor which is slow to draw is shown names alone
     code.hear("bass", START + 700ms, 0s, {});
-    EXPECT_EQ(code.advance(START + 700ms), RunningCode::Change::Instant);
-    EXPECT_EQ(drawn(code, text, false),
-              "(define ([bass] beat)\n  (callback (now) 'bass beat))\n(bass 0)");
+    code.showInstants(false);
+    EXPECT_FALSE(code.advance(START + 700ms));
+    EXPECT_EQ(drawn(code, text), "(define ([bass] beat)\n  (callback (now) 'bass beat))\n(bass 0)");
+    code.showInstants(true);
     // and then it stops
     code.advance(START + 1699ms);
     EXPECT_NE(drawn(code, text), text);
-    EXPECT_EQ(code.advance(START + 1700ms), RunningCode::Change::Names);
+    EXPECT_TRUE(code.advance(START + 1700ms));
     EXPECT_EQ(drawn(code, text), text);
     EXPECT_EQ(code.next(), std::nullopt);
 }
@@ -94,13 +97,13 @@ TEST(RunningCode, ANoteLightsTheCallWhichPlaysIt) {
     evaluate(code, text, "(define (kick beat)\n");
     code.hear("", START, 1s, {{"play kit 36 80 0.5", 0}});
     code.hear("", START + 1s, 1s, {{"play kit if a 38 40 41 80 0.5", 0}});
-    EXPECT_EQ(code.advance(START), RunningCode::Change::Instant);
+    EXPECT_TRUE(code.advance(START));
     EXPECT_EQ(drawn(code, text), "(define (kick beat)\n"
                                  "  (<play> kit 36 80 .5) ; (play kit 38 80 .5)\n"
                                  "  (if #t (play kit (if a '(38 40) 41) 80 1/2)))\n"
                                  "(define (kick beat) (play kit 38 80 1/2))");
     EXPECT_EQ(code.next(), START + 800ms);
-    EXPECT_EQ(code.advance(START + 1s), RunningCode::Change::Instant);
+    EXPECT_TRUE(code.advance(START + 1s));
     EXPECT_EQ(drawn(code, text), "(define (kick beat)\n"
                                  "  (play kit 36 80 .5) ; (play kit 38 80 .5)\n"
                                  "  (if #t (<play> kit (if a '(38 40) 41) 80 1/2)))\n"
@@ -114,7 +117,7 @@ TEST(RunningCode, ANoteLightsTheCallWhichPlaysIt) {
     code.advance(START + 2s);
     EXPECT_EQ(drawn(code, text), text);
     code.advance(START + 2900ms);
-    EXPECT_EQ(code.advance(START + 3s), RunningCode::Change::None);
+    EXPECT_FALSE(code.advance(START + 3s));
 }
 
 TEST(RunningCode, ASlowLoopIsStillRunningBetweenTimes) {
@@ -140,7 +143,7 @@ TEST(RunningCode, ASparsePatternIsStillRunningOnceItsGapsAreKnown) {
     code.advance(START + 4s);
     code.advance(START + 7900ms);
     EXPECT_EQ(drawn(code, text), "([d1] (sound 'bd))");
-    EXPECT_EQ(code.advance(START + 8100ms), RunningCode::Change::Names);
+    EXPECT_TRUE(code.advance(START + 8100ms));
     EXPECT_EQ(drawn(code, text), text);
 }
 
@@ -160,7 +163,8 @@ TEST(RunningCode, APatternsStepsAreLitWhileTheySound) {
     EXPECT_EQ(drawn(code, text), "([d1] (note '(c2 ~ c2 c3)) (vel '(.5 1)) (sound 'bass))");
     code.advance(START + 300ms);
     EXPECT_EQ(drawn(code, text), "([d1] (note '(c2 ~ c2 <c3>)) (vel '(.5 <1>)) (sound 'bass))");
-    EXPECT_EQ(drawn(code, text, false), "([d1] (note '(c2 ~ c2 c3)) (vel '(.5 1)) (sound 'bass))");
+    code.showInstants(false);
+    EXPECT_EQ(drawn(code, text), "([d1] (note '(c2 ~ c2 c3)) (vel '(.5 1)) (sound 'bass))");
 }
 
 TEST(RunningCode, AStepInBracketsIsLitWithoutThem) {
@@ -271,11 +275,11 @@ TEST(RunningCode, EachBufferHasItsOwn) {
     code.hear("b", START, 0s, {});
     code.advance(START);
     EXPECT_EQ(drawn(code, "(define (a) 1)"), "(define ({a}) 1)");
-    EXPECT_EQ(drawn(code, "(define (b) 1)", true, "file:///lib.xtm"), "(define ({b}) 1)");
+    EXPECT_EQ(drawn(code, "(define (b) 1)", "file:///lib.xtm"), "(define ({b}) 1)");
     code.closed("file:///lib.xtm");
-    EXPECT_TRUE(code.marks("file:///lib.xtm", true).empty());
+    EXPECT_TRUE(code.marks("file:///lib.xtm").empty());
     code.forget();
-    EXPECT_TRUE(code.marks(SET, true).empty());
+    EXPECT_TRUE(code.marks(SET).empty());
     EXPECT_EQ(code.next(), std::nullopt);
 }
 
@@ -286,4 +290,50 @@ TEST(RunningCode, WhatIsLongPastIsNotLit) {
     code.hear("a", START, 0s, {});
     code.advance(START + 400ms);  // it was slow to be told
     EXPECT_EQ(drawn(code, text), "(define ([a]) 1)");
+}
+
+TEST(RunningCode, WhatNoBufferShowsChangesNothing) {
+    RunningCode code;
+    code.buffer(SET, "(define (a) 1)");
+    code.hear("elsewhere", START, 0s, {});
+    EXPECT_FALSE(code.advance(START));
+    // though there is still a time to come back at: a buffer may yet have it
+    EXPECT_EQ(code.next(), START + 90ms);
+}
+
+TEST(RunningCode, AnEditIsNotAChange) {
+    std::string text = "(define (a) 1)";
+    RunningCode code;
+    code.buffer(SET, text);
+    code.hear("a", START, 0s, {});
+    EXPECT_TRUE(code.advance(START));
+    // the editor asks again after an edit of its own accord
+    text.insert(0, "\n");
+    code.buffer(SET, text);
+    EXPECT_FALSE(code.advance(START + 1ms));
+    EXPECT_EQ(drawn(code, text), "\n(define ({a}) 1)");
+}
+
+TEST(RunningCode, AFormIsLitAsItIsEvaluated) {
+    std::string text = "(define (a)\n  (d1 '(x y))\n\n  1)\n(a)";
+    RunningCode code;
+    code.buffer(SET, text);
+    code.hear("d1", START, 1s, {{"x y", 0}});
+    code.advance(START);
+    EXPECT_EQ(drawn(code, text), "(define (a)\n  ([d1] '(<x> y))\n\n  1)\n(a)");
+    // each line of it, over whatever else is lit there
+    code.flash(SET, 0, text.find("\n(a)"), START + 150ms);
+    EXPECT_TRUE(code.advance(START + 1ms));
+    EXPECT_EQ(drawn(code, text), "|(define (a)|\n  |(d1 '(x y))|\n\n  |1)|\n(a)");
+    EXPECT_EQ(code.next(), START + 150ms);
+    // it goes with the code as that moves
+    text.insert(0, "; top\n");
+    code.buffer(SET, text);
+    EXPECT_EQ(drawn(code, text), "; top\n|(define (a)|\n  |(d1 '(x y))|\n\n  |1)|\n(a)");
+    EXPECT_TRUE(code.advance(START + 150ms));
+    EXPECT_EQ(drawn(code, text), "; top\n(define (a)\n  ([d1] '(<x> y))\n\n  1)\n(a)");
+    // and an editor which is shown names alone isn't shown it
+    code.showInstants(false);
+    code.flash(SET, 0, 5, START + 1s);
+    EXPECT_EQ(drawn(code, text), "; top\n(define (a)\n  ([d1] '(x y))\n\n  1)\n(a)");
 }

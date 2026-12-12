@@ -2,12 +2,14 @@
 
 // Which parts of the open buffers are running, for the language server to show
 // as they do: the name of each callback and pattern which is going, an instant
-// each time one happens, and the steps of a pattern and the calls of play which
-// are sounding. The
-// extempore says what is about to happen (nrepl::Event); this keeps it until
-// its time and finds the code it was written as.
+// each time one happens, the steps of a pattern and the calls of play which
+// are sounding, and a form as it is evaluated. The extempore says what is about
+// to happen (nrepl::Event); this keeps it until it is over and finds the code
+// it was written as.
 //
-// It reads no clock and has no thread: the caller says what time it is and asks
+// Each thing it hears of is a light, with a time to come on and a time to go
+// off, and what is shown is whatever is lit at the time it was last given. It
+// reads no clock and has no thread: the caller says what time it is and asks
 // when to come back.
 
 #include "FormFinder.h"
@@ -37,15 +39,24 @@ class RunningCode {
     // frames or so a second.
     static constexpr double SOUNDING = 0.8;
     static constexpr std::chrono::milliseconds LEAST{60};
-    // A name runs while it has an event to come: a temporal recursion always
-    // has. A pattern's are only known of a moment ahead, so it runs on until
-    // this long after the last, or as long as it last went between two, up to
-    // the second of these.
+    // A name runs from when it is first heard of until a while after the last
+    // of its events: this long, or as long as it last went between two, up to
+    // the second of these. A temporal recursion is heard of a callback ahead,
+    // and a pattern's notes only a moment ahead.
     static constexpr std::chrono::milliseconds GRACE{1000};
     static constexpr std::chrono::milliseconds LONGEST_GRACE{8000};
+    // A form is lit for this long when it is evaluated.
+    static constexpr std::chrono::milliseconds FLASH{150};
 
     // A sequence's atoms with a space between them, and the number of one.
     using Step = std::pair<std::string, std::int64_t>;
+
+    // Whether to show what is lit for an instant (a name as it is struck, a
+    // step, a note, a form as it is evaluated) as well as which names are
+    // running. An editor which is slow to draw is better without.
+    void showInstants(bool Show) {
+        m_instants = Show;
+    }
 
     void buffer(const std::string& Uri, std::string Text);
     void closed(const std::string& Uri);
@@ -60,22 +71,26 @@ class RunningCode {
     void hear(std::string Name, Time At, std::chrono::duration<double> Lasts,
               std::vector<Step> Steps);
 
-    // Whether what is shown has changed by Now, and if it is only in what is
-    // lit for an instant.
-    enum class Change : std::uint8_t { None, Instant, Names };
-    Change advance(Time Now);
-    // When it will next.
+    // What is at [Begin, End) of a buffer has been sent to be evaluated, or
+    // has just been by someone else: it is lit until Until.
+    void flash(const std::string& Uri, std::size_t Begin, std::size_t End, Time Until);
+
+    // The time is Now. Returns whether what is shown, in any buffer, is other
+    // than it was the last time.
+    bool advance(Time Now);
+    // When it will next be.
     std::optional<Time> next() const;
 
     struct Mark {
-        enum class Kind : std::uint8_t { Running, Struck, Step };
+        enum class Kind : std::uint8_t { Running, Struck, Step, Evaluated };
         std::size_t begin = 0;
         std::size_t end = 0;
         Kind kind = Kind::Running;
         bool operator==(const Mark&) const = default;
     };
-    // In order, no two overlapping. Names alone unless Instants.
-    std::vector<Mark> marks(const std::string& Uri, bool Instants) const;
+    // What is shown at the time advance was last given: in order, no two
+    // overlapping and none over the end of a line.
+    std::vector<Mark> marks(const std::string& Uri) const;
 
     void forget();
 
@@ -85,6 +100,7 @@ class RunningCode {
         forms::Outline outline;  // of text
         std::vector<forms::Definition> definitions;
         std::multimap<std::string, std::size_t, std::less<>> quoted;  // by normalised atoms
+        std::vector<Mark> shown;  // its marks, as advance last found them
     };
     // A call in a buffer, by where it begins. Edits before it move it.
     struct Place {
@@ -99,32 +115,38 @@ class RunningCode {
         std::size_t end = 0;
         std::string_view name;  // as it is written there
     };
-    struct Event {
+    // Something which happens: a callback, a note of a pattern, or (with no
+    // name) a note which a call plays, whose one step is the call.
+    struct Light {
         std::string name;
-        std::chrono::duration<double> lasts{};
         std::vector<Step> steps;
+        Time from;
+        Time sounds;  // when its steps, or its call, go dark
+        Time struck;  // when its name does, if it has no steps in the buffers
     };
-    struct Lit {
-        std::string name;
-        std::vector<Step> steps;
+    struct Flash {
+        Place at;
+        std::size_t length = 0;
         Time until;
     };
     struct Named {
-        bool running = false;
-        std::size_t coming = 0;      // how many events it has to come
-        std::optional<Time> last;    // when it last happened,
-        Time until;                  // and how long after that it runs
+        std::optional<Time> last;    // when it last happens, of what has been heard,
+        Time until;                  // and when it stops running if no more is
         std::optional<Place> place;  // which of its calls it is
     };
 
+    bool m_instants = true;
+    Time m_now;
     std::map<std::string, Buffer, std::less<>> m_buffers;
-    std::multimap<Time, Event> m_coming;
-    std::vector<Lit> m_lit;
+    std::vector<Light> m_lights;
+    std::vector<Flash> m_flashes;
     std::map<std::string, Named, std::less<>> m_names;      // what has run
     std::map<std::string, Place, std::less<>> m_evaluated;  // name -> its call
     std::map<std::string, Place, std::less<>> m_defined;    // name -> its definition
 
-    bool written(const Event& Of) const;
+    bool written(const Light& Of) const;
+    // When a light goes off: as its steps if they are written, or as its name.
+    Time off(const Light& Of) const;
     static std::vector<std::string_view> notesIn(const Buffer& In, const std::string& Call);
     // The definition of Name which was last evaluated, or else the last there is.
     std::optional<Found> definitionOf(std::string_view Name) const;

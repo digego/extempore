@@ -193,6 +193,9 @@ An editor with semantic highlighting shows what is running where it is written:
   any other function: of several, the ones whose `if` came up this time
 - the name again, for an instant, on the beat of each callback, or as a pattern
   plays a note with no steps to light
+- each form as it is evaluated, for an instant: the editor's own as it is sent,
+  and one which another client sends (a second editor, `extempore send`) once it
+  has been evaluated, if the buffer has it
 
 Nothing has to be added to the code, and it needs no `--telemetry`. A callback
 has to name its function with a symbol (`'bass`), and a sequence has to be
@@ -212,13 +215,19 @@ modifiers so that a theme can colour them:
 | a name which is running       | `function` | `async`        |
 | a name at the instant it runs | `event`    | `async`        |
 | a step or note as it sounds   | `event`    | `modification` |
+| a form as it is evaluated     | `function` | `modification` |
+
+A form which is evaluated has a token for each of its lines.
 
 The language server tells the editor to ask again each time they change
 (`workspace/semanticTokens/refresh`), so only an editor which supports that is
-offered them. Many editors wait a while before they ask. One which takes more
-than 60 milliseconds (Neovim takes 200) would show a note after it had gone, so
-it is told only which names are running. To have none of it, turn the editor's
-semantic highlighting off.
+offered them. What it answers is what is lit at the moment the editor asks, so
+an editor which is slow to ask misses what was lit in between and is never shown
+something which has gone. Many editors wait a while before they ask (Neovim
+takes a fifth of a second), which makes a flicker of the notes and the forms:
+with `"running": "names"` in the `initializationOptions`, the language server
+shows such an editor only which names are running. To have none of it, turn the
+editor's semantic highlighting off.
 
 ### What a library tells an editor {#completion-values}
 

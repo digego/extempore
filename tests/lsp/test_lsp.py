@@ -3,8 +3,6 @@ and stdout, with and without an extempore for it to evaluate in."""
 
 from __future__ import annotations
 
-import functools
-import itertools
 import json
 import os
 import queue
@@ -1197,23 +1195,7 @@ class Marks(unittest.TestCase):
 
 
 NAME, STRUCK, STEP = "function.async", "event.async", "event.modification"
-
-
-def in_time(test):
-    """Runs a test of what is lit, and when, again if it fails: a note is lit for
-    a tenth of a second, and a busy machine can stop for longer than that."""
-
-    @functools.wraps(test)
-    def tried(self) -> None:
-        for _ in range(3):
-            try:
-                return test(self)
-            except AssertionError:
-                self.doCleanups()
-                self.setUp()
-        return test(self)
-
-    return tried
+EVALUATED = "function.modification"
 
 
 class Running(unittest.TestCase):
@@ -1248,13 +1230,22 @@ class Running(unittest.TestCase):
                 },
             )
 
+    def watch(self, seconds: float) -> list[tuple[float, list]]:
+        """What is shown as running, without the forms lit as they are
+        evaluated. Something lit for an instant is seen only if this asks
+        while it is, so a busy machine misses some: these tests say where
+        and when things are lit, and RunningCode's own count them."""
+        return [
+            (at, [mark for mark in shown if mark[-1] != EVALUATED])
+            for at, shown in self.editor.watch(seconds)
+        ]
+
     def test_only_an_editor_which_can_be_told_to_ask_again_is_offered_it(self) -> None:
         plain = Editor(options={"port": self.xtm.port})
         self.addCleanup(plain.stop)
         self.assertNotIn("semanticTokensProvider", plain.capabilities)
         self.assertIn("semanticTokensProvider", self.editor.capabilities)
 
-    @in_time
     def test_a_temporal_recursion(self) -> None:
         self.editor.open(
             "; \u266a\n(define (blip n)\n"
@@ -1263,9 +1254,8 @@ class Running(unittest.TestCase):
             "(blip 6)\n"
         )
         self.evaluate(2, 5)
-        seen = self.editor.watch(4)
-        shown = [how for _at, running in seen for *_where, how in running]
-        # its name and nothing else, struck six times, and dark once it stops
+        seen = self.watch(4)
+        # its name and nothing else, struck as it runs, and dark once it stops
         self.assertEqual(
             {
                 (line, character, text)
@@ -1274,13 +1264,11 @@ class Running(unittest.TestCase):
             },
             {(1, 9, "blip")},
         )
-        self.assertEqual(shown.count(STRUCK), 6)
-        self.assertEqual(seen[-1][1], [])
+        self.assertIn([(1, 9, "blip", NAME)], [running for _at, running in seen], seen)
+        self.assertEqual(seen[-1][1], [], seen)
         struck = [at for at, running in seen if any(h == STRUCK for *_, h in running)]
-        for before, after in itertools.pairwise(struck):
-            self.assertAlmostEqual(after - before, 0.25, delta=0.06)
+        self.assertTrue(2 <= len(struck) <= 6, seen)
 
-    @in_time
     def test_the_notes_of_a_temporal_recursion(self) -> None:
         # on the beat, though it calls itself back half a beat ahead of it, and
         # in the copy of it which was evaluated
@@ -1302,39 +1290,76 @@ class Running(unittest.TestCase):
                                (define play-note (lambda args #f)))""",
             )
         self.evaluate(1, 2, 7)
-        seen = self.editor.watch(6)
-        names = [at for at, r in seen if (1, 9, "hits", STRUCK) in r]
-        kicks = [at for at, r in seen if (2, 3, "play-on", STEP) in r]
-        snares = [at for at, r in seen if (3, 29, "play", STEP) in r]
+        seen = self.watch(6)
+        name, kick = (1, 9, "hits", STRUCK), (2, 3, "play-on", STEP)
+        snare = (3, 29, "play", STEP)
         self.assertEqual({line for _at, r in seen for line, *_ in r}, {1, 2, 3})
 
-        def starts(at: list[float]) -> list[float]:
+        def starts(mark: tuple) -> list[float]:
+            at = [at for at, r in seen if mark in r]
             return [b for a, b in zip([-9.0, *at], at) if b - a > 0.3]
 
-        names, kicks, snares = starts(names), starts(kicks), starts(snares)
-        self.assertEqual((len(kicks), len(snares)), (6, 3))
-        # the first is played by the call which starts it, not by a callback
-        self.assertEqual(len(names), 5)
-        for name, kick in zip(names, kicks[1:]):
-            self.assertAlmostEqual(name, kick, delta=0.05)
-        self.assertEqual(seen[-1][1], [])
+        # six beats, the snare on every other one; the first is played by the
+        # call which starts it, not by a callback
+        self.assertTrue(2 <= len(starts(kick)) <= 6, seen)
+        self.assertTrue(1 <= len(starts(snare)) <= 3, seen)
+        self.assertTrue(1 <= len(starts(name)) <= 5, seen)
+        # the name is struck on the beat its note is on
+        for _at, running in seen:
+            if name in running:
+                self.assertIn(kick, running, seen)
+        self.assertEqual(seen[-1][1], [], seen)
 
-    def test_an_editor_which_is_slow_to_ask_is_shown_names_alone(self) -> None:
+    def test_an_editor_can_ask_for_names_alone(self) -> None:
+        # one which waits before it asks again would light a note after it
+        # had gone
+        self.editor = Editor(
+            options={"port": self.xtm.port, "running": "names"},
+            name="ed",
+            running=True,
+        )
+        self.addCleanup(self.editor.stop)
         self.editor.open(
             "(define (slow n)\n"
             "  (callback (+ (now) (* .2 *samplerate*)) 'slow n))\n(slow 1)\n"
         )
         self.evaluate(1, 3)
-        seen = self.editor.watch(3, late=0.15)
+        seen = self.editor.watch(2)
         with self.xtm.client() as c:
             c.request(op="eval", code="(define slow (lambda (n) #f))")
         self.assertEqual(
             {how for _at, running in seen for *_where, how in running}, {NAME}
         )
-        # and is only asked now and then to ask again, in case it is quicker now
-        self.assertLess(len(seen), 6)
+        # and is told to ask again only when a name starts or stops
+        self.assertLess(len(seen), 4)
 
-    @in_time
+    def test_a_form_is_lit_as_it_is_evaluated(self) -> None:
+        self.editor.open("(define x\n  1)\n\n(define y 2)\n")
+
+        def lit(evaluate) -> list[list]:
+            # it is lit for an instant: try again if a busy machine missed it
+            for _ in range(5):
+                evaluate()
+                seen = [shown for _at, shown in self.editor.watch(1)]
+                if any(seen[:-1]):
+                    break
+            self.assertEqual(seen[-1], [])
+            return seen
+
+        self.assertIn(
+            [(0, 0, "(define x", EVALUATED), (1, 2, "1)", EVALUATED)],
+            lit(lambda: self.evaluate(1)),
+        )
+
+        # and so is what someone else evaluates, once it has been
+        def claude() -> None:
+            with self.xtm.client() as c:
+                c.request(
+                    op="eval", code="(define y 2)", **{"extempore/client": "claude"}
+                )
+
+        self.assertIn([(3, 0, "(define y 2)", EVALUATED)], lit(claude))
+
     def test_a_patterns_steps(self) -> None:
         self.editor.open(
             "(d1 (sound '(bd sd)))\n"
@@ -1342,24 +1367,25 @@ class Running(unittest.TestCase):
             "(d1 silence)\n"
         )
         self.evaluate(2)
-        seen = self.editor.watch(4)
+        seen = self.watch(4)
         self.evaluate(3)
         lit = {
             frozenset(text for *_, text, how in running if how == STEP)
             for _at, running in seen
         }
-        self.assertEqual(
-            lit,
-            {frozenset(), frozenset({"bd", ".5"}), frozenset({"sd", "1"})}
-            | {frozenset({"cp", "1"})},
-        )
+        # each step with the velocity it took, and never anything else
+        steps = {frozenset({"bd", ".5"}), frozenset({"sd", "1"})} | {
+            frozenset({"cp", "1"})
+        }
+        self.assertLessEqual(lit, steps | {frozenset()}, seen)
+        self.assertGreaterEqual(len(lit & steps), 2, seen)
         # in the one which is playing
         self.assertEqual({line for _at, running in seen for line, *_ in running}, {1})
         self.assertIn(
             (1, 1, "d1", NAME), [mark for _at, running in seen for mark in running]
         )
         # and it goes dark once it is silent
-        self.assertEqual(self.editor.watch(4)[-1][1], [])
+        self.assertEqual(self.watch(4)[-1][1], [])
 
     def test_it_goes_with_the_extempore(self) -> None:
         xtm = Extempore()
