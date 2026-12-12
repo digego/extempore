@@ -673,7 +673,8 @@ class Server {
             if (sent == m_evaluated.clean.end()) {
                 continue;
             }
-            std::string label = "\u2713";
+            // U+2713 as UTF-8: MSVC would put "\u2713" in the machine's code page
+            std::string label = "\xE2\x9C\x93";
             if (!sent->second.empty() && sent->second != m_target.client) {
                 label += " " + sent->second;
             }
