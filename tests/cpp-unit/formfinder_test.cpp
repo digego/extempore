@@ -218,6 +218,55 @@ TEST(FormFinder, NoCallAtTheTopLevelOrInAHeadAStringOrAComment) {
     EXPECT_EQ(callIn("((compose f g) x "), " 1 (x)");
 }
 
+namespace {
+
+// Text with the names selfNamesAt gives in [ ], the cursor being where Text
+// has its |.
+std::string namesIn(std::string_view Text) {
+    std::string text(Text);
+    const auto cursor = text.find('|');
+    text.erase(cursor, 1);
+    const auto names = selfNamesAt(text, cursor);
+    if (!names) {
+        return "<none>";
+    }
+    const std::string name(names->name);  // not a view of the text being changed
+    for (auto at = names->offsets.rbegin(); at != names->offsets.rend(); ++at) {
+        EXPECT_EQ(text.substr(*at, name.size()), name);
+        text.insert(*at + name.size(), "]");
+        text.insert(*at, "[");
+    }
+    return text;
+}
+
+}  // namespace
+
+TEST(FormFinder, WhereADefinitionNamesItself) {
+    EXPECT_EQ(namesIn("(define (ba|ss beat) (callback (*metro* (+ beat 1)) 'bass (+ beat 1)))"),
+              "(define ([bass] beat) (callback (*metro* (+ beat 1)) '[bass] (+ beat 1)))");
+    EXPECT_EQ(namesIn("(define bass| (lambda (b) (callback (now) bass b)))"),
+              "(define [bass] (lambda (b) (callback (now) [bass] b)))");
+    EXPECT_EQ(namesIn("(bind-func |fib:[i64,i64]* (lambda (n) (+ (fib (- n 1)) (fib:i64 n))))"),
+              "(bind-func [fib]:[i64,i64]* (lambda (n) (+ ([fib] (- n 1)) ([fib]:i64 n))))");
+    // only that form, and only whole names
+    EXPECT_EQ(namesIn("(bass 1)\n(define (|bass x) (bass2 x) (my-bass x))"),
+              "(bass 1)\n(define ([bass] x) (bass2 x) (my-bass x))");
+}
+
+TEST(FormFinder, WhatOnlyLooksLikeADefinitionsOwnName) {
+    // a quoted name is data, such as a track's, unless it is a callback's
+    EXPECT_EQ(namesIn("(define (|bass b) (ctl 'bass 'gain b) (callback b 'other 'bass))"),
+              "(define ([bass] b) (ctl 'bass 'gain b) (callback b 'other 'bass))");
+    EXPECT_EQ(namesIn("(define (|bass b) \"bass\" ; bass\n #| bass |# '(bass) b)"),
+              "(define ([bass] b) \"bass\" ; bass\n #| bass |# '(bass) b)");
+    // a cursor anywhere but in the name is in none
+    EXPECT_EQ(namesIn("(define (bass b) (callback b 'ba|ss))"), "<none>");
+    EXPECT_EQ(namesIn("(ba|ss 1)"), "<none>");
+    EXPECT_EQ(namesIn("(define (|bass b) (bass b)"), "<none>");
+    // nor is one which the definition binds again
+    EXPECT_EQ(namesIn("(define (|bass b) (let ((bass 1)) (+ bass b)))"), "<none>");
+}
+
 TEST(FormFinder, TheNamesBoundAroundACursor) {
     EXPECT_EQ(localsIn("(define (play beat dur) (let ((a 1) (b 2)) (+ a "), "a b play beat dur");
     EXPECT_EQ(localsIn("(bind-func osc:[double,double]* (lambda (freq:double phase) (* "),

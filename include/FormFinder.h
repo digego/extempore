@@ -53,6 +53,19 @@ struct Definition {
 };
 std::vector<Definition> definitions(std::string_view Text);
 
+// A definition's name, and where the definition says it: first as it is
+// defined, then each time it names itself. That is the name as code, or quoted
+// as the function a callback is to call, as a temporal recursion has it:
+// (callback time 'name ...). Anywhere else a quoted name is data.
+struct SelfNames {
+    std::string_view name;
+    std::vector<std::size_t> offsets;
+};
+
+// For the definition whose own name Offset is in or at the end of. Nothing if
+// it isn't in one, or if the definition also binds the name to something else.
+std::optional<SelfNames> selfNamesAt(std::string_view Text, std::size_t Offset);
+
 // The call a cursor is in, and where in it: at the end of (ctl 'bass 'cu that
 // is ctl, in its second argument, after 'bass. Quoted data is passed over on
 // the way out, so the call around '(bd ~ sn is the one the list is an argument

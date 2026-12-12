@@ -363,6 +363,51 @@ std::vector<std::string_view> elements(std::string_view List) {
 
 }  // namespace
 
+std::optional<SelfNames> selfNamesAt(std::string_view Text, std::size_t Offset) {
+    const auto all = definitions(Text);
+    const auto found = std::ranges::find_if(all, [&](const Definition& D) {
+        return D.nameOffset <= Offset && Offset <= D.nameOffset + D.name.size();
+    });
+    if (found == all.end() || !found->form.closed) {
+        return std::nullopt;
+    }
+    const std::string_view name = found->name;
+    const std::string_view form =
+        Text.substr(found->form.begin, found->form.end - found->form.begin);
+    const bool typed = !found->head.starts_with("define");  // name:type is the name
+    const auto delimits = [](char C) {
+        return isSpace(C) || std::string_view("()\"';`,@").contains(C);
+    };
+    // localsAt counts the name in (define (name args) ...) as one
+    const std::ptrdiff_t own = Text[found->nameOffset - 1] == '(' ? 1 : 0;
+    SelfNames result{name, {found->nameOffset}};
+    const std::size_t first = found->nameOffset - found->form.begin + name.size();
+    for (auto at = form.find(name, first); at != std::string_view::npos;
+         at = form.find(name, at + 1)) {
+        const std::size_t end = at + name.size();
+        if (!delimits(form[at - 1]) ||
+            (end < form.size() && !delimits(form[end]) && !(typed && form[end] == ':'))) {
+            continue;  // part of a longer name
+        }
+        const Walk here = walk(form.substr(0, end));
+        if (here.inside || !here.current) {
+            continue;  // in a string or a comment
+        }
+        if (std::ranges::count(localsAt(form, end), name) > own) {
+            return std::nullopt;
+        }
+        if (here.quoted) {
+            const auto call = callAt(form, end);
+            if (!call || !call->head.starts_with("callback") || call->argument != 1 ||
+                form[at - 1] != '\'') {
+                continue;
+            }
+        }
+        result.offsets.push_back(found->form.begin + at);
+    }
+    return result;
+}
+
 std::optional<Call> callAt(std::string_view Text, std::size_t Offset) {
     Text = Text.substr(0, std::min(Offset, Text.size()));
     const Walk found = walk(Text);
