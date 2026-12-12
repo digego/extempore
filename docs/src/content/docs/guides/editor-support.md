@@ -101,6 +101,19 @@ one, it also:
   value what the library says of it
 - goes to the definition of a name which a loaded file or an evaluated form
   defined, in the libraries and the runtime as well as your own files
+- marks each form which is in the extempore as it is written with a `✓` at its
+  end (an inlay hint), and the name of who sent it if that was someone else:
+  `✓ claude`. The mark goes when the form is edited, when its name is defined
+  again as something else, and when the extempore stops
+- marks a form whose evaluation failed with the error, whoever sent it
+
+It finds an extempore which is started, or started again, after the editor.
+
+Where the editor has linked editing, changing the name in a definition changes
+the places the definition names itself too, so a copy of a temporal recursion
+needs renaming once: in `(define (bass beat) ... (callback time 'bass ...))`
+both change. A quoted name which isn't a `callback`'s function is left alone,
+since it's as likely to be a track's.
 
 It adds three commands, which are also offered as code actions:
 
@@ -110,10 +123,13 @@ It adds three commands, which are also offered as code actions:
 | `extempore.evalBuffer` | `{uri}`        | evaluates the whole buffer                                             |
 | `extempore.interrupt`  |                | stops the evaluation which is running                                  |
 
-The range is an LSP range: lines and characters from 0. Values and the first
-line of output come back as `window/showMessage` (after the first warning, if
-the code logged one), the whole output as `window/logMessage`, and an error as a
-diagnostic on the first line of its form.
+The range is an LSP range: lines and characters from 0. In its place
+`extempore.eval` takes `lines`, the first and last line of the selection counted
+from 1, for an editor whose key bindings know only those: several lines are
+evaluated whole, and one is a cursor. Values and the first line of output come
+back as `window/showMessage` (after the first warning, if the code logged one),
+the whole output as `window/logMessage`, and an error as a diagnostic on the
+first line of its form.
 
 A client which sends `"evalResults": "response"` in its `initializationOptions`
 gets each evaluation's result as the answer to its `workspace/executeCommand`
@@ -125,8 +141,7 @@ or form evaluated, or for `extempore.evalBuffer` the form which failed. Errors
 are still marked as diagnostics. This suits an editor which shows results beside
 the code, as the [VSCode extension](#vscode) does.
 
-Where an extempore is running when a file is opened, the language server offers
-that extempore the editor's buffers, and
+The language server offers the extempore the editor's buffers, and
 [`extempore buffer`](/guides/nrepl/#from-the-command-line) reads and edits them
 from outside. An edit reaches the editor as a `workspace/applyEdit` request,
 against the document's version where the editor takes versioned edits, so one

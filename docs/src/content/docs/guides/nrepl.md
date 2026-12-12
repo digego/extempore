@@ -119,7 +119,8 @@ order whichever client sent them. A coding agent working beside a performance is
 better pointed at the utility process.
 
 An `eval` or `load-file` can name who sent it in `extempore/client`. Nothing in
-the server depends on the name; it goes out with the eval's telemetry.
+the server depends on the name; it goes out with the eval's telemetry and to the
+editors, as below.
 
 A client which holds buffers (an editor's language server) offers them with
 `extempore/editor` and a `name`. That request is never done: each
@@ -130,6 +131,12 @@ as a response to it, numbered in `extempore/buffer`. It answers with
 whatever is to go back to the asker (`text`, and for an edit the `begin` and
 `end` of the new text in it as byte offsets; or `err`). `describe` lists the
 editors' names in `aux` as `extempore/editors`.
+
+The same request hears of each `eval` and `load-file` as it ends, whoever sent
+it, so that an editor can show what is evaluated: `extempore/evaluated` is the
+code, with the `file`, `line` and `extempore/client` it came with. One which
+failed or was interrupted has `failed`, and its `extempore/error` if it raised
+or logged one.
 
 `completions` takes a `prefix` and answers with `completions`: each candidate
 which is defined and starts with it, with its `type` (`function`, `macro`,

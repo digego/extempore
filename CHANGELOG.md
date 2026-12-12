@@ -61,6 +61,15 @@ being typed, through the editor's language server (which asks the editor with
 second performer, or a coding agent, working in the file someone has open.
 `extempore status` lists the editors which are connected.
 
+The language server shows what is in the extempore: a `✓` (an inlay hint) after
+each form which has been evaluated as it is written, with the sender's name if
+that was another client, and an error on its form whoever sent it. For that, the
+nREPL server tells each connected editor of every eval as it ends. The language
+server also finds an extempore which starts after the editor or is restarted,
+links a definition's name to the places the definition names itself (so a
+temporal recursion is renamed in one edit, where the editor has linked editing),
+and `extempore.eval` takes `lines` in place of a `range`.
+
 Some of the older Scheme tools in `libs/core` work again. `close-note-gate`
 releases a note (it scheduled a function which didn't exist), `set_lfo1` to
 `set_lfo4` set an LFO's amplitude and frequency when given two numbers,
