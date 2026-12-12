@@ -35,6 +35,7 @@ class Editor:
         name: str | None = None,
         edits: bool = False,
         hints: bool = False,
+        running: bool = False,
     ):
         self.proc = subprocess.Popen(
             [str(BIN), "lsp", *args],
@@ -57,6 +58,10 @@ class Editor:
             }
         if hints:
             capabilities.setdefault("workspace", {})["inlayHint"] = {
+                "refreshSupport": True
+            }
+        if running:
+            capabilities.setdefault("workspace", {})["semanticTokens"] = {
                 "refreshSupport": True
             }
         self.capabilities = self.request(
@@ -242,6 +247,45 @@ class Editor:
             lambda m: m.get("method") == "workspace/inlayHint/refresh", timeout
         )
         self._send({"id": asked["id"], "result": None})
+
+    def running(self, uri: str = URI) -> list[tuple[int, int, str, str]]:
+        """What is shown as running: line, character, text and how."""
+        answer = self.request(
+            "textDocument/semanticTokens/full", {"textDocument": {"uri": uri}}
+        )
+        legend = self.capabilities["semanticTokensProvider"]["legend"]
+        shown = []
+        line = character = 0
+        data = answer["data"]
+        for i in range(0, len(data), 5):
+            down, along, length, kind, modifiers = data[i : i + 5]
+            line, character = line + down, along if down else character + along
+            how = [legend["tokenTypes"][kind]] + [
+                name
+                for bit, name in enumerate(legend["tokenModifiers"])
+                if modifiers >> bit & 1
+            ]
+            text = self.text.split("\n")[line][character : character + length]
+            shown.append((line, character, text, ".".join(how)))
+        return shown
+
+    def watch(self, seconds: float, late: float = 0.0) -> list[tuple[float, list]]:
+        """What is shown as running each time the server says it has changed,
+        for so many seconds, asking that late each time."""
+        began = time.monotonic()
+        seen = []
+        while (left := began + seconds - time.monotonic()) > 0:
+            try:
+                asked = self._next(
+                    lambda m: m.get("method") == "workspace/semanticTokens/refresh",
+                    left,
+                )
+            except TimeoutError:
+                break
+            self._send({"id": asked["id"], "result": None})
+            time.sleep(late)
+            seen.append((time.monotonic() - began, self.running()))
+        return seen
 
     def stop(self) -> None:
         try:
@@ -1148,6 +1192,129 @@ class Marks(unittest.TestCase):
         self.assertEqual(
             self.editor.marks(), [(0, 12, "\u2713"), (2, 7, "\u2713 claude")]
         )
+
+
+NAME, STRUCK, STEP = "function.async", "event.async", "event.modification"
+
+
+class Running(unittest.TestCase):
+    """What is running is shown as it runs (include/RunningCode.h has the rules,
+    and its own tests), in an editor which can be told to ask again."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.xtm = Extempore()
+        with cls.xtm.client() as c:
+            c.request(
+                op="eval",
+                code="""(begin (sys:load "libs/studio/studio.xtm") (studio:start)
+                               (track 'drums 'kit808) (cps 1))""",
+            )
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.xtm.stop()
+
+    def setUp(self) -> None:
+        self.editor = Editor(options={"port": self.xtm.port}, name="ed", running=True)
+        self.addCleanup(self.editor.stop)
+
+    def evaluate(self, *lines: int) -> None:
+        for line in lines:
+            self.editor.request(
+                "workspace/executeCommand",
+                {
+                    "command": "extempore.eval",
+                    "arguments": [{"uri": URI, "lines": [line, line]}],
+                },
+            )
+
+    def test_only_an_editor_which_can_be_told_to_ask_again_is_offered_it(self) -> None:
+        plain = Editor(options={"port": self.xtm.port})
+        self.addCleanup(plain.stop)
+        self.assertNotIn("semanticTokensProvider", plain.capabilities)
+        self.assertIn("semanticTokensProvider", self.editor.capabilities)
+
+    def test_a_temporal_recursion(self) -> None:
+        self.editor.open(
+            "; \u266a\n(define (blip n)\n"
+            "  (if (> n 0)\n"
+            "      (callback (+ (now) (* .25 *samplerate*)) 'blip (- n 1))))\n"
+            "(blip 6)\n"
+        )
+        self.evaluate(2, 5)
+        seen = self.editor.watch(4)
+        shown = [how for _at, running in seen for *_where, how in running]
+        # its name and nothing else, struck six times, and dark once it stops
+        self.assertEqual(
+            {
+                (line, character, text)
+                for _at, running in seen
+                for line, character, text, _how in running
+            },
+            {(1, 9, "blip")},
+        )
+        self.assertEqual(shown.count(STRUCK), 6)
+        self.assertEqual(seen[-1][1], [])
+        struck = [at for at, running in seen if any(h == STRUCK for *_, h in running)]
+        for before, after in zip(struck, struck[1:]):
+            self.assertAlmostEqual(after - before, 0.25, delta=0.06)
+
+    def test_an_editor_which_is_slow_to_ask_is_shown_names_alone(self) -> None:
+        self.editor.open(
+            "(define (slow n)\n"
+            "  (callback (+ (now) (* .2 *samplerate*)) 'slow n))\n(slow 1)\n"
+        )
+        self.evaluate(1, 3)
+        seen = self.editor.watch(3, late=0.15)
+        with self.xtm.client() as c:
+            c.request(op="eval", code="(define slow (lambda (n) #f))")
+        self.assertEqual(
+            {how for _at, running in seen for *_where, how in running}, {NAME}
+        )
+        # and isn't asked to ask again for what it isn't shown
+        self.assertLess(len(seen), 4)
+
+    def test_a_patterns_steps(self) -> None:
+        self.editor.open(
+            "(d1 (sound '(bd sd)))\n"
+            "(d1 (sound '(bd <sd cp>*2)) (vel '(.5 1)))\n"
+            "(d1 silence)\n"
+        )
+        self.evaluate(2)
+        seen = self.editor.watch(4)
+        self.evaluate(3)
+        lit = {
+            frozenset(text for *_, text, how in running if how == STEP)
+            for _at, running in seen
+        }
+        self.assertEqual(
+            lit,
+            {frozenset(), frozenset({"bd", ".5"}), frozenset({"sd", "1"})}
+            | {frozenset({"cp", "1"})},
+        )
+        # in the one which is playing
+        self.assertEqual({line for _at, running in seen for line, *_ in running}, {1})
+        self.assertIn(
+            (1, 1, "d1", NAME), [mark for _at, running in seen for mark in running]
+        )
+        # and it goes dark once it is silent
+        self.assertEqual(self.editor.watch(4)[-1][1], [])
+
+    def test_it_goes_with_the_extempore(self) -> None:
+        xtm = Extempore()
+        self.addCleanup(xtm.stop)
+        editor = Editor(options={"port": xtm.port}, name="ed", running=True)
+        self.addCleanup(editor.stop)
+        self.editor = editor
+        editor.open(
+            "(define (gone n)\n"
+            "  (callback (+ (now) (* .2 *samplerate*)) 'gone n))\n(gone 1)\n"
+        )
+        self.evaluate(1, 3)
+        self.assertNotEqual(editor.watch(2)[-1][1], [])
+        xtm.stop()
+        self.assertEqual(editor.watch(2)[-1][1], [])
 
 
 class EvalResults(unittest.TestCase):

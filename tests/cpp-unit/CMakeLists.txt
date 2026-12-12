@@ -13,6 +13,7 @@ add_executable(extempore_cpp_unit
     commandline_test.cpp
     log_test.cpp
     formfinder_test.cpp
+    runningcode_test.cpp
     formatter_test.cpp
     ${CMAKE_SOURCE_DIR}/src/Bencode.cpp
     ${CMAKE_SOURCE_DIR}/src/CommandLine.cpp
@@ -20,7 +21,8 @@ add_executable(extempore_cpp_unit
     ${CMAKE_SOURCE_DIR}/src/Formatter.cpp
     ${CMAKE_SOURCE_DIR}/src/EXTThread.cpp
     ${CMAKE_SOURCE_DIR}/src/EXTZones.cpp
-    ${CMAKE_SOURCE_DIR}/src/Log.cpp)
+    ${CMAKE_SOURCE_DIR}/src/Log.cpp
+    ${CMAKE_SOURCE_DIR}/src/RunningCode.cpp)
 
 target_link_libraries(extempore_cpp_unit PRIVATE
     gtest_main)

@@ -3,11 +3,13 @@
 #include "Bencode.h"
 #include "FormFinder.h"
 #include "Formatter.h"
+#include "RunningCode.h"
 
 #include "llvm/Support/JSON.h"
 #include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <condition_variable>
@@ -434,6 +436,8 @@ class Server {
             respond(Id, inlayHints(Params));
         } else if (Method == "textDocument/linkedEditingRange") {
             respond(Id, linkedRanges(Params));
+        } else if (Method == "textDocument/semanticTokens/full") {
+            respond(Id, running(uriOf(Params)));
         } else if (Method == "workspace/executeCommand") {
             if (!executeCommand(Id, Params)) {
                 respond(Id, nullptr);
@@ -454,6 +458,7 @@ class Server {
             doc.text = std::string(document->getString("text").value_or(""));
             doc.version = document->getInteger("version");
             doc.hasProblems = !forms::problems(doc.text).empty();
+            m_running.buffer(uri, doc.text);
             publishDiagnostics(uri);
             // its extempore learns of this editor now, or when it starts
             m_looking = !(m_link && m_link->alive);
@@ -483,6 +488,7 @@ class Server {
                 changed(uri, found->second, true);
             }
         } else if (Method == "textDocument/didClose") {
+            m_running.closed(uri);
             if (m_documents.erase(uri)) {
                 notify("textDocument/publishDiagnostics",
                        json::Object{{"uri", uri}, {"diagnostics", json::Array{}}});
@@ -523,6 +529,8 @@ class Server {
                 m_versionedEdits = edits && edits->getBoolean("documentChanges").value_or(false);
                 const json::Object* hints = workspace->getObject("inlayHint");
                 m_refreshHints = hints && hints->getBoolean("refreshSupport").value_or(false);
+                const json::Object* tokens = workspace->getObject("semanticTokens");
+                m_showsRunning = tokens && tokens->getBoolean("refreshSupport").value_or(false);
             }
             if (const json::Object* general = capabilities->getObject("general")) {
                 if (const json::Array* encodings = general->getArray("positionEncodings")) {
@@ -534,33 +542,47 @@ class Server {
                 }
             }
         }
-        return json::Object{
-            {"capabilities",
-             json::Object{
-                 {"positionEncoding", m_utf8 ? "utf-8" : "utf-16"},
-                 {"textDocumentSync", json::Object{{"openClose", true},
-                                                   {"change", 1},  // the whole document each time
-                                                   {"save", json::Object{{"includeText", false}}}}},
-                 {"documentSymbolProvider", true},
-                 {"foldingRangeProvider", true},
-                 {"documentFormattingProvider", true},
-                 {"documentRangeFormattingProvider", true},
-                 {"codeActionProvider", true},
-                 // a quote starts a value which an argument may have a set of
-                 {"completionProvider",
-                  json::Object{{"triggerCharacters", json::Array{"'"}}, {"resolveProvider", true}}},
-                 {"hoverProvider", true},
-                 {"signatureHelpProvider",
-                  json::Object{{"triggerCharacters", json::Array{"(", " "}}}},
-                 {"definitionProvider", true},
-                 {"inlayHintProvider", true},
-                 {"linkedEditingRangeProvider", true},
-                 {"executeCommandProvider",
-                  json::Object{{"commands", json::Array{"extempore.eval", "extempore.evalBuffer",
-                                                        "extempore.interrupt"}}}},
-             }},
-            {"serverInfo", json::Object{{"name", "extempore"}}},
+        json::Object capabilities{
+            {"positionEncoding", m_utf8 ? "utf-8" : "utf-16"},
+            {"textDocumentSync", json::Object{{"openClose", true},
+                                              {"change", 1},  // the whole document each time
+                                              {"save", json::Object{{"includeText", false}}}}},
+            {"documentSymbolProvider", true},
+            {"foldingRangeProvider", true},
+            {"documentFormattingProvider", true},
+            {"documentRangeFormattingProvider", true},
+            {"codeActionProvider", true},
+            // a quote starts a value which an argument may have a set of
+            {"completionProvider",
+             json::Object{{"triggerCharacters", json::Array{"'"}}, {"resolveProvider", true}}},
+            {"hoverProvider", true},
+            {"signatureHelpProvider", json::Object{{"triggerCharacters", json::Array{"(", " "}}}},
+            {"definitionProvider", true},
+            {"inlayHintProvider", true},
+            {"linkedEditingRangeProvider", true},
+            {"executeCommandProvider",
+             json::Object{{"commands", json::Array{"extempore.eval", "extempore.evalBuffer",
+                                                   "extempore.interrupt"}}}},
         };
+        // only for an editor which asks again when it is told to: what is
+        // running changes with no edit
+        if (m_showsRunning) {
+            json::Array types;
+            for (const char* type : TOKEN_TYPES) {
+                types.emplace_back(type);
+            }
+            json::Array modifiers;
+            for (const char* modifier : TOKEN_MODIFIERS) {
+                modifiers.emplace_back(modifier);
+            }
+            capabilities["semanticTokensProvider"] =
+                json::Object{{"legend", json::Object{{"tokenTypes", std::move(types)},
+                                                     {"tokenModifiers", std::move(modifiers)}}},
+                             {"full", true}};
+            std::thread([this] { keepTime(); }).detach();
+        }
+        return json::Object{{"capabilities", std::move(capabilities)},
+                            {"serverInfo", json::Object{{"name", "extempore"}}}};
     }
 
     // --- what a parser can say
@@ -661,6 +683,115 @@ class Server {
                              {"paddingLeft", true}});
         }
         return result;
+    }
+
+    // --- what is running, as semantic tokens. Only the standard types and
+    // modifiers have a colour in every editor, so these borrow them: a name
+    // which is running is an async function; struck, or as a step which is
+    // sounding, it is an event.
+
+    static constexpr std::array TOKEN_TYPES{"function", "event"};
+    static constexpr std::array TOKEN_MODIFIERS{"async", "modification"};
+
+    json::Value running(const std::string& Uri) {
+        const auto now = RunningCode::Clock::now();
+        if (m_refreshSent) {
+            // How long the editor took to ask. Many wait for a pause in
+            // refreshes first, a fifth of a second or more, and would light a
+            // note after it had gone: they are shown only which names run.
+            m_slowAnswers = now - *m_refreshSent > PROMPT ? m_slowAnswers + 1 : 0;
+            m_refreshSent.reset();
+            m_tick.notify_all();
+        }
+        m_stale = false;
+        json::Array data;
+        const auto found = m_documents.find(Uri);
+        if (found == m_documents.end()) {
+            return json::Object{{"data", std::move(data)}};
+        }
+        const std::string_view text = found->second.text;
+        std::size_t lineStart = 0;
+        std::size_t line = 0;
+        std::size_t lastLine = 0;
+        std::size_t lastCharacter = 0;
+        for (const auto& mark : m_running.marks(Uri, promptly())) {
+            for (std::size_t newline = text.find('\n', lineStart); newline < mark.begin;
+                 newline = text.find('\n', lineStart)) {
+                lineStart = newline + 1;
+                ++line;
+            }
+            const auto here = text.substr(lineStart);
+            const std::size_t character =
+                positionAt(here, mark.begin - lineStart, m_utf8).character;
+            const std::size_t end = positionAt(here, mark.end - lineStart, m_utf8).character;
+            using Kind = RunningCode::Mark::Kind;
+            const int type = mark.kind == Kind::Running ? 0 : 1;
+            const int modifiers = mark.kind == Kind::Step ? 2 : 1;
+            data.push_back(std::int64_t(line - lastLine));
+            data.push_back(std::int64_t(line == lastLine ? character - lastCharacter : character));
+            data.push_back(std::int64_t(end - character));
+            data.push_back(type);
+            data.push_back(modifiers);
+            lastLine = line;
+            lastCharacter = character;
+        }
+        return json::Object{{"data", std::move(data)}};
+    }
+
+    bool promptly() const {
+        return m_slowAnswers < SLOW_ANSWERS;
+    }
+
+    // The thread which keeps what is shown as running up with the time. The
+    // editor is told to ask again when that changes, but not while it hasn't
+    // yet asked since the last time: what it is told then is up to date.
+    void keepTime() {
+        std::unique_lock<std::mutex> lock(m_mutex);
+        for (;;) {
+            const auto now = RunningCode::Clock::now();
+            const auto change = m_running.advance(now);
+            m_stale |= change == RunningCode::Change::Names ||
+                       (change == RunningCode::Change::Instant && promptly());
+            if (m_refreshSent && now - *m_refreshSent > UNANSWERED) {
+                m_refreshSent.reset();  // the buffer may not be on show
+            }
+            if (m_stale && !m_refreshSent) {
+                m_stale = false;
+                m_refreshSent = now;
+                write(json::Object{{"id", "extempore/running/" + std::to_string(++m_refreshes)},
+                                   {"method", "workspace/semanticTokens/refresh"}});
+            }
+            auto next = m_running.next();
+            if (m_stale) {
+                next = std::min(next.value_or(*m_refreshSent + UNANSWERED),
+                                *m_refreshSent + UNANSWERED);
+            }
+            if (next) {
+                m_tick.wait_until(lock, *next);
+            } else {
+                m_tick.wait(lock);
+            }
+        }
+    }
+
+    // The extempore's word of something about to happen.
+    void eventComing(const bencode::Dict& Message) {
+        const auto micros = [&](const char* Key) {
+            const bencode::Value* value = bencode::find(Message, Key);
+            return std::chrono::microseconds(value && value->isInteger() ? value->integer : 0);
+        };
+        std::vector<RunningCode::Step> steps;
+        if (const bencode::Value* sent = bencode::find(Message, "steps"); sent && sent->isList()) {
+            for (const auto& step : sent->list) {
+                if (step.isList() && step.list.size() == 2 && step.list[0].isString() &&
+                    step.list[1].isInteger()) {
+                    steps.emplace_back(step.list[0].string, step.list[1].integer);
+                }
+            }
+        }
+        m_running.hear(std::string(bencode::findString(Message, "extempore/event")),
+                       RunningCode::Clock::now() + micros("in"), micros("lasts"), std::move(steps));
+        m_tick.notify_all();
     }
 
     // With the cursor in the name a form defines, everywhere the form names
@@ -1225,6 +1356,7 @@ class Server {
 
     // The document's text changed (or was saved).
     void changed(const std::string& Uri, Document& Doc, bool Saved) {
+        m_running.buffer(Uri, Doc.text);
         if (Saved || Doc.hasProblems) {
             Doc.hasProblems = !forms::problems(Doc.text).empty();
         }
@@ -1312,6 +1444,8 @@ class Server {
         const bencode::Value* line = bencode::find(Message, "line");
         const std::int64_t first = line && line->isInteger() ? line->integer : 1;
 
+        const std::string file(bencode::findString(Message, "file"));
+
         const auto forms = forms::topLevel(code);
         const auto definitions = forms::definitions(code);
         for (const auto& form : forms) {
@@ -1334,6 +1468,9 @@ class Server {
             }
             m_evaluated.clean[key] = client;
             m_evaluated.failed.erase(key);
+            if (names == definitions.end()) {
+                evaluatedAt(file, at, key);
+            }
         }
         if (failed && !report.empty()) {
             if (const std::string key = failedForm(Message, code, forms, errorLine, first);
@@ -1343,6 +1480,30 @@ class Server {
             }
         }
         showEvaluated();
+    }
+
+    // A form has been evaluated which was on this line of a file: if a buffer
+    // has it, what it started is there. Of forms which are the same, it is the
+    // nearest to the line.
+    void evaluatedAt(const std::string& File, std::int64_t Line, const std::string& Key) {
+        for (const auto& [uri, doc] : m_documents) {
+            if (File.empty() || !sameFile(pathFromUri(uri), File)) {
+                continue;
+            }
+            std::optional<forms::Form> nearest;
+            const auto away = [&](const forms::Form& Form) {
+                return std::abs(std::int64_t(Form.line) - Line);
+            };
+            for (const auto& form : forms::topLevel(doc.text)) {
+                if ((!nearest || away(form) < away(*nearest)) && keyOf(doc.text, form) == Key) {
+                    nearest = form;
+                }
+            }
+            if (nearest) {
+                m_running.evaluated(uri, nearest->begin, nearest->end);
+            }
+            return;
+        }
     }
 
     // The formKey of the form an error is in: one of the code's own, or if the
@@ -1514,13 +1675,20 @@ class Server {
             m_link->connection.shutdown();  // its reader thread ends
         }
         m_link = Link_;
-        m_link->editorId = m_link->connection.send(bencode::Dict{
-            {"op", bencode::Value("extempore/editor")}, {"name", bencode::Value(m_target.client)}});
+        bencode::Dict offer{{"op", bencode::Value("extempore/editor")},
+                            {"name", bencode::Value(m_target.client)}};
+        if (m_showsRunning) {
+            offer["events"] = bencode::Value(1);
+        }
+        m_link->editorId = m_link->connection.send(std::move(offer));
         std::thread([this, Link_] { readFrom(Link_); }).detach();
         forgetEvaluated();
     }
 
     void forgetEvaluated() {
+        m_running.forget();
+        m_stale = true;
+        m_tick.notify_all();
         if (!m_evaluated.clean.empty() || !m_evaluated.failed.empty()) {
             m_evaluated = {};
             showEvaluated();
@@ -1590,7 +1758,9 @@ class Server {
             const std::lock_guard<std::mutex> lock(m_mutex);
             const auto id = bencode::findString(message, "id");
             if (!id.empty() && id == Link_->editorId) {
-                if (bencode::find(message, "extempore/evaluated")) {
+                if (bencode::find(message, "extempore/event")) {
+                    eventComing(message);
+                } else if (bencode::find(message, "extempore/evaluated")) {
                     evalEnded(message);
                 } else {
                     bufferRequest(Link_, message);
@@ -1870,6 +2040,22 @@ class Server {
     std::map<std::string, Edit, std::less<>> m_edits;  // by the id of our request
     std::int64_t m_editsAsked = 0;
     std::int64_t m_refreshes = 0;
+
+    // --- what is running
+
+    // An editor which asks for tokens within this of being told to is drawing
+    // them as they change. One which is late this many times in a row isn't,
+    // until it is on time again.
+    static constexpr std::chrono::milliseconds PROMPT{60};
+    static constexpr int SLOW_ANSWERS = 3;
+    static constexpr std::chrono::milliseconds UNANSWERED{500};
+
+    bool m_showsRunning = false;  // the editor can show it
+    RunningCode m_running;
+    std::condition_variable m_tick;  // there is something to show, or to wait for
+    bool m_stale = false;            // what is shown has changed since it was asked for
+    std::optional<RunningCode::Time> m_refreshSent;  // and not yet answered
+    int m_slowAnswers = SLOW_ANSWERS;
 };
 
 }  // namespace

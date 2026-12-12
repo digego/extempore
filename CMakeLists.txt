@@ -338,6 +338,7 @@ set(EXTEMPORE_SOURCES
     src/EXTThread.cpp
     src/HangReport.cpp
     src/OSC.cpp
+    src/RunningCode.cpp
     src/SchemeS7.cpp
     src/SchemeFFI.cpp
     src/ffi/clock.cpp
