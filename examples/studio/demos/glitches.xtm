@@ -1,0 +1,32 @@
+;;; glitches.xtm -- a tour of the glitches's sounds and presets
+
+;; First every sound in turn, then two bars of a broken beat
+;; with each preset.
+;;
+;;   extras/studio/render examples/studio/demos/glitches.xtm /tmp/glitches.wav 39
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(cps 0.5)
+(track 'drums 'glitches)
+(score-ctl 0 'drums 'reverb 0.12)
+
+;; every sound, 1.0 seconds apart
+(let loop ((start 0.0) (sounds (studio:instrument-sounds 'glitches)))
+  (if (pair? sounds)
+      (begin
+        (score-note start 'drums (cadr (car sounds)) 0.8 0.2)
+        (loop (+ start 1.0) (cdr sounds)))))
+
+;; two bars for each preset
+(let loop ((bar 10) (names (presets 'drums)))
+  (if (pair? names)
+      (begin
+        (score-preset (* 2.0 bar) 'drums (car names))
+        (score-pattern bar (+ bar 2)
+                       (sound '#((bass ~ perc1 ~ perc3 bass ~ perc2) (~ perc4*2 ~ perc5 ~ ~ (perc4 perc1) ~)))
+                       (vel 0.8))
+        (loop (+ bar 2) (cdr names)))))
+
+(score-end)

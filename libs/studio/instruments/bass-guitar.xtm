@@ -9,12 +9,11 @@
 ;; direct, in mono. The recordings are levelled to one loudness, so that
 ;; the dynamics parameter alone sets how loud a note is.
 ;;
-;; The samples are CC0 (public domain), from
-;; FreePats (Finger Bass YR, a Yamaha RBX bass).
-;; They live in assets/studio/freepats-electric-bass-finger, and this
-;; file is a thin wrapper which loads the library's SFZ file into a
-;; sampler (libs/studio/sampler.xtm): the SFZ says which recording plays
-;; on each key and velocity. Without the assets folder the instrument
+;; The samples are CC0 (public domain), from FreePats (Finger Bass YR, a
+;; Yamaha RBX bass), thinned to a sample every few keys. They live in
+;; assets/studio/bass-guitar beside an SFZ file, which says which recording
+;; plays on each key and velocity, and this file loads it into a sampler
+;; (libs/studio/sampler.xtm). Without the assets folder the instrument
 ;; prints where it looked, and is silent.
 
 ;;; Code:
@@ -26,7 +25,7 @@
 
 (def-instrument bass-guitar
   "a sampled electric bass, fingerstyle (FreePats Finger Bass YR)"
-  (sampler (dynamics 20.0) (level 1.0))
+  (sampler (dynamics 20.0) (level 1.868))
   (presets
    (finger)
    (short (length 0.15) (release 0.05))
@@ -36,4 +35,4 @@
 
 (define bass-guitar-setup
   (lambda (inst)
-    (sampler:setup-sfz inst 'bass-guitar "freepats-electric-bass-finger/FingerBassYR 20190930.sfz" '(match -17.5))))
+    (sampler:setup-sfz inst 'bass-guitar "bass-guitar/bass-guitar.sfz")))

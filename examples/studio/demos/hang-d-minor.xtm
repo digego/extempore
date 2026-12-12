@@ -1,0 +1,35 @@
+;;; hang-d-minor.xtm -- a tour of the hang-d-minor's presets
+
+;; Evaluate the whole file to hear each preset play the same phrase, or
+;; render it to a file:
+;;
+;;   extras/studio/render examples/studio/demos/hang-d-minor.xtm /tmp/hang-d-minor.wav 34
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(track 'hang-d-minor 'hang-d-minor)
+(score-ctl 0 'hang-d-minor 'reverb 0.15)
+
+;; the phrase, a note every 0.25 seconds
+(define hang-d-minor-demo-notes '(50 57 58 60 62 64 65 57))
+
+(define hang-d-minor-demo-phrase
+  (lambda (start)
+    (let loop ((i 0) (notes hang-d-minor-demo-notes))
+      (if (pair? notes)
+          (begin
+            (score-note (+ start (* i 0.25)) 'hang-d-minor (car notes)
+                        (+ 0.6 (* 0.4 (/ (modulo (* i 5) 8) 7.0))) 0.2)
+            (loop (+ i 1) (cdr notes)))))))
+
+;; the phrase twice for each preset
+(let loop ((start 0.0) (names (presets 'hang-d-minor)))
+  (if (pair? names)
+      (begin
+        (score-preset start 'hang-d-minor (car names))
+        (hang-d-minor-demo-phrase start)
+        (hang-d-minor-demo-phrase (+ start 2.5))
+        (loop (+ start 5.0) (cdr names)))))
+
+(score-end)

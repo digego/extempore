@@ -1,0 +1,31 @@
+;;; tabla.xtm -- a tour of the tabla's sounds and presets
+
+;; First every sound in turn, then two bars of a quick pattern with each preset.
+;;
+;;   extras/studio/render examples/studio/demos/tabla.xtm /tmp/tabla.wav 31
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(cps 0.5)
+(track 'drums 'tabla)
+(score-ctl 0 'drums 'reverb 0.12)
+
+;; every sound, 0.4 seconds apart
+(let loop ((start 0.0) (sounds (studio:instrument-sounds 'tabla)))
+  (if (pair? sounds)
+      (begin
+        (score-note start 'drums (cadr (car sounds)) 0.8 0.2)
+        (loop (+ start 0.4) (cdr sounds)))))
+
+;; two bars for each preset
+(let loop ((bar 6) (names (presets 'drums)))
+  (if (pair? names)
+      (begin
+        (score-preset (* 2.0 bar) 'drums (car names))
+        (score-pattern bar (+ bar 2)
+                       (sound '((na ghe1) te1 te1 (na ke1) (na ghe1) te1 te1 (na ke1)))
+                       (vel 0.8))
+        (loop (+ bar 2) (cdr names)))))
+
+(score-end)

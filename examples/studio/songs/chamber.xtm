@@ -1,4 +1,4 @@
-;;; chamber.xtm -- harp, strings, flute and timpani
+;;; chamber.xtm -- harp, strings, winds, horn and timpani
 
 ;; Author: Ben Swift
 ;; Keywords: extempore
@@ -6,10 +6,11 @@
 ;;; Commentary:
 
 ;; Sampled orchestral instruments: a harp plays broken chords, the violins
-;; hold the harmony, a flute has the tune, the basses play pizzicato and the
-;; timpani arrive for the ending. D major, slow.
+;; hold the harmony over pizzicato basses, and a flute has the tune. The
+;; clarinet answers it, and the cellos and horn fill out the second half
+;; until the timpani arrive for the ending. D major, slow.
 ;;
-;; This piece needs the sample libraries in the assets folder.
+;; The samples come with the assets download.
 ;;
 ;;   extras/studio/render examples/studio/songs/chamber.xtm /tmp/chamber.wav 60
 
@@ -23,14 +24,20 @@
 (track 'harp 'harp)
 (track 'violins 'violins)
 (track 'flute 'flute)
+(track 'clarinet 'clarinet)
+(track 'horn 'horn)
+(track 'cellos 'cellos)
 (track 'basses 'pizzicato)
 (track 'timpani 'timpani)
 
-(ctl 'harp 'gain 1.2 'reverb 0.35 'pan 0.3)
-(ctl 'violins 'gain 1.05 'reverb 0.4 'pan 0.45)
-(ctl 'flute 'gain 1.6 'reverb 0.4 'pan 0.6)
-(ctl 'basses 'gain 1.05 'hpf 40 'reverb 0.3 'pan 0.65)
-(ctl 'timpani 'gain 1.35 'reverb 0.4)
+(ctl 'harp 'gain 0.85 'reverb 0.35 'pan 0.3)
+(ctl 'violins 'gain 0.95 'reverb 0.4 'pan 0.45)
+(ctl 'flute 'gain 1.4 'reverb 0.4 'pan 0.6)
+(ctl 'clarinet 'gain 0.8 'reverb 0.4 'pan 0.4)
+(ctl 'horn 'gain 0.5 'reverb 0.5 'pan 0.35)
+(ctl 'cellos 'gain 0.6 'reverb 0.4 'pan 0.6)
+(ctl 'basses 'gain 0.85 'hpf 40 'reverb 0.3 'pan 0.65)
+(ctl 'timpani 'gain 0.95 'reverb 0.4)
 ;; acoustic instruments want their dynamics left alone: turn the master
 ;; compressor off (it's set up for drums and synths by default)
 (master 'comp-ratio 1.0 'comp-makeup 0.0)
@@ -56,12 +63,25 @@
                        (d5 _ e5 f#5 a5 _ d6 _) (b5 _ _ a5 f#5 _ _ _) (g5 _ a5 b5 d6 _ b5 _) (a5 _ _ _ _ _ _ _)>))
                (sound 'flute) (vel 0.65) (legato 1.0))
 
+;; the clarinet answers in the gaps the flute leaves
+(score-pattern 8 16
+               (note '(<(~ ~ ~ ~ ~ ~ ~ ~) (~ ~ ~ ~ ~ f#4 a4 d5) (~ ~ ~ ~ ~ ~ ~ ~) (~ ~ ~ ~ ~ a4 c#5 e5)
+                       (~ ~ ~ ~ ~ ~ ~ ~) (~ ~ ~ ~ ~ d5 c#5 b4) (b4 _ _ _ d5 _ _ _) (c#5 _ _ _ _ _ _ _)>))
+               (sound 'clarinet) (vel 0.55) (legato 1.0))
+
+;; the cellos join on the roots, and the horn for the last four cycles
+(score-pattern 8 16 (note '(<d3 b2 g2 a2>)) (sound 'cellos) (vel 0.5) (legato 1.0))
+(score-pattern 12 16 (note '(<a3 f#3 d4 c#4>)) (sound 'horn) (vel 0.5) (legato 1.0))
+
 ;; timpani for the last two cycles, and the final chord
 (score-pattern 14 16 (note '(<(a2 ~ ~ a2) (a2 a2 a2 a2*2)>)) (sound 'timpani) (vel (between 0.4 0.9 (slow 2 saw))))
 (score-pattern 16 17 (note 'd2) (sound 'timpani) (vel 0.9))
 (score-pattern 16 17 (note '#(d2 a2 d3 f#3 a3 d4 f#4 a4 d5)) (sound 'harp) (strum 0.03) (vel 0.75) (legato 3))
 (score-pattern 16 17 (note '#(f#4 a4 d5)) (sound 'violins) (vel 0.6) (legato 1.5))
 (score-pattern 16 17 (note 'd6) (sound 'flute) (vel 0.6) (legato 1.5))
+(score-pattern 16 17 (note 'a4) (sound 'clarinet) (vel 0.5) (legato 1.5))
+(score-pattern 16 17 (note '#(d3 a3)) (sound 'cellos) (vel 0.55) (legato 1.5))
+(score-pattern 16 17 (note 'd4) (sound 'horn) (vel 0.5) (legato 1.5))
 (score-pattern 16 17 (note 'd1) (sound 'basses) (vel 0.8))
 
 (score-end)

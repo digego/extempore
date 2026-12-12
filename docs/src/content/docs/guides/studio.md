@@ -100,11 +100,22 @@ Load your own sounds into a `sampler` track with
 `(sampler-load 'track "path/to/instrument.sfz")` or
 `(sampler-load-folder 'track "path/to/folder")`.
 
-There are also wrappers for a set of public-domain sample libraries
-(`vibraphone`, `marimba`, `glockenspiel`, `kalimba`, `harp`, `violins`, `flute`,
-`trumpet`, `pizzicato`, `timpani`, `upright`, `nylon`, `bass-guitar` and
-`ukulele`). Their samples live in `assets/studio`, which isn't part of the
-assets download yet: without it, each says what's missing and stays silent.
+These play public-domain (CC0) recordings, thinned to a sample every few keys so
+that they're quick to download and load:
+
+- orchestra: `violins`, `cellos`, `pizzicato` (a double bass), `harp`, `flute`,
+  `oboe`, `clarinet`, `bassoon`, `horn`, `trumpet`, `trombone` and `timpani`
+- mallets and tuned percussion: `vibraphone`, `marimba`, `xylophone`,
+  `glockenspiel`, `balafon`, `kalimba`, `steel-drum` and `hang-d-minor`
+- keys and strings: `upright` (a piano), `nylon` (a guitar), `bass-guitar` and
+  `ukulele`
+- hand percussion: `conga`, `darbuka`, `frame-drum`, `tabla` and
+  `world-percussion`
+- electronic one-shots: `glitches` and `blips`
+
+Without the assets, each says what's missing and stays silent. The assets are
+only downloaded into a folder which isn't there yet, so to update an older
+`assets` folder, move it away and run `cmake --build build --target assets`.
 
 Each instrument has a demo in `examples/studio/demos` which plays through its
 presets, and `examples/studio/songs` has short pieces in a range of styles

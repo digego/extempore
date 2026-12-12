@@ -5,17 +5,16 @@
 
 ;;; Commentary:
 
-;; A marimba recorded at several dynamics across its range. Its bars ring
-;; only briefly, so the release barely matters: each note is mostly the
-;; strike and the tube's resonance. The recordings are levelled to one
-;; loudness, so that velocity sets how loud a note is.
+;; A marimba recorded at two dynamics across its range. Its bars ring only
+;; briefly, so the release barely matters: each note is mostly the strike
+;; and the tube's resonance. The recordings are levelled to one loudness,
+;; so that the dynamics parameter alone sets how loud a note is.
 ;;
-;; The samples are CC0 (public domain), from
-;; the Versilian Community Sample Library (VCSL).
-;; They live in assets/studio/VCSL, and this
-;; file is a thin wrapper which loads the library's SFZ file into a
-;; sampler (libs/studio/sampler.xtm): the SFZ says which recording plays
-;; on each key and velocity. Without the assets folder the instrument
+;; The samples are CC0 (public domain), from the Versilian Community Sample
+;; Library (VCSL), thinned to a sample every few keys. They live in
+;; assets/studio/marimba beside an SFZ file, which says which recording
+;; plays on each key and velocity, and this file loads it into a sampler
+;; (libs/studio/sampler.xtm). Without the assets folder the instrument
 ;; prints where it looked, and is silent.
 
 ;;; Code:
@@ -27,7 +26,7 @@
 
 (def-instrument marimba
   "a sampled marimba (VCSL)"
-  (sampler (release 0.4) (dynamics 24.0) (level 1.0))
+  (sampler (release 0.4) (dynamics 24.0) (level 1.249))
   (presets
    (rosewood)
    (soft (hardness -0.4) (dynamics 16.0))
@@ -38,4 +37,4 @@
 
 (define marimba-setup
   (lambda (inst)
-    (sampler:setup-sfz inst 'marimba "VCSL/Idiophones/Struck Idiophones/Marimba.sfz" '(match -26.0) '(extend 7))))
+    (sampler:setup-sfz inst 'marimba "marimba/marimba.sfz" '(extend 7))))

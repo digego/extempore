@@ -1,0 +1,45 @@
+;;; world-percussion.xtm -- a sampled kit of hand percussion (FreePats)
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; A kit of hand percussion from around the world: cajon, bongos, congas,
+;; darbuka (doom, tak and pa), shakers, tambourine, maracas, claves,
+;; castanets and claps. Every sound is a one-shot: it plays to the end of
+;; its recording whatever the note's length, unless the length parameter
+;; cuts it short. The sound names below are for patterns.
+;;
+;; The samples are CC0 (public domain), from FreePats (World Percussion).
+;; They live in assets/studio/world-percussion beside an SFZ file, which
+;; says which recording plays on each key and velocity, and this file loads
+;; it into a sampler (libs/studio/sampler.xtm). Without the assets folder
+;; the instrument prints where it looked, and is silent.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-world-percussion)
+(define *xtmlib-studio-world-percussion-loaded* #t)
+
+(sys:load "libs/studio/sampler.xtm")
+
+(def-instrument world-percussion
+  "a sampled kit of hand percussion (FreePats)"
+  (sampler (attack 0.0005) (release 0.08) (dynamics 24.0) (level 0.715))
+  (presets
+   (kit)
+   (tight (length 0.2))
+   (deep (tune -3.0))
+   (high (tune 3.0))
+   (gated (length 0.12) (release 0.03)))
+  (sounds
+   (cajon 48) (cajon-slap 49) (cajon-bass 50) (bongo-mute 51) (bongo-hi 52)
+   (bongo-lo 53) (shaker 54) (shaker-fast 55) (shaker-soft 56) (tambourine 57)
+   (tambourine-fast 58) (clap 59) (claves 60) (castanets 61) (conga 62)
+   (conga-lo 63) (conga-hi 64) (conga-mute 65) (conga-lo-mute 66) (maracas 67)
+   (maracas-back 68) (doom 69) (tak 70) (pa 71)))
+
+(define world-percussion-setup
+  (lambda (inst)
+    (sampler:setup-sfz inst 'world-percussion "world-percussion/world-percussion.sfz" '(extend 0))))

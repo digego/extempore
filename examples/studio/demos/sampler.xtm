@@ -1,7 +1,7 @@
 ;;; sampler.xtm -- loading your own samples into the sampler
 
-;; Two empty samplers: one loads an SFZ instrument (a xylophone from the
-;; Versilian Community Sample Library in assets/studio), the other a folder
+;; Two empty samplers: one loads an SFZ instrument (the xylophone in
+;; assets/studio), the other a folder
 ;; of drum samples named by MIDI note (the 808 in assets/samples). Then the
 ;; xylophone tours the sampler's presets over the drums.
 ;;
@@ -12,7 +12,7 @@
 (score-begin)
 
 (track 'xylo 'sampler)
-(sampler-load 'xylo "assets/studio/VCSL/Idiophones/Struck Idiophones/Xylophone - Medium Mallets.sfz")
+(sampler-load 'xylo "assets/studio/xylophone/xylophone.sfz")
 (score-ctl 0 'xylo 'reverb 0.15)
 
 (track 'beat 'sampler)

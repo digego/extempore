@@ -1,0 +1,34 @@
+;;; clarinet.xtm -- a tour of the clarinet's presets
+
+;; Evaluate the whole file to hear each preset play the same phrase, or
+;; render it to a file:
+;;
+;;   extras/studio/render examples/studio/demos/clarinet.xtm /tmp/clarinet.wav 29
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(track 'clarinet 'clarinet)
+(score-ctl 0 'clarinet 'reverb 0.15)
+
+;; the phrase, a note every 0.4 seconds
+(define clarinet-demo-notes '(62 64 65 69 67 65 64 62))
+
+(define clarinet-demo-phrase
+  (lambda (start)
+    (let loop ((i 0) (notes clarinet-demo-notes))
+      (if (pair? notes)
+          (begin
+            (score-note (+ start (* i 0.4)) 'clarinet (car notes)
+                        (+ 0.6 (* 0.4 (/ (modulo (* i 5) 8) 7.0))) 0.38)
+            (loop (+ i 1) (cdr notes)))))))
+
+;; the phrase for each preset
+(let loop ((start 0.0) (names (presets 'clarinet)))
+  (if (pair? names)
+      (begin
+        (score-preset start 'clarinet (car names))
+        (clarinet-demo-phrase start)
+        (loop (+ start 5.0) (cdr names)))))
+
+(score-end)

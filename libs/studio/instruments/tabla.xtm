@@ -1,0 +1,43 @@
+;;; tabla.xtm -- sampled tabla strokes (Sonic Pi)
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; Single tabla strokes, named as Sonic Pi names them, mostly after the
+;; bols (the spoken syllables) of the strokes. Every sound is a one-shot:
+;; it plays to the end of its recording whatever the note's length, unless
+;; the length parameter cuts it short. The sound names below are for
+;; patterns.
+;;
+;; The samples are CC0 (public domain), from the Sonic Pi samples. They
+;; live in assets/studio/tabla beside an SFZ file, which says which
+;; recording plays on each key and velocity, and this file loads it into a
+;; sampler (libs/studio/sampler.xtm). Without the assets folder the
+;; instrument prints where it looked, and is silent.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-tabla)
+(define *xtmlib-studio-tabla-loaded* #t)
+
+(sys:load "libs/studio/sampler.xtm")
+
+(def-instrument tabla
+  "sampled tabla strokes (Sonic Pi)"
+  (sampler (attack 0.0005) (release 0.08) (dynamics 24.0) (level 0.736))
+  (presets
+   (plain)
+   (tight (length 0.15) (release 0.03))
+   (low (tune -12.0))
+   (high (tune 12.0)))
+  (sounds
+   (dhec 36) (ghe1 37) (ghe2 38) (ghe3 39) (ghe4 40) (ghe5 41) (ghe6 42) (ghe7 43)
+   (ghe8 44) (ke1 45) (ke2 46) (ke3 47) (na 48) (na-o 49) (na-s 50) (re 51)
+   (tas1 52) (tas2 53) (tas3 54) (te1 55) (te2 56) (te-m 57) (te-ne 58) (tun1 59)
+   (tun2 60) (tun3 61)))
+
+(define tabla-setup
+  (lambda (inst)
+    (sampler:setup-sfz inst 'tabla "tabla/tabla.sfz" '(extend 0))))

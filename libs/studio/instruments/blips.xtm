@@ -1,0 +1,41 @@
+;;; blips.xtm -- blips and plips, sampled (Sonic Pi)
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; Short electronic blips, beeps and plips. Every sound is a one-shot: it
+;; plays to the end of its recording whatever the note's length, unless the
+;; length parameter cuts it short. The sound names below are for patterns.
+;;
+;; The samples are CC0 (public domain), from the Sonic Pi samples. They
+;; live in assets/studio/blips beside an SFZ file, which says which
+;; recording plays on each key and velocity, and this file loads it into a
+;; sampler (libs/studio/sampler.xtm). Without the assets folder the
+;; instrument prints where it looked, and is silent.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-blips)
+(define *xtmlib-studio-blips-loaded* #t)
+
+(sys:load "libs/studio/sampler.xtm")
+
+(def-instrument blips
+  "blips and plips, sampled (Sonic Pi)"
+  (sampler (attack 0.0005) (release 0.08) (dynamics 24.0) (level 0.52))
+  (presets
+   (plain)
+   (tight (length 0.15) (release 0.03))
+   (low (tune -12.0))
+   (high (tune 12.0)))
+  (sounds
+   (beep 36) (bell 37) (blip 38) (blip2 39) (blup 40) (bong 41) (chime 42) (cymbal 43)
+   (filt-snare 44) (flip 45) (fuzz-tom 46) (hi-snare 47) (hollow-kick 48) (lo-snare 49) (snare 50) (ping 51)
+   (plip 52) (pop 53) (snare2 54) (soft-kick 55) (tick 56) (triangle 57) (twang 58) (twip 59)
+   (wood 60)))
+
+(define blips-setup
+  (lambda (inst)
+    (sampler:setup-sfz inst 'blips "blips/blips.sfz" '(extend 0))))

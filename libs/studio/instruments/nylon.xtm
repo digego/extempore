@@ -8,15 +8,13 @@
 ;; A nylon-string classical guitar, recorded with one microphone and its
 ;; noise filtered out, which gives it a slightly lo-fi character. The
 ;; recordings are levelled to one loudness, so that the dynamics parameter
-;; alone sets how loud a note is, and tuned down 5 cents (the set is that
-;; far sharp of A = 440 Hz).
+;; alone sets how loud a note is.
 ;;
-;; The samples are CC0 (public domain), from
-;; FreePats (the Spanish Classical Guitar).
-;; They live in assets/studio/freepats-spanish-classical-guitar, and this
-;; file is a thin wrapper which loads the library's SFZ file into a
-;; sampler (libs/studio/sampler.xtm): the SFZ says which recording plays
-;; on each key and velocity. Without the assets folder the instrument
+;; The samples are CC0 (public domain), from FreePats (the Spanish
+;; Classical Guitar), thinned to a sample every few keys. They live in
+;; assets/studio/nylon beside an SFZ file, which says which recording plays
+;; on each key and velocity, and this file loads it into a sampler
+;; (libs/studio/sampler.xtm). Without the assets folder the instrument
 ;; prints where it looked, and is silent.
 
 ;;; Code:
@@ -28,7 +26,7 @@
 
 (def-instrument nylon
   "a sampled nylon-string guitar (FreePats Spanish Classical Guitar)"
-  (sampler (release 0.8) (dynamics 24.0) (level 1.0))
+  (sampler (release 0.8) (dynamics 24.0) (level 1.852))
   (presets
    (classical)
    (muted (length 0.2) (release 0.08))
@@ -38,4 +36,4 @@
 
 (define nylon-setup
   (lambda (inst)
-    (sampler:setup-sfz inst 'nylon "freepats-spanish-classical-guitar/SpanishClassicalGuitar-20190618.sfz" '(match -19.5) '(tune -5.0))))
+    (sampler:setup-sfz inst 'nylon "nylon/nylon.sfz")))

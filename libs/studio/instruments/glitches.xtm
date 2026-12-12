@@ -1,0 +1,42 @@
+;;; glitches.xtm -- glitches, sampled (Sonic Pi)
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; Glitches, bass hits and electronic one-shots. Every sound is a one-shot:
+;; it plays to the end of its recording whatever the note's length, unless
+;; the length parameter cuts it short. The sound names below are for
+;; patterns.
+;;
+;; The samples are CC0 (public domain), from the Sonic Pi samples. They
+;; live in assets/studio/glitches beside an SFZ file, which says which
+;; recording plays on each key and velocity, and this file loads it into a
+;; sampler (libs/studio/sampler.xtm). Without the assets folder the
+;; instrument prints where it looked, and is silent.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-glitches)
+(define *xtmlib-studio-glitches-loaded* #t)
+
+(sys:load "libs/studio/sampler.xtm")
+
+(def-instrument glitches
+  "glitches, sampled (Sonic Pi)"
+  (sampler (attack 0.0005) (release 0.08) (dynamics 24.0) (level 0.52))
+  (presets
+   (plain)
+   (tight (length 0.15) (release 0.03))
+   (low (tune -12.0))
+   (high (tune 12.0)))
+  (sounds
+   (bass 36) (perc1 37) (perc2 38) (perc3 39) (perc4 40)
+   (perc5 41) (robot1 42) (robot2 43) (phone1 44) (phone2 45)
+   (phone3 46) (phone4 47) (droid1 48) (droid2 49) (droid3 50)
+   (droid4 51) (droid5 52) (droid6 53) (droid7 54)))
+
+(define glitches-setup
+  (lambda (inst)
+    (sampler:setup-sfz inst 'glitches "glitches/glitches.sfz" '(extend 0))))

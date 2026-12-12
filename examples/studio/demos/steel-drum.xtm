@@ -1,0 +1,35 @@
+;;; steel-drum.xtm -- a tour of the steel-drum's presets
+
+;; Evaluate the whole file to hear each preset play the same phrase, or
+;; render it to a file:
+;;
+;;   extras/studio/render examples/studio/demos/steel-drum.xtm /tmp/steel-drum.wav 31
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(track 'steel-drum 'steel-drum)
+(score-ctl 0 'steel-drum 'reverb 0.15)
+
+;; the phrase, a note every 0.22 seconds
+(define steel-drum-demo-notes '(60 64 67 72 71 67 64 62))
+
+(define steel-drum-demo-phrase
+  (lambda (start)
+    (let loop ((i 0) (notes steel-drum-demo-notes))
+      (if (pair? notes)
+          (begin
+            (score-note (+ start (* i 0.22)) 'steel-drum (car notes)
+                        (+ 0.6 (* 0.4 (/ (modulo (* i 5) 8) 7.0))) 0.2)
+            (loop (+ i 1) (cdr notes)))))))
+
+;; the phrase twice for each preset
+(let loop ((start 0.0) (names (presets 'steel-drum)))
+  (if (pair? names)
+      (begin
+        (score-preset start 'steel-drum (car names))
+        (steel-drum-demo-phrase start)
+        (steel-drum-demo-phrase (+ start 2.3))
+        (loop (+ start 4.5) (cdr names)))))
+
+(score-end)

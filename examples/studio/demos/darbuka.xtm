@@ -1,0 +1,32 @@
+;;; darbuka.xtm -- a tour of the darbuka's sounds and presets
+
+;; First every sound in turn, then two bars of a maqsum, the rhythm of much Egyptian music
+;; with each preset.
+;;
+;;   extras/studio/render examples/studio/demos/darbuka.xtm /tmp/darbuka.wav 27
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(cps 0.5)
+(track 'drums 'darbuka)
+(score-ctl 0 'drums 'reverb 0.12)
+
+;; every sound, 0.5 seconds apart
+(let loop ((start 0.0) (sounds (studio:instrument-sounds 'darbuka)))
+  (if (pair? sounds)
+      (begin
+        (score-note start 'drums (cadr (car sounds)) 0.8 0.2)
+        (loop (+ start 0.5) (cdr sounds)))))
+
+;; two bars for each preset
+(let loop ((bar 2) (names (presets 'drums)))
+  (if (pair? names)
+      (begin
+        (score-preset (* 2.0 bar) 'drums (car names))
+        (score-pattern bar (+ bar 2)
+                       (sound '(doom tak ~ tak doom ~ tak pa))
+                       (vel 0.8))
+        (loop (+ bar 2) (cdr names)))))
+
+(score-end)

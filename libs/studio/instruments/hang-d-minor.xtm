@@ -1,0 +1,41 @@
+;;; hang-d-minor.xtm -- a sampled hang, tuned to D minor (FreePats)
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; A hang (a handpan), a steel drum played with the fingers. The real one
+;; has nine notes, in D minor, and each of them plays the keys around it at
+;; the pitch of the key, so it isn't held to that scale. The recordings are
+;; levelled to one loudness, so that the dynamics parameter alone sets how
+;; loud a note is.
+;;
+;; The samples are CC0 (public domain), from FreePats (the Hang), thinned
+;; to a sample every few keys. They live in assets/studio/hang-d-minor
+;; beside an SFZ file, which says which recording plays on each key and
+;; velocity, and this file loads it into a sampler
+;; (libs/studio/sampler.xtm). Without the assets folder the instrument
+;; prints where it looked, and is silent.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-hang-d-minor)
+(define *xtmlib-studio-hang-d-minor-loaded* #t)
+
+(sys:load "libs/studio/sampler.xtm")
+
+(def-instrument hang-d-minor
+  "a sampled hang, tuned to D minor (FreePats)"
+  (sampler (attack 0.002) (release 0.5) (dynamics 24.0) (level 1.001))
+  (presets
+   (plain)
+   (soft (dynamics 18.0) (hardness -0.4))
+   (hard (hardness 0.4))
+   (short (length 0.25) (release 0.08))
+   (low (tune -12.0))
+   (high (tune 12.0))))
+
+(define hang-d-minor-setup
+  (lambda (inst)
+    (sampler:setup-sfz inst 'hang-d-minor "hang-d-minor/hang-d-minor.sfz")))

@@ -5,18 +5,17 @@
 
 ;;; Commentary:
 
-;; A vibraphone struck with soft mallets, motor off, recorded at several
-;; dynamics. The SFZ file holds a long ring on each bar, so a released note
-;; is damped over the release time, as a player's pedal would. The
-;; recordings are levelled to one loudness, so that velocity sets how loud
-;; a note is.
+;; A vibraphone struck with soft mallets, motor off, recorded at two
+;; dynamics. Each bar rings for a long time, so a released note is damped
+;; over the release time, as a player's pedal would. The recordings are
+;; levelled to one loudness, so that the dynamics parameter alone sets how
+;; loud a note is.
 ;;
-;; The samples are CC0 (public domain), from
-;; the Versilian Community Sample Library (VCSL).
-;; They live in assets/studio/VCSL, and this
-;; file is a thin wrapper which loads the library's SFZ file into a
-;; sampler (libs/studio/sampler.xtm): the SFZ says which recording plays
-;; on each key and velocity. Without the assets folder the instrument
+;; The samples are CC0 (public domain), from the Versilian Community Sample
+;; Library (VCSL), thinned to a sample every few keys. They live in
+;; assets/studio/vibraphone beside an SFZ file, which says which recording
+;; plays on each key and velocity, and this file loads it into a sampler
+;; (libs/studio/sampler.xtm). Without the assets folder the instrument
 ;; prints where it looked, and is silent.
 
 ;;; Code:
@@ -28,7 +27,7 @@
 
 (def-instrument vibraphone
   "a sampled vibraphone, soft mallets (VCSL)"
-  (sampler (release 0.6) (dynamics 24.0) (level 1.0))
+  (sampler (release 0.6) (dynamics 24.0) (level 1.68))
   (presets
    (mallets)
    (pedal (release 4.0))
@@ -39,4 +38,4 @@
 
 (define vibraphone-setup
   (lambda (inst)
-    (sampler:setup-sfz inst 'vibraphone "VCSL/Idiophones/Struck Idiophones/Vibraphone - Soft Mallets.sfz" '(match -19.0 12) '(extend 7))))
+    (sampler:setup-sfz inst 'vibraphone "vibraphone/vibraphone.sfz" '(extend 7))))

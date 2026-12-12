@@ -1,0 +1,41 @@
+;;; frame-drum.xtm -- a sampled frame drum (VCSL)
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; Two frame drums, a big and a small, struck at two dynamics: an open hit,
+;; a muted one, and one with the hand. Every sound is a one-shot: it plays
+;; to the end of its recording whatever the note's length, unless the
+;; length parameter cuts it short. The sound names below are for patterns.
+;;
+;; The samples are CC0 (public domain), from the Versilian Community Sample
+;; Library (VCSL). They live in assets/studio/frame-drum beside an SFZ
+;; file, which says which recording plays on each key and velocity, and
+;; this file loads it into a sampler (libs/studio/sampler.xtm). Without the
+;; assets folder the instrument prints where it looked, and is silent.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-frame-drum)
+(define *xtmlib-studio-frame-drum-loaded* #t)
+
+(sys:load "libs/studio/sampler.xtm")
+
+(def-instrument frame-drum
+  "a sampled frame drum (VCSL)"
+  (sampler (attack 0.0005) (release 0.08) (dynamics 24.0) (level 0.52))
+  (presets
+   (kit)
+   (tight (length 0.2))
+   (deep (tune -3.0))
+   (high (tune 3.0))
+   (gated (length 0.12) (release 0.03)))
+  (sounds
+   (big-hand 60) (big 61) (big-mute 62) (small-hand 63) (small 64)
+   (small-mute 65)))
+
+(define frame-drum-setup
+  (lambda (inst)
+    (sampler:setup-sfz inst 'frame-drum "frame-drum/frame-drum.sfz" '(extend 0))))

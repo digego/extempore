@@ -5,18 +5,16 @@
 
 ;;; Commentary:
 
-;; A double bass played pizzicato (plucked), in two rotating takes per
-;; note, so repeated notes don't sound mechanical. Good for walking bass
-;; lines. The recordings are levelled to one loudness, so that the dynamics
+;; A double bass played pizzicato (plucked). Good for walking bass lines.
+;; The recordings are levelled to one loudness, so that the dynamics
 ;; parameter alone sets how loud a note is.
 ;;
-;; The samples are CC0 (public domain), from
-;; the Versilian Studios Chamber Orchestra, Community Edition (VSCO 2 CE).
-;; They live in assets/studio/VSCO-2-CE, and this
-;; file is a thin wrapper which loads the library's SFZ file into a
-;; sampler (libs/studio/sampler.xtm): the SFZ says which recording plays
-;; on each key and velocity. Without the assets folder the instrument
-;; prints where it looked, and is silent.
+;; The samples are CC0 (public domain), from the Versilian Studios Chamber
+;; Orchestra, Community Edition (VSCO 2 CE), thinned to a sample every few
+;; keys. They live in assets/studio/pizzicato beside an SFZ file, which
+;; says which recording plays on each key and velocity, and this file loads
+;; it into a sampler (libs/studio/sampler.xtm). Without the assets folder
+;; the instrument prints where it looked, and is silent.
 
 ;;; Code:
 
@@ -27,7 +25,7 @@
 
 (def-instrument pizzicato
   "a sampled double bass, pizzicato (VSCO 2 CE)"
-  (sampler (release 0.6) (dynamics 20.0) (level 1.0))
+  (sampler (release 0.6) (dynamics 20.0) (level 0.89))
   (presets
    (plucked)
    (ringing (release 1.5))
@@ -37,4 +35,4 @@
 
 (define pizzicato-setup
   (lambda (inst)
-    (sampler:setup-sfz inst 'pizzicato "VSCO-2-CE/ContrabassPizz.sfz" '(match -23.0))))
+    (sampler:setup-sfz inst 'pizzicato "pizzicato/pizzicato.sfz")))

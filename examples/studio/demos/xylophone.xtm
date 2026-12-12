@@ -1,0 +1,35 @@
+;;; xylophone.xtm -- a tour of the xylophone's presets
+
+;; Evaluate the whole file to hear each preset play the same phrase, or
+;; render it to a file:
+;;
+;;   extras/studio/render examples/studio/demos/xylophone.xtm /tmp/xylophone.wav 28
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(track 'xylophone 'xylophone)
+(score-ctl 0 'xylophone 'reverb 0.15)
+
+;; the phrase, a note every 0.18 seconds
+(define xylophone-demo-notes '(72 76 79 84 79 76 74 71))
+
+(define xylophone-demo-phrase
+  (lambda (start)
+    (let loop ((i 0) (notes xylophone-demo-notes))
+      (if (pair? notes)
+          (begin
+            (score-note (+ start (* i 0.18)) 'xylophone (car notes)
+                        (+ 0.6 (* 0.4 (/ (modulo (* i 5) 8) 7.0))) 0.2)
+            (loop (+ i 1) (cdr notes)))))))
+
+;; the phrase twice for each preset
+(let loop ((start 0.0) (names (presets 'xylophone)))
+  (if (pair? names)
+      (begin
+        (score-preset start 'xylophone (car names))
+        (xylophone-demo-phrase start)
+        (xylophone-demo-phrase (+ start 1.9))
+        (loop (+ start 4.0) (cdr names)))))
+
+(score-end)

@@ -5,20 +5,18 @@
 
 ;;; Commentary:
 
-;; A glockenspiel at three dynamics, which the SFZ file crossfades by
-;; velocity. Like the real thing it sounds two octaves above the written
-;; note, and its steel bars ring on long after they're struck, so a
-;; released note fades slowly (4 seconds to fade 60 dB). The recordings are
-;; levelled to one loudness, so that velocity sets how loud a note is, and
-;; tuned down 14 cents (the set is that far sharp of A = 440 Hz).
+;; A glockenspiel at two dynamics. Like the real thing it sounds well above
+;; the written note, and its steel bars ring on long after they're struck,
+;; so a released note fades slowly (4 seconds to fade 60 dB). The
+;; recordings are levelled to one loudness, so that the dynamics parameter
+;; alone sets how loud a note is.
 ;;
-;; The samples are CC0 (public domain), from
-;; the Versilian Community Sample Library (VCSL).
-;; They live in assets/studio/VCSL, and this
-;; file is a thin wrapper which loads the library's SFZ file into a
-;; sampler (libs/studio/sampler.xtm): the SFZ says which recording plays
-;; on each key and velocity. Without the assets folder the instrument
-;; prints where it looked, and is silent.
+;; The samples are CC0 (public domain), from the Versilian Community Sample
+;; Library (VCSL), thinned to a sample every few keys. They live in
+;; assets/studio/glockenspiel beside an SFZ file, which says which
+;; recording plays on each key and velocity, and this file loads it into a
+;; sampler (libs/studio/sampler.xtm). Without the assets folder the
+;; instrument prints where it looked, and is silent.
 
 ;;; Code:
 
@@ -29,7 +27,7 @@
 
 (def-instrument glockenspiel
   "a sampled glockenspiel (VCSL)"
-  (sampler (release 4.0) (dynamics 24.0) (level 1.0))
+  (sampler (release 4.0) (dynamics 24.0) (level 0.578))
   (presets
    (bright)
    (soft (hardness -0.5) (dynamics 16.0))
@@ -39,4 +37,4 @@
 
 (define glockenspiel-setup
   (lambda (inst)
-    (sampler:setup-sfz inst 'glockenspiel "VCSL/Idiophones/Struck Idiophones/Glockenspiel.sfz" '(match -26.0) '(tune -14.0) '(extend 5))))
+    (sampler:setup-sfz inst 'glockenspiel "glockenspiel/glockenspiel.sfz" '(extend 5))))

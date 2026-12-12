@@ -5,19 +5,18 @@
 
 ;;; Commentary:
 
-;; Orchestral timpani, single strokes in two rotating takes. The drums
-;; ring long, so a released note fades slowly (3 seconds to fade 60 dB);
-;; the damped preset stops them short, as a timpanist's hand does. The
-;; recordings are levelled to one loudness, so that the dynamics parameter
-;; alone sets how loud a stroke is.
+;; Orchestral timpani, single strokes. The drums ring long, so a released
+;; note fades slowly (3 seconds to fade 60 dB); the damped preset stops
+;; them short, as a timpanist's hand does. The recordings are levelled to
+;; one loudness, so that the dynamics parameter alone sets how loud a note
+;; is.
 ;;
-;; The samples are CC0 (public domain), from
-;; the Versilian Studios Chamber Orchestra, Community Edition (VSCO 2 CE).
-;; They live in assets/studio/VSCO-2-CE, and this
-;; file is a thin wrapper which loads the library's SFZ file into a
-;; sampler (libs/studio/sampler.xtm): the SFZ says which recording plays
-;; on each key and velocity. Without the assets folder the instrument
-;; prints where it looked, and is silent.
+;; The samples are CC0 (public domain), from the Versilian Studios Chamber
+;; Orchestra, Community Edition (VSCO 2 CE), thinned to a sample every few
+;; keys. They live in assets/studio/timpani beside an SFZ file, which says
+;; which recording plays on each key and velocity, and this file loads it
+;; into a sampler (libs/studio/sampler.xtm). Without the assets folder the
+;; instrument prints where it looked, and is silent.
 
 ;;; Code:
 
@@ -28,7 +27,7 @@
 
 (def-instrument timpani
   "sampled orchestral timpani (VSCO 2 CE)"
-  (sampler (release 3.0) (dynamics 24.0) (level 1.0))
+  (sampler (release 3.0) (dynamics 24.0) (level 0.696))
   (presets
    (orchestral)
    (damped (length 0.4) (release 0.2))
@@ -38,4 +37,4 @@
 
 (define timpani-setup
   (lambda (inst)
-    (sampler:setup-sfz inst 'timpani "VSCO-2-CE/Timpani.sfz" '(match -25.5) '(extend 5))))
+    (sampler:setup-sfz inst 'timpani "timpani/timpani.sfz" '(extend 5))))

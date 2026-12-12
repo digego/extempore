@@ -10,12 +10,11 @@
 ;; levelled to one loudness, so that the dynamics parameter alone sets how
 ;; loud a note is.
 ;;
-;; The samples are CC0 (public domain), from
-;; the Versilian Community Sample Library (VCSL).
-;; They live in assets/studio/VCSL, and this
-;; file is a thin wrapper which loads the library's SFZ file into a
-;; sampler (libs/studio/sampler.xtm): the SFZ says which recording plays
-;; on each key and velocity. Without the assets folder the instrument
+;; The samples are CC0 (public domain), from the Versilian Community Sample
+;; Library (VCSL), thinned to a sample every few keys. They live in
+;; assets/studio/kalimba beside an SFZ file, which says which recording
+;; plays on each key and velocity, and this file loads it into a sampler
+;; (libs/studio/sampler.xtm). Without the assets folder the instrument
 ;; prints where it looked, and is silent.
 
 ;;; Code:
@@ -27,7 +26,7 @@
 
 (def-instrument kalimba
   "a sampled kalimba (VCSL)"
-  (sampler (release 1.5) (dynamics 24.0) (level 1.0))
+  (sampler (release 1.5) (dynamics 24.0) (level 0.68))
   (presets
    (thumb)
    (soft (hardness -0.4) (dynamics 16.0))
@@ -37,4 +36,4 @@
 
 (define kalimba-setup
   (lambda (inst)
-    (sampler:setup-sfz inst 'kalimba "VCSL/Idiophones/Plucked Idiophones/Kalimba, Kenya.sfz" '(match -28.5 20) '(extend 5))))
+    (sampler:setup-sfz inst 'kalimba "kalimba/kalimba.sfz" '(extend 5))))

@@ -1276,11 +1276,12 @@ parameters (the first seven are *sampler:params*)"
     (let ((own (string-append (sys:share-dir) "/assets/studio/" sfz)))
       (let loop ((files (cons own (map (lambda (pack) (string-append pack "/" sfz)) *studio:packs*))))
         (cond ((null? files)
-               ;; the libraries in assets/studio aren't part of the assets
-               ;; download yet
                (studio:error instrument "needs" own
-                             "--- it isn't there, nor in a pack, so it will be silent. That"
-                             "library isn't part of Extempore's assets download yet."))
+                             "--- it isn't there, nor in a pack, so it will be silent. The"
+                             "samples come with Extempore's optional assets download: run"
+                             "`cmake --build build --target assets` in the Extempore folder."
+                             "An assets folder from an older download has to be moved away"
+                             "first."))
               ((file-exists? (car files)) (car files))
               (else (loop (cdr files))))))))
 

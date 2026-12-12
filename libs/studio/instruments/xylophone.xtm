@@ -1,0 +1,40 @@
+;;; xylophone.xtm -- a sampled xylophone, medium mallets (VCSL)
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; A xylophone struck with medium mallets at two dynamics. Like the real
+;; thing it sounds an octave above the written note. The recordings are
+;; levelled to one loudness, so that the dynamics parameter alone sets how
+;; loud a note is.
+;;
+;; The samples are CC0 (public domain), from the Versilian Community Sample
+;; Library (VCSL), thinned to a sample every few keys. They live in
+;; assets/studio/xylophone beside an SFZ file, which says which recording
+;; plays on each key and velocity, and this file loads it into a sampler
+;; (libs/studio/sampler.xtm). Without the assets folder the instrument
+;; prints where it looked, and is silent.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-xylophone)
+(define *xtmlib-studio-xylophone-loaded* #t)
+
+(sys:load "libs/studio/sampler.xtm")
+
+(def-instrument xylophone
+  "a sampled xylophone, medium mallets (VCSL)"
+  (sampler (attack 0.002) (release 0.5) (dynamics 24.0) (level 0.598))
+  (presets
+   (plain)
+   (soft (dynamics 18.0) (hardness -0.4))
+   (hard (hardness 0.4))
+   (short (length 0.25) (release 0.08))
+   (low (tune -12.0))
+   (high (tune 12.0))))
+
+(define xylophone-setup
+  (lambda (inst)
+    (sampler:setup-sfz inst 'xylophone "xylophone/xylophone.sfz")))

@@ -5,18 +5,18 @@
 
 ;;; Commentary:
 
-;; A trumpet playing long, straight notes. The recordings last a few
-;; seconds, so the loader finds a steady stretch of each to repeat for as
-;; long as the key is held. It also levels the recordings to one loudness,
-;; so that the dynamics parameter alone sets how loud a note is.
+;; A trumpet playing long, straight notes at two dynamics. The recordings
+;; last a few seconds, so the loader finds a steady stretch of each to
+;; repeat for as long as the key is held. The recordings are levelled to
+;; one loudness, so that the dynamics parameter alone sets how loud a note
+;; is.
 ;;
-;; The samples are CC0 (public domain), from
-;; the Versilian Studios Chamber Orchestra, Community Edition (VSCO 2 CE).
-;; They live in assets/studio/VSCO-2-CE, and this
-;; file is a thin wrapper which loads the library's SFZ file into a
-;; sampler (libs/studio/sampler.xtm): the SFZ says which recording plays
-;; on each key and velocity. Without the assets folder the instrument
-;; prints where it looked, and is silent.
+;; The samples are CC0 (public domain), from the Versilian Studios Chamber
+;; Orchestra, Community Edition (VSCO 2 CE), thinned to a sample every few
+;; keys. They live in assets/studio/trumpet beside an SFZ file, which says
+;; which recording plays on each key and velocity, and this file loads it
+;; into a sampler (libs/studio/sampler.xtm). Without the assets folder the
+;; instrument prints where it looked, and is silent.
 
 ;;; Code:
 
@@ -27,7 +27,7 @@
 
 (def-instrument trumpet
   "a sampled trumpet, sustained (VSCO 2 CE)"
-  (sampler (attack 0.01) (release 0.25) (dynamics 18.0) (level 1.0))
+  (sampler (attack 0.01) (release 0.25) (dynamics 18.0) (level 1.058))
   (presets
    (open)
    (soft (hardness -0.5) (dynamics 12.0))
@@ -37,4 +37,4 @@
 
 (define trumpet-setup
   (lambda (inst)
-    (sampler:setup-sfz inst 'trumpet "VSCO-2-CE/TrumpetSus.sfz" '(loop) '(match -23.0 16 0.6))))
+    (sampler:setup-sfz inst 'trumpet "trumpet/trumpet.sfz" '(loop))))

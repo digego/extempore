@@ -1,0 +1,42 @@
+;;; darbuka.xtm -- a sampled darbuka (VCSL)
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; A darbuka, the goblet drum of the Middle East and North Africa, struck
+;; at two dynamics. The library only numbers its five strokes; the names
+;; below go by how they sound, from the open, low doom to the high, dry
+;; tak. Every sound is a one-shot: it plays to the end of its recording
+;; whatever the note's length, unless the length parameter cuts it short.
+;; The sound names below are for patterns.
+;;
+;; The samples are CC0 (public domain), from the Versilian Community Sample
+;; Library (VCSL). They live in assets/studio/darbuka beside an SFZ file,
+;; which says which recording plays on each key and velocity, and this file
+;; loads it into a sampler (libs/studio/sampler.xtm). Without the assets
+;; folder the instrument prints where it looked, and is silent.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-darbuka)
+(define *xtmlib-studio-darbuka-loaded* #t)
+
+(sys:load "libs/studio/sampler.xtm")
+
+(def-instrument darbuka
+  "a sampled darbuka (VCSL)"
+  (sampler (attack 0.0005) (release 0.08) (dynamics 24.0) (level 0.623))
+  (presets
+   (kit)
+   (tight (length 0.2))
+   (deep (tune -3.0))
+   (high (tune 3.0))
+   (gated (length 0.12) (release 0.03)))
+  (sounds
+   (doom 60) (tak 61) (pa 62) (low 63) (mid 64)))
+
+(define darbuka-setup
+  (lambda (inst)
+    (sampler:setup-sfz inst 'darbuka "darbuka/darbuka.sfz" '(extend 0))))

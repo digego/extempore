@@ -1,0 +1,35 @@
+;;; balafon.xtm -- a tour of the balafon's presets
+
+;; Evaluate the whole file to hear each preset play the same phrase, or
+;; render it to a file:
+;;
+;;   extras/studio/render examples/studio/demos/balafon.xtm /tmp/balafon.wav 28
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(track 'balafon 'balafon)
+(score-ctl 0 'balafon 'reverb 0.15)
+
+;; the phrase, a note every 0.18 seconds
+(define balafon-demo-notes '(60 63 65 67 70 67 65 63))
+
+(define balafon-demo-phrase
+  (lambda (start)
+    (let loop ((i 0) (notes balafon-demo-notes))
+      (if (pair? notes)
+          (begin
+            (score-note (+ start (* i 0.18)) 'balafon (car notes)
+                        (+ 0.6 (* 0.4 (/ (modulo (* i 5) 8) 7.0))) 0.2)
+            (loop (+ i 1) (cdr notes)))))))
+
+;; the phrase twice for each preset
+(let loop ((start 0.0) (names (presets 'balafon)))
+  (if (pair? names)
+      (begin
+        (score-preset start 'balafon (car names))
+        (balafon-demo-phrase start)
+        (balafon-demo-phrase (+ start 1.9))
+        (loop (+ start 4.0) (cdr names)))))
+
+(score-end)

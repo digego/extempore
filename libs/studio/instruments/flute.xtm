@@ -7,16 +7,15 @@
 
 ;; A concert flute playing long notes with vibrato. The recordings last a
 ;; few seconds, so the loader finds a steady stretch of each to repeat for
-;; as long as the key is held. It also levels the recordings to one
-;; loudness, so that the dynamics parameter alone sets how loud a note is.
+;; as long as the key is held. The recordings are levelled to one loudness,
+;; so that the dynamics parameter alone sets how loud a note is.
 ;;
-;; The samples are CC0 (public domain), from
-;; the Versilian Studios Chamber Orchestra, Community Edition (VSCO 2 CE).
-;; They live in assets/studio/VSCO-2-CE, and this
-;; file is a thin wrapper which loads the library's SFZ file into a
-;; sampler (libs/studio/sampler.xtm): the SFZ says which recording plays
-;; on each key and velocity. Without the assets folder the instrument
-;; prints where it looked, and is silent.
+;; The samples are CC0 (public domain), from the Versilian Studios Chamber
+;; Orchestra, Community Edition (VSCO 2 CE), thinned to a sample every few
+;; keys. They live in assets/studio/flute beside an SFZ file, which says
+;; which recording plays on each key and velocity, and this file loads it
+;; into a sampler (libs/studio/sampler.xtm). Without the assets folder the
+;; instrument prints where it looked, and is silent.
 
 ;;; Code:
 
@@ -27,7 +26,7 @@
 
 (def-instrument flute
   "a sampled flute, sustained (VSCO 2 CE)"
-  (sampler (attack 0.03) (release 0.5) (dynamics 18.0) (level 1.0))
+  (sampler (attack 0.03) (release 0.5) (dynamics 18.0) (level 1.193))
   (presets
    (concert)
    (breathy (attack 0.3) (release 0.8) (hardness -0.5))
@@ -37,4 +36,4 @@
 
 (define flute-setup
   (lambda (inst)
-    (sampler:setup-sfz inst 'flute "VSCO-2-CE/FluteSusVib.sfz" '(loop) '(match -21.0 16 0.6))))
+    (sampler:setup-sfz inst 'flute "flute/flute.sfz" '(loop))))

@@ -1,0 +1,42 @@
+;;; conga.xtm -- sampled congas (VCSL)
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; Three congas (the quinto is the highest and the tumba the lowest), each
+;; with an open tone and a low one, struck at up to four dynamics. Every
+;; sound is a one-shot: it plays to the end of its recording whatever the
+;; note's length, unless the length parameter cuts it short. The sound
+;; names below are for patterns.
+;;
+;; The samples are CC0 (public domain), from the Versilian Community Sample
+;; Library (VCSL). They live in assets/studio/conga beside an SFZ file,
+;; which says which recording plays on each key and velocity, and this file
+;; loads it into a sampler (libs/studio/sampler.xtm). Without the assets
+;; folder the instrument prints where it looked, and is silent.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-conga)
+(define *xtmlib-studio-conga-loaded* #t)
+
+(sys:load "libs/studio/sampler.xtm")
+
+(def-instrument conga
+  "sampled congas (VCSL)"
+  (sampler (attack 0.0005) (release 0.08) (dynamics 24.0) (level 0.565))
+  (presets
+   (kit)
+   (tight (length 0.2))
+   (deep (tune -3.0))
+   (high (tune 3.0))
+   (gated (length 0.12) (release 0.03)))
+  (sounds
+   (conga-low 60) (conga 61) (quinto-low 62) (quinto 63) (tumba-low 64)
+   (tumba 65)))
+
+(define conga-setup
+  (lambda (inst)
+    (sampler:setup-sfz inst 'conga "conga/conga.sfz" '(extend 0))))

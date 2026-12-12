@@ -5,6 +5,16 @@ really bad at keeping a changelog. But hopefully we'll be better in the future.
 
 ## Unreleased
 
+The assets download now has the samples of all the studio's sampled instruments,
+so every example in `examples/studio` plays with it. There are seventeen new
+instruments: `cellos`, `clarinet`, `oboe`, `bassoon`, `horn`, `trombone`,
+`balafon`, `xylophone`, `steel-drum`, `hang-d-minor`, `conga`, `darbuka`,
+`frame-drum`, `tabla`, `world-percussion`, `glitches` and `blips`, each with a
+demo. The fourteen which needed `assets/studio` (`flute`, `harp`, `marimba` and
+so on) now play thinned recordings, so they sound a little different. The
+download is skipped when there is an `assets` folder already: move an old one
+away first.
+
 The studio takes packs: `(studio-pack "~/samples/my-pack")` adds a folder of
 instruments from outside Extempore, with the samples they play. Its
 `instruments` folder holds instrument files like those in

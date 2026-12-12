@@ -5,19 +5,16 @@
 
 ;;; Commentary:
 
-;; A concert harp, plucked at two dynamics. Its strings ring on until
-;; the harpist damps them, which here is the release time. The recordings
-;; are levelled to one loudness, so that the dynamics parameter alone sets
-;; how loud a note is, and tuned up 12 cents (the set is that far flat of
-;; A = 440 Hz).
+;; A concert harp, plucked. Its strings ring on until the harpist damps
+;; them, which here is the release time. The recordings are levelled to one
+;; loudness, so that the dynamics parameter alone sets how loud a note is.
 ;;
-;; The samples are CC0 (public domain), from
-;; the Versilian Studios Chamber Orchestra, Community Edition (VSCO 2 CE).
-;; They live in assets/studio/VSCO-2-CE, and this
-;; file is a thin wrapper which loads the library's SFZ file into a
-;; sampler (libs/studio/sampler.xtm): the SFZ says which recording plays
-;; on each key and velocity. Without the assets folder the instrument
-;; prints where it looked, and is silent.
+;; The samples are CC0 (public domain), from the Versilian Studios Chamber
+;; Orchestra, Community Edition (VSCO 2 CE), thinned to a sample every few
+;; keys. They live in assets/studio/harp beside an SFZ file, which says
+;; which recording plays on each key and velocity, and this file loads it
+;; into a sampler (libs/studio/sampler.xtm). Without the assets folder the
+;; instrument prints where it looked, and is silent.
 
 ;;; Code:
 
@@ -28,7 +25,7 @@
 
 (def-instrument harp
   "a sampled concert harp (VSCO 2 CE)"
-  (sampler (release 3.0) (dynamics 24.0) (level 1.0))
+  (sampler (release 3.0) (dynamics 24.0) (level 1.068))
   (presets
    (concert)
    (ringing (release 8.0))
@@ -39,4 +36,4 @@
 
 (define harp-setup
   (lambda (inst)
-    (sampler:setup-sfz inst 'harp "VSCO-2-CE/Harp.sfz" '(match -23.0 20) '(tune 12.0))))
+    (sampler:setup-sfz inst 'harp "harp/harp.sfz")))

@@ -1,0 +1,39 @@
+;;; trombone.xtm -- a sampled tenor trombone, sustained (VSCO 2 CE)
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; A tenor trombone playing long notes. The recordings last a few seconds,
+;; so the loader finds a steady stretch of each to repeat for as long as
+;; the key is held. The recordings are levelled to one loudness, so that
+;; the dynamics parameter alone sets how loud a note is.
+;;
+;; The samples are CC0 (public domain), from the Versilian Studios Chamber
+;; Orchestra, Community Edition (VSCO 2 CE), thinned to a sample every few
+;; keys. They live in assets/studio/trombone beside an SFZ file, which says
+;; which recording plays on each key and velocity, and this file loads it
+;; into a sampler (libs/studio/sampler.xtm). Without the assets folder the
+;; instrument prints where it looked, and is silent.
+
+;;; Code:
+
+(sys:load-preload-check 'studio-trombone)
+(define *xtmlib-studio-trombone-loaded* #t)
+
+(sys:load "libs/studio/sampler.xtm")
+
+(def-instrument trombone
+  "a sampled tenor trombone, sustained (VSCO 2 CE)"
+  (sampler (attack 0.02) (release 0.4) (dynamics 18.0) (level 1.062))
+  (presets
+   (plain)
+   (soft (attack 0.25) (release 0.8) (dynamics 12.0))
+   (stab (length 0.15) (release 0.08))
+   (swell (attack 0.8) (release 1.2))
+   (low (tune -12.0))))
+
+(define trombone-setup
+  (lambda (inst)
+    (sampler:setup-sfz inst 'trombone "trombone/trombone.sfz" '(loop))))

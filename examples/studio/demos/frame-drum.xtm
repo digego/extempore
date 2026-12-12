@@ -1,0 +1,32 @@
+;;; frame-drum.xtm -- a tour of the frame-drum's sounds and presets
+
+;; First every sound in turn, then two bars of a slow pulse
+;; with each preset.
+;;
+;;   extras/studio/render examples/studio/demos/frame-drum.xtm /tmp/frame-drum.wav 29
+
+(sys:load "libs/studio/studio.xtm")
+
+(score-begin)
+(cps 0.5)
+(track 'drums 'frame-drum)
+(score-ctl 0 'drums 'reverb 0.12)
+
+;; every sound, 0.8 seconds apart
+(let loop ((start 0.0) (sounds (studio:instrument-sounds 'frame-drum)))
+  (if (pair? sounds)
+      (begin
+        (score-note start 'drums (cadr (car sounds)) 0.8 0.2)
+        (loop (+ start 0.8) (cdr sounds)))))
+
+;; two bars for each preset
+(let loop ((bar 3) (names (presets 'drums)))
+  (if (pair? names)
+      (begin
+        (score-preset (* 2.0 bar) 'drums (car names))
+        (score-pattern bar (+ bar 2)
+                       (sound '(big ~ small-mute small big big-mute small-hand small))
+                       (vel 0.8))
+        (loop (+ bar 2) (cdr names)))))
+
+(score-end)
