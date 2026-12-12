@@ -65,6 +65,16 @@
     (pset! p STRIP_RINGF 440.0)
     void))
 
+(bind-func static strip_filter_set
+  "Set both channels, clearing the tail on bypass so it can't sound later."
+  (lambda (l:SAMPLE* r:SAMPLE* enabled:i1 freq:SAMPLE k:SAMPLE)
+    (if enabled
+        (let ((g (svf_g freq SRf)))
+          (svf_set_g l g k)
+          (svf_set_g r g k))
+        (begin (svf_clear l) (svf_clear r)))
+    void))
+
 (bind-func strip_c
   "a channel strip: ring modulator, wavefolder, bit crusher, sample-rate
 reducer, highpass, lowpass, drive, gain and pan, in that order.
@@ -87,14 +97,10 @@ from the parameter array p (see the STRIP_ constants)."
           (coarse:SAMPLE 1.0) (coarse_phase:SAMPLE 0.0)
           (held_l:SAMPLE 0.0) (held_r:SAMPLE 0.0)
           (gain_l 0.7071) (gain_r 0.7071)
-          ;; lowpass and highpass are state variable filters, one per channel
-          (lp_g 0.0) (lp_a1 0.0) (lp_a2 0.0)
-          (lp_l1 0.0) (lp_l2 0.0) (lp_r1 0.0) (lp_r2 0.0)
-          (hp_g 0.0) (hp_a1 0.0) (hp_a2 0.0)
-          (hp_l1 0.0) (hp_l2 0.0) (hp_r1 0.0) (hp_r2 0.0)
-          (k 2.0)
+          (lp_l (svf_make 1)) (lp_r (svf_make 1))
+          (hp_l (svf_make 1)) (hp_r (svf_make 1))
+          (lp_on:i1 #f) (hp_on:i1 #f)
           (old_lpf -1.0) (old_hpf -1.0) (old_res -1.0)
-          (v1 0.0) (v2 0.0)
           (l 0.0) (r 0.0)
           (target 0.0) (pre 0.0) (trim 0.0))
       (lambda (frame:SAMPLE* p:SAMPLE*)
@@ -151,37 +157,19 @@ from the parameter array p (see the STRIP_ constants)."
               (set! old_lpf (pref p STRIP_LPF))
               (set! old_hpf (pref p STRIP_HPF))
               (set! old_res (pref p STRIP_LPQ))
-              (set! k (- 1.414 (* 1.3 (clamp old_res 0.0 1.0))))
-              (set! lp_g (tan (* SPI (/ (clamp old_lpf 20.0 (* 0.45 SRf)) SRf))))
-              (set! lp_a1 (/ 1.0 (+ 1.0 (* lp_g (+ lp_g k)))))
-              (set! lp_a2 (* lp_g lp_a1))
-              (set! hp_g (tan (* SPI (/ (clamp old_hpf 10.0 (* 0.45 SRf)) SRf))))
-              (set! hp_a1 (/ 1.0 (+ 1.0 (* hp_g (+ hp_g k)))))
-              (set! hp_a2 (* hp_g hp_a1))))
-        (if (> old_hpf 20.5)
+              (set! lp_on (< old_lpf 19999.0))
+              (set! hp_on (> old_hpf 20.5))
+              (let ((k:SAMPLE (- 1.414 (* 1.3 (clamp old_res 0.0 1.0)))))
+                (strip_filter_set lp_l lp_r lp_on (max old_lpf 20.0) k)
+                (strip_filter_set hp_l hp_r hp_on old_hpf k))))
+        (if hp_on
             (begin
-              (set! v1 (+ (* hp_a1 hp_l1) (* hp_a2 (- l hp_l2))))
-              (set! v2 (+ hp_l2 (* hp_g v1)))
-              (set! hp_l1 (- (* 2.0 v1) hp_l1))
-              (set! hp_l2 (- (* 2.0 v2) hp_l2))
-              (set! l (- (- l (* k v1)) v2))
-              (set! v1 (+ (* hp_a1 hp_r1) (* hp_a2 (- r hp_r2))))
-              (set! v2 (+ hp_r2 (* hp_g v1)))
-              (set! hp_r1 (- (* 2.0 v1) hp_r1))
-              (set! hp_r2 (- (* 2.0 v2) hp_r2))
-              (set! r (- (- r (* k v1)) v2))))
-        (if (< old_lpf 19999.0)
+              (set! l (svf_hp hp_l l))
+              (set! r (svf_hp hp_r r))))
+        (if lp_on
             (begin
-              (set! v1 (+ (* lp_a1 lp_l1) (* lp_a2 (- l lp_l2))))
-              (set! v2 (+ lp_l2 (* lp_g v1)))
-              (set! lp_l1 (- (* 2.0 v1) lp_l1))
-              (set! lp_l2 (- (* 2.0 v2) lp_l2))
-              (set! l v2)
-              (set! v1 (+ (* lp_a1 lp_r1) (* lp_a2 (- r lp_r2))))
-              (set! v2 (+ lp_r2 (* lp_g v1)))
-              (set! lp_r1 (- (* 2.0 v1) lp_r1))
-              (set! lp_r2 (- (* 2.0 v2) lp_r2))
-              (set! r v2)))
+              (set! l (svf_lp lp_l l))
+              (set! r (svf_lp lp_r r))))
         ;; push the signal into a tanh curve, turned back down afterwards so
         ;; that more shape means more dirt rather than more level. The curve
         ;; is applied at four times the sample rate (see oversat4 in dsp.xtm),
@@ -216,9 +204,9 @@ to `out`.
 @param cross - 0.0 keeps left and right separate, 1.0 bounces each echo to the
 other side (ping-pong)"
   (lambda (max_seconds:SAMPLE)
-    (let ((len:i64 (convert (* max_seconds SRf)))
-          (line_l (dl_make len))
-          (line_r (dl_make len))
+    (let ((len:i64 (max 2 (convert (+ 0.5 (* max_seconds SRf)) i64)))
+          (line_l (dl_make (+ len 2)))
+          (line_r (dl_make (+ len 2)))
           ;; The delay glides to a new time, like turning the knob on a tape
           ;; echo, and settles on a whole number of frames. Between frames
           ;; the read is a straight line between two of them, which takes
@@ -226,15 +214,16 @@ other side (ping-pong)"
           ;; whole frame it takes none. The glide is in doubles: in floats it
           ;; would stop a few frames short of where it is going.
           (glide:double (- 1.0 (exp (/ -10.0 (convert SRf double)))))
-          (frames:double 1000.0)
-          (target:double 1000.0)
+          (frames:double 0.0)
+          (target:double 0.0)
           (lp_l 0.0) (lp_r 0.0)
           (l 0.0) (r 0.0) (fb 0.0) (damp 0.0))
       (lambda (in:SAMPLE* out:SAMPLE* time:SAMPLE feedback:SAMPLE tone:SAMPLE cross:SAMPLE)
         (set! target (floor (+ 0.5 (* (convert time double) (convert SRf double)))))
         (if (< target 2.0) (set! target 2.0))
-        (if (> target (convert (- len 2) double)) (set! target (convert (- len 2) double)))
-        (set! frames (+ frames (* glide (- target frames))))
+        (if (> target (convert len double)) (set! target (convert len double)))
+        ;; Start on time. Only glide when the delay changes during playback.
+        (set! frames (if (= frames 0.0) target (+ frames (* glide (- target frames)))))
         (set! l (dl_readf line_l (convert frames SAMPLE)))
         (set! r (dl_readf line_r (convert frames SAMPLE)))
         ;; a one-pole lowpass in the feedback path
@@ -285,7 +274,7 @@ to `out`.
 @param damping - how quickly the tail loses its top end, 0.0 to 1.0
 @param predelay - seconds of silence before the reverb starts (up to 0.25)"
   (lambda ()
-    (let ((pre (dl_make (convert (* 0.25 SRf) i64)))
+    (let ((pre (dl_make (+ 1 (convert (* 0.25 SRf) i64))))
           (in1 (plate_line 142.0)) (in2 (plate_line 107.0))
           (in3 (plate_line 379.0)) (in4 (plate_line 277.0))
           (in5 (plate_line 211.0)) (in6 (plate_line 163.0))
@@ -318,7 +307,7 @@ to `out`.
         (set! damp (* 0.85 (clamp damping 0.0 1.0)))
         ;; predelay, then a gentle lowpass on the way in
         (dl_write pre (* 0.5 (+ (pref in 0) (pref in 1))))
-        (set! x (clamp predelay 0.0 0.24))
+        (set! x (clamp predelay 0.0 0.25))
         (set! x (dl_read pre (+ 1 (convert (* x SRf) i64))))
         (set! lp_in (+ (* bandwidth x) (* (- 1.0 bandwidth) lp_in)))
         ;; input diffusion

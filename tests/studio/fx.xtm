@@ -21,7 +21,7 @@
 ;; back as one sample, at full height, however long the delay has been
 ;; running.
 (bind-func test_delay_echo_is_exact
-  (lambda ()
+  (lambda (warmup:i64)
     (let ((d (stereo_delay_c 1.0))
           (in:SAMPLE* (alloc 2))
           (out:SAMPLE* (alloc 2))
@@ -31,8 +31,9 @@
           (peak:SAMPLE 0.0) (peak_at:i64 0) (rest:SAMPLE 0.0)
           (i:i64 0))
       (pfill! in 0.0 0.0)
-      ;; let the delay time settle
-      (dotimes (i (convert (* 4.0 SRf) i64))
+      ;; change the time after the first frame when testing the glide
+      (if (> warmup 0) (d in out 0.25 0.0 0.0 0.0))
+      (dotimes (i (* warmup SR))
         (d in out time 0.0 0.0 0.0))
       (dotimes (i (* 2 frames))
         (pfill! in (if (= i 0) 1.0 0.0) 0.0)
@@ -51,7 +52,8 @@
                     (convert peak double) peak_at frames (convert rest double))
             0)))))
 
-(xtmtest-result (test_delay_echo_is_exact) 1 "an-echo-is-an-exact-copy")
+(xtmtest-result (test_delay_echo_is_exact 0) 1 "the-first-echo-is-on-time")
+(xtmtest-result (test_delay_echo_is_exact 4) 1 "an-echo-is-an-exact-copy")
 
 ;;;;;;;;;;;;
 ;; reverb ;;
@@ -111,9 +113,9 @@
 
 (bind-val strip_buf SAMPLE* (halloc 4096))
 
-(bind-func test_strip_dirt
-  "fill strip_buf with 4096 frames of the left side of a strip which has one
-parameter set, once it has settled. The input is a sine wave of amplitude
+(bind-func test_strip_signal
+  "fill strip_buf with 4096 frames of the left side of a strip which has two
+parameters set, once it has settled. The input is a sine wave of amplitude
 `amp' (or, at a frequency of 0.0, a steady `amp')."
   (lambda (param:i64 value:SAMPLE param2:i64 value2:SAMPLE amp:SAMPLE freq:double)
     (let ((strip (strip_c))
@@ -153,12 +155,44 @@ parameter set, once it has settled. The input is a sine wave of amplitude
         1
         (begin (printf "    %s: %f (expected %f to %f)\n" name x low high) 0))))
 
+(bind-func test_strip_filters
+  "At default resonance either filter takes 3 dB off a sine at its cutoff."
+  (lambda ()
+    (let ((freq:double (/ 1000.0 (convert SR double))) (ok:i64 0))
+      (test_strip_signal STRIP_LPF 1000.0 STRIP_LPQ 0.0 0.5 freq)
+      (set! ok (test_strip_check "lowpass RMS at cutoff" (test_strip_rms) 0.248 0.252))
+      (test_strip_signal STRIP_HPF 1000.0 STRIP_LPQ 0.0 0.5 freq)
+      (* ok (test_strip_check "highpass RMS at cutoff" (test_strip_rms) 0.248 0.252)))))
+
+(xtmtest-result (test_strip_filters) 1 "strip-filters-are-3dB-down-at-cutoff")
+
+(bind-func test_strip_bypass
+  "Disable the filter after a click, then enable it again during silence."
+  (lambda (lowpass:i64)
+    (let ((strip (strip_c))
+          (param (if (= lowpass 1) STRIP_LPF STRIP_HPF))
+          (p:SAMPLE* (alloc STRIP_NPARAMS))
+          (frame:SAMPLE* (alloc 2)))
+      (strip_defaults p)
+      (pset! p param 1000.0)
+      (pfill! frame 1.0 -1.0)
+      (strip frame p)
+      (strip_defaults p)
+      (pfill! frame 0.0 0.0)
+      (strip frame p)
+      (pset! p param 1000.0)
+      (strip frame p)
+      (convert (+ (fabs (pref frame 0)) (fabs (pref frame 1))) double))))
+
+(xtmtest-result (test_strip_bypass 1) 0.0 "bypassing-the-lowpass-clears-its-tail")
+(xtmtest-result (test_strip_bypass 0) 0.0 "bypassing-the-highpass-clears-its-tail")
+
 ;; two bits is two steps either side of silence, so everything which comes
 ;; out is a multiple of a half
 (bind-func test_strip_crush
   (lambda ()
     (let ((i:i64 0) (off:double 0.0) (worst:double 0.0) (y:double 0.0))
-      (test_strip_dirt STRIP_CRUSH 2.0 STRIP_CRUSH 2.0 0.9 0.01)
+      (test_strip_signal STRIP_CRUSH 2.0 STRIP_CRUSH 2.0 0.9 0.01)
       (dotimes (i 4096)
         (set! y (* 2.0 (convert (pref strip_buf i) double)))
         (set! off (fabs (- y (floor (+ y 0.5)))))
@@ -172,7 +206,7 @@ parameter set, once it has settled. The input is a sine wave of amplitude
 (bind-func test_strip_coarse
   (lambda ()
     (let ((i:i64 0) (changes:i64 0))
-      (test_strip_dirt STRIP_COARSE 4.0 STRIP_COARSE 4.0 0.5 0.0137)
+      (test_strip_signal STRIP_COARSE 4.0 STRIP_COARSE 4.0 0.5 0.0137)
       (dotimes (i 4095)
         (if (<> (pref strip_buf i) (pref strip_buf (+ i 1))) (set! changes (+ changes 1))))
       (test_strip_check "changes in 4096 frames, one sample in four" (convert changes double) 1020.0 1024.0))))
@@ -186,11 +220,11 @@ parameter set, once it has settled. The input is a sine wave of amplitude
 (bind-func test_strip_fold
   (lambda ()
     (let ((ok:i64 1) (clean:double 0.0))
-      (test_strip_dirt STRIP_FOLD 0.0 STRIP_FOLD 0.0 0.25 0.01)
+      (test_strip_signal STRIP_FOLD 0.0 STRIP_FOLD 0.0 0.25 0.01)
       (set! clean (test_strip_rms))
-      (test_strip_dirt STRIP_FOLD 0.2 STRIP_FOLD 0.2 0.25 0.01)
+      (test_strip_signal STRIP_FOLD 0.2 STRIP_FOLD 0.2 0.25 0.01)
       (set! ok (* ok (test_strip_check "level under the threshold, against clean" (/ (test_strip_rms) clean) 0.98 1.02)))
-      (test_strip_dirt STRIP_FOLD 1.0 STRIP_FOLD 1.0 0.25 0.01)
+      (test_strip_signal STRIP_FOLD 1.0 STRIP_FOLD 1.0 0.25 0.01)
       (set! ok (* ok (test_strip_check "peak, folded hard" (test_strip_peak) 0.2 0.32)))
       (set! ok (* ok (test_strip_check "level folded hard, against clean" (/ (test_strip_rms) clean) 0.6 1.1)))
       ok)))
@@ -203,10 +237,10 @@ parameter set, once it has settled. The input is a sine wave of amplitude
 (bind-func test_strip_ring
   (lambda ()
     (let ((ok:i64 1) (i:i64 0) (sum:double 0.0))
-      (test_strip_dirt STRIP_RINGMOD 1.0 STRIP_RINGF 1000.0 0.5 0.0)
+      (test_strip_signal STRIP_RINGMOD 1.0 STRIP_RINGF 1000.0 0.5 0.0)
       (set! ok (* ok (test_strip_check "rms of the carrier" (test_strip_rms) 0.34 0.365)))
       (set! ok (* ok (test_strip_check "its peak" (test_strip_peak) 0.49 0.51)))
-      (test_strip_dirt STRIP_RINGMOD 0.5 STRIP_RINGF 1000.0 0.5 0.0)
+      (test_strip_signal STRIP_RINGMOD 0.5 STRIP_RINGF 1000.0 0.5 0.0)
       (dotimes (i 4096) (set! sum (+ sum (convert (pref strip_buf i) double))))
       (set! ok (* ok (test_strip_check "what is left at half depth" (/ sum 4096.0) 0.24 0.26)))
       ok)))
