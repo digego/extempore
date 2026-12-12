@@ -1061,10 +1061,10 @@
 
 (define param
   (lambda (name x)
-    "Any parameter of the track's instrument or mixer strip, by name: (param 'cutoff
-     800). An instrument's parameter is the note's own: it goes to the voice which
-     plays the note, and the notes already sounding keep theirs. The value can be a
-     pattern."
+    "Set a control on each event, e.g. (param 'cutoff '(300 900)). Remove it and
+     re-evaluate to use the track setting on new notes. Shared controls keep
+     their last value across the track. Check (params 'bass) for [shared].
+     Gain and pan belong to each note. Other strip controls affect the track."
     ((studio:control name studio:identity) x)))
 (index:arguments 'param '("studio:params"))
 

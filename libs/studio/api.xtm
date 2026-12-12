@@ -89,8 +89,8 @@
 
 ;; the mixer parameters every track has, in the order of the STRIP_ constants
 (define *studio:strip-params*
-  '((gain 0 1.0 "track level (1.0 is unity)")
-    (pan 1 0.5 "0.0 left, 0.5 centre, 1.0 right")
+  '((gain 0 1.0 "track level (1.0 is unity), or an extra gain on a note")
+    (pan 1 0.5 "0.0 left, 0.5 centre, 1.0 right (a note has its own pan as well)")
     (reverb 2 0.0 "reverb send level")
     (delay 3 0.0 "delay send level")
     (lpf 4 20000.0 "lowpass cutoff in Hz (20000: off)")
@@ -337,7 +337,8 @@
   (lambda (track-name . params-and-values)
     "Set parameters of a track's instrument or its mixer strip, now: (ctl 'bass
      'cutoff 800 'reverb 0.3). Take the track's name, then names and values in pairs.
-     The name master sets the master bus."
+     Instrument changes reach sounding voices too. A pattern can override the
+     setting again on its next note. The name master sets the master bus."
     (let loop ((lst params-and-values))
       (if (and (pair? lst) (pair? (cdr lst)))
           (begin
@@ -403,9 +404,9 @@
 
 (define params
   (lambda (track-name)
-    "Print a track's parameters with their values and descriptions, its instrument's
-     and then its mixer strip's: (params 'bass). The name master lists the master
-     bus's."
+    "Print the track settings, excluding individual notes' overrides: (params 'bass).
+     [shared] marks instrument controls that affect the whole track. Use
+     (params 'master) for the master bus."
     (if (eq? track-name 'master)
         (studio:print-params 'master *studio:master-params*)
         (let ((instrument (studio:track-instrument track-name)))
@@ -685,6 +686,30 @@
            (list (car p) (string-append "default " (studio:shown (caddr p))) (cadddr p)))
          params)))
 
+;; A param form has no track argument. Drive, for example, belongs to a
+;; voice on the acid synth and to the whole track on the electric piano.
+(define studio:pattern-params
+  (lambda (slots)
+    (let ((by-name (make-hash-table)) (names '()))
+      (for-each
+       (lambda (slot)
+         (let ((track (symbol->string (car slot))))
+           (for-each
+            (lambda (p)
+              (let* ((entries (hash-table-ref by-name (car p)))
+                     (scope (if (list-ref p 4) "shared" "per note"))
+                     (detail (string-append track " (" scope ")"))
+                     (doc (string-append track " (default " (studio:shown (caddr p)) ") " (cadddr p))))
+                (if (not entries) (set! names (cons (car p) names)))
+                (hash-table-set! by-name (car p) (cons (cons detail doc) (or entries '())))))
+            (studio:instrument-params (cadr slot)))))
+       slots)
+      (map (lambda (name)
+             (let ((entries (reverse (hash-table-ref by-name name))))
+               (list name (string-join (map car entries) ", ")
+                     (string-join (map cdr entries) "\n\n"))))
+           (reverse names)))))
+
 ;; presets (name (param value) ...) as a set's values
 (define studio:preset-values-of
   (lambda (presets)
@@ -732,7 +757,11 @@
   (lambda ()
     (let* ((slots (cl:remove-if not (vector->list *studio:tracks*)))
            (set-of (lambda (kind track) (string-append "studio:track-" kind "/" (symbol->string track))))
-           (strip (studio:param-values *studio:strip-params*))
+           (strip (map (lambda (value)
+                         (if (memq (car value) '(gain pan))
+                             value
+                             (list (car value) (cadr value) (string-append "[shared] " (caddr value)))))
+                       (studio:param-values *studio:strip-params*)))
            ;; SETS (lists of values) as one, without a name twice
            (union (lambda (sets)
                     (let loop ((values (apply append sets)) (seen '()) (acc '()))
@@ -769,11 +798,7 @@
                                                       #f))
                                               (studio:instrument-sounds (cadr slot))))
                                        (reverse slots)))))
-      (index:publish "studio:params"
-                     (union (append (map (lambda (slot)
-                                           (studio:param-values (studio:instrument-params (cadr slot))))
-                                         slots)
-                                    (list strip)))))))
+      (index:publish "studio:params" (append (studio:pattern-params slots) strip)))))
 
 (index:publish "studio:master" '((master "the master bus" #f)))
 (index:publish "studio:track-params/master" (studio:param-values *studio:master-params*))

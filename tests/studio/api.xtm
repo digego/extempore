@@ -288,3 +288,14 @@
 (xtmtest-result (studio:param-value 'pad 'chorus) 2.0 "a-shared-effect-changes-for-the-track")
 (xtmtest-result (studio:param-value 'pad 'cutoff) 1200.0 "the-filter-belongs-to-the-note")
 (untrack 'pad)
+
+;; The same parameter name can have different scopes in one set.
+(define drive-detail
+  (lambda ()
+    (caddr (assoc "drive" (car (index:completions "drive" (list "param" 0 '() #t)))))))
+
+(track 'keys 'epiano)
+(xtmtest-result (regex:match? (drive-detail) "bass .per note.") #t "drive-is-per-note-on-acid")
+(xtmtest-result (regex:match? (drive-detail) "keys .shared.") #t "drive-is-shared-on-epiano")
+(untrack 'keys)
+(xtmtest-result (regex:match? (drive-detail) "keys") #f "untrack-removes-its-parameter-details")
