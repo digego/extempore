@@ -132,6 +132,10 @@ own:
 (ctl 'lead 'cutoff 0.7)
 ```
 
+Here `cutoff` is an alias for MIDI controller 43. It affects the whole
+channel, even in `(param 'cutoff ...)`. When you stop the pattern, the synth
+keeps the last value you sent. Use `ctl` to set it back.
+
 If the synth sounds early against Extempore's own audio, hold its MIDI back
 with `(midi-offset 'lead 0.012)` (in seconds).
 

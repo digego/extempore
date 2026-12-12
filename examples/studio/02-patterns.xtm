@@ -89,13 +89,17 @@
 (d2 (note (scale 'c2 'minor '(0 0 <2 4> 7 0 <6 5> 4 7)))
     (sound 'bass))
 
-;; any parameter of the instrument or of the track's mixer strip can be
-;; patterned. The mixer's have their own functions (gain pan reverb delay lpf
-;; hpf lpq shape); for the instrument's, use param.
+;; Each note gets its own cutoff. The delay send belongs to the whole
+;; track, so set it back to zero when you're done with the echoes.
 (d2 (note (scale 'c2 'minor '(0 0 <2 4> 7 0 <6 5> 4 7)))
     (sound 'bass)
     (param 'cutoff '(200 400 800 1600))
     (delay '(0 0 0 0.5)))
+
+;; Replace d2. The cutoff comes back to the track setting on its own.
+(d2 (note (scale 'c2 'minor '(0 0 <2 4> 7 0 <6 5> 4 7)))
+    (sound 'bass)
+    (delay 0))
 
 ;; Each note has its own gain and pan, so the hi-hats can move about while
 ;; the kick stays in the middle. The strip's filters, sends and shape affect

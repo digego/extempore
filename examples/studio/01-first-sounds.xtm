@@ -39,7 +39,12 @@
 (ctl 'bass 'cutoff 200 'res 0.9 'decay 0.8)
 (note-on 'bass 36 0.7 0.5)
 
-;; and presets, which set them all at once
+;; Try these one at a time. The bright note leaves the track at 200 Hz.
+(note-on 'bass 36 0.7 0.5 'cutoff 1200)
+(note-on 'bass 36 0.7 0.5)
+(params 'bass)
+
+;; a preset sets all the instrument's parameters at once
 (presets 'bass)
 (preset 'bass 'squelchy)
 (note-on 'bass 36 1.0 0.5)
@@ -48,11 +53,14 @@
 (track 'keys 'epiano 'suitcase)
 (note-on 'keys 60 0.6 2.0)
 
-;; a chord is several notes at once
+;; The keys share one amplifier. Play a chord and change its drive while
+;; the notes ring. Look for [shared] beside drive in the parameter list.
+(params 'keys)
 (for-each (lambda (pitch) (note-on 'keys pitch 0.6 3.0)) '(48 55 60 64 67))
+(ctl 'keys 'drive 0.8)
+(preset 'keys 'suitcase)
 
-;; Every track has a mixer strip, with the same parameters whatever the
-;; instrument: gain, pan, reverb, delay, lpf, hpf, lpq, shape and mute.
+;; Every track has the same mixer strip. Try the reverb send and pan.
 (ctl 'keys 'reverb 0.4)
 (ctl 'keys 'pan 0.3)
 (for-each (lambda (pitch) (note-on 'keys pitch 0.6 3.0)) '(48 55 60 64 67))

@@ -235,8 +235,8 @@ Anything about the note or its track can be patterned.
 | `reverb` `delay` `lpf` `hpf` `lpq` `shape` | the rest of the track's mixer strip                     |
 | `crush` `coarse` `fold` `ringmod` `ringf`  | and its dirt                                            |
 
-Give a note its own cutoff with `note-on` or `param`. The next note takes
-the track's cutoff, even if the first one is still ringing.
+Give a note its own cutoff with `note-on` or `param`. A note without an
+override takes the track's cutoff, even if the previous one is still ringing.
 
 ```extempore
 (ctl 'bass 'cutoff 300)
@@ -244,14 +244,23 @@ the track's cutoff, even if the first one is still ringing.
 (note-on 'bass 43 0.8 0.5)             ; back to 300 Hz
 ```
 
-A later `ctl` or `preset` changes the sound of every voice, including held
-notes. A note's `gain` and `pan` apply on top of the track's, so you can pan
-the hi-hats and leave the kick in the middle.
+`(params 'bass)` shows the track setting. A later `ctl` or `preset` reaches
+held notes too. If your pattern sets the cutoff, the next note gets its own
+value again. To take over with `ctl`, remove the `param` line and re-evaluate
+the pattern. Notes already in the queue still play as written.
+
+A note's `gain` and `pan` apply on top of the track's, so you can pan the
+hi-hats and leave the kick in the middle.
 
 Some controls affect the whole track. The organ has one rotary speaker, for
 example, so changing its speed on a note changes it for all the notes.
 `params` and editor completions mark these instrument controls `[shared]`.
+When you complete a name in `param`, check the track beside it. For example,
+`drive` applies to each note on `acid` and to the shared amplifier on `epiano`.
+
 The strip's filters, sends and distortion also apply to the whole track.
+These settings keep their last value when a pattern stops. For example,
+use `(ctl 'bass 'delay 0)` to stop sending the bass to the delay.
 The delay and reverb sends glide over a few milliseconds when you change them.
 
 `sine`, `saw`, `tri`, `square`, `rand` and `perlin` are signals: patterns with a

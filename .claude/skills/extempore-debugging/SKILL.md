@@ -288,16 +288,22 @@ hot-swap). To test with audio enabled, use a session `-e` instead of `exec`.
 ## Writing a studio instrument
 
 `libs/studio/README.md` has the instrument interface, the xtlang traps and the
-offline render tools. Read it first. In addition:
+offline render tools. Read it first. Use `studio:poly` for ordinary voices
+and the `sampler` clause for sample playback. Mark controls on the summed
+voices `shared`.
+
+To check a note override, play a second note without it and compare with
+the track setting. `params` shows the track's value. In a
+`--no-audio` session, step the DSP as in `tests/studio/api.xtm` to apply events.
 
 - `cond` used as an expression which returns literals fails to type. `set!` a
   typed variable inside `if`s instead.
 - Any macro which returns a float (`noise_white`, say), and not only
   `clamp`/`min`/`max`, can fail with "conflicting double with float" inside a
   comparison or arithmetic with literals. Assign it to a typed variable first.
-- A new instrument needs a demo at `examples/studio/demos/NAME.xtm` and its name
-  in `_studio_demos` in `extras/cmake/tests.cmake` (then `cmake -S . -B build`).
-  The test renders the demo's first 3 seconds and fails if they are silent.
+- Add a demo at `examples/studio/demos/NAME.xtm`. For synths that need no
+  assets, add the name to `_studio_demos` in `extras/cmake/tests.cmake`. The
+  offline test checks for sound in the first 3 seconds.
 - `extras/studio/levels.py` gives each preset 3 seconds, so a preset with a slow
   attack reads quieter than it plays.
 

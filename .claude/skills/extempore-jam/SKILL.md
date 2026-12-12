@@ -87,6 +87,11 @@ seconds.
 
 ## The studio
 
-Most sets use `libs/studio` (`track`, `ctl`, `d1`..., `play-pattern`).
-`examples/studio` has working pieces to borrow from, and `libs/studio/README.md`
-describes the instruments.
+Check `(params 'bass)` for the track settings. For one part, edit its pattern.
+On `acid`, `(param 'cutoff 900)` applies to each note, as do gain and pan.
+Controls marked `[shared]`, the strip filters and sends affect the whole track and
+keep their last value when the pattern stops.
+
+Use `ctl` for a track change, including held notes. If a pattern sets that
+parameter, its next note sets it again. To hand control back, take the
+parameter out of the pattern and re-evaluate it. See `examples/studio/03-jam.xtm`.

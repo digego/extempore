@@ -116,11 +116,14 @@
     (vel (between 0.3 1.0 (slow 2 sine)))
     (off 1/8 (add (note 12))))
 
-;; a parameter in a pattern belongs to its note: here each note has its own
-;; release, and the long ones ring on over the short ones
+;; Each note has its own release. The long ones ring on over the short ones.
 (d1 (note (scale 'c4 'pentatonic '(0 2 4 <7 5> 4 2 <9 8> 4)))
     (sound 'lead)
     (param 'release '(0.05 0.05 1.5 0.05)))
+
+;; Replace d1 without param to use the track's release for new notes.
+(d1 (note (scale 'c4 'pentatonic '(0 2 4 <7 5> 4 2 <9 8> 4)))
+    (sound 'lead))
 
 (hush)
 

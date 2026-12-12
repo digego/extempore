@@ -85,15 +85,19 @@
     (vel '(0.7 0.7 0.7 1 0.7 0.7 1 0.7))
     (legato '(0.5 0.5 0.5 0.5 0.5 1.2 0.5 0.5)))
 
-;; open its filter slowly, over eight cycles
+;; sweep the filter over eight cycles
 (d5 (note '(c2 ~ c2 c3 ~ c2 g2 c3))
     (add (note '(<0 -4 3 -2>)))
     (sound 'bass)
     (vel '(0.7 0.7 0.7 1 0.7 0.7 1 0.7))
-    (legato '(0.5 0.5 0.5 0.5 0.5 1.2 0.5 0.5))
-    (param 'cutoff (between 150 900 (slow 8 sine))))
+    (param 'cutoff (between 150 900 (slow 8 sine)))
+    (legato '(0.5 0.5 0.5 0.5 0.5 1.2 0.5 0.5)))
 
-;; or grab the knob yourself
+;; Try ctl while the sweep plays. The next note sets its own cutoff again.
+(ctl 'bass 'cutoff 1500)
+
+;; To take over, delete the param line and re-evaluate d5 (or play the
+;; first d5 above). Now try these while the bass plays.
 (preset 'bass 'squelchy)
 (ctl 'bass 'cutoff 500)
 
