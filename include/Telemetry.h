@@ -18,6 +18,9 @@
 // the same datagram, an OSC bundle. So a display has one datagram to read for
 // each frame, draws when it has read one, and needs no timer or clock of its
 // own.
+//
+// An editor can hear of the events too, with or without a display: those go to
+// it straight away, through the nREPL server (NreplServer.h).
 
 #include "ext/OscWire.h"
 
@@ -97,6 +100,10 @@ class SmoothClock {
 bool start(const std::string& Host, int Port, std::string& Reason);
 void stop();
 bool running();
+
+// How long it is until Time, by the clock a frame carries before it is
+// smoothed. Negative once it has passed.
+double secondsUntil(std::int64_t Time);
 
 // Send one OSC message with the next frame if telemetry is running, and drop
 // it if not. Not for the audio thread.

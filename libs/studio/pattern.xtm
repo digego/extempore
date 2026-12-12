@@ -56,13 +56,18 @@
 ;; *whole* is when the event really starts and ends. The *part* is the
 ;; fragment of it which falls inside the span that was asked about. A note is
 ;; played only by the fragment which contains its start.
-(define studio:hap (lambda (whole-begin whole-end part-begin part-end value)
-                     (vector whole-begin whole-end part-begin part-end value)))
+;;
+;; The last thing in a hap is the steps it came from: a list of (literal . n),
+;; the nth atom of a quoted sequence as it was written (see studio:locate).
+;; With them an editor can show which steps are sounding.
+(define studio:hap (lambda (whole-begin whole-end part-begin part-end value steps)
+                     (vector whole-begin whole-end part-begin part-end value steps)))
 (define studio:hap-whole-begin (lambda (h) (vector-ref h 0)))
 (define studio:hap-whole-end (lambda (h) (vector-ref h 1)))
 (define studio:hap-part-begin (lambda (h) (vector-ref h 2)))
 (define studio:hap-part-end (lambda (h) (vector-ref h 3)))
 (define studio:hap-value (lambda (h) (vector-ref h 4)))
+(define studio:hap-steps (lambda (h) (vector-ref h 5)))
 
 (define studio:hap-onset?
   (lambda (h)
@@ -70,7 +75,17 @@
 
 (define studio:hap-with-value
   (lambda (h value)
-    (vector (vector-ref h 0) (vector-ref h 1) (vector-ref h 2) (vector-ref h 3) value)))
+    (vector (vector-ref h 0) (vector-ref h 1) (vector-ref h 2) (vector-ref h 3) value (vector-ref h 5))))
+
+;; h with a value made from its own and another hap's, so it has the steps of both
+(define studio:hap-with-other
+  (lambda (h value other)
+    (vector (vector-ref h 0)
+            (vector-ref h 1)
+            (vector-ref h 2)
+            (vector-ref h 3)
+            value
+            (append (vector-ref h 5) (vector-ref other 5)))))
 
 ;; apply f to each of a hap's times
 (define studio:hap-with-time
@@ -79,7 +94,8 @@
             (and (vector-ref h 1) (f (vector-ref h 1)))
             (f (vector-ref h 2))
             (f (vector-ref h 3))
-            (vector-ref h 4))))
+            (vector-ref h 4)
+            (vector-ref h 5))))
 
 ;; a pattern is a tagged query function: (query from end) -> list of haps
 (define studio:make-pattern (lambda (query) (cons '*pattern* query)))
@@ -93,7 +109,8 @@
 (define query
   (lambda (pat from end)
     "The events of a pattern between cycle from and cycle end, as a list of vectors
-     (whole-begin whole-end part-begin part-end value): (query (sound '(bd sd)) 0 1)."
+     (whole-begin whole-end part-begin part-end value steps): (query (sound '(bd sd)) 0
+     1)."
     ((cdr (->pattern pat)) from end)))
 
 ;; the pieces of the span from from to end which fall in each cycle, as a
@@ -118,12 +135,16 @@
 
 (define silence (studio:make-pattern (lambda (from end) '())))
 
+(define studio:pure-from
+  (lambda (value steps)
+    (studio:cycle-pattern
+     (lambda (b e cycle)
+       (list (studio:hap cycle (+ cycle 1) b e value steps))))))
+
 (define pure
   (lambda (value)
     "A pattern which has value as its one event in every cycle: (pure 'bd)."
-    (studio:cycle-pattern
-     (lambda (b e cycle)
-       (list (studio:hap cycle (+ cycle 1) b e value))))))
+    (studio:pure-from value '())))
 
 ;; the value a pattern has at one instant, or #f
 (define studio:sample-at
@@ -344,9 +365,10 @@
                                                         (studio:hap-part-begin h)))))
                (loop (cdr haps)
                      (if other
-                         (cons (studio:hap-with-value
+                         (cons (studio:hap-with-other
                                 h
-                                (studio:merge-values (studio:hap-value h) (studio:hap-value other)))
+                                (studio:merge-values (studio:hap-value h) (studio:hap-value other))
+                                other)
                                acc)
                          acc)))))))))
 
@@ -373,7 +395,8 @@
                           (and (studio:hap-whole-begin h) (mirror (studio:hap-whole-begin h)))
                           (mirror (studio:hap-part-end h))
                           (mirror (studio:hap-part-begin h))
-                          (studio:hap-value h)))
+                          (studio:hap-value h)
+                          (studio:hap-steps h)))
             (query pat (mirror e) (mirror b)))))))
 
 (define-transform (when-cycle test f)
@@ -434,7 +457,8 @@
                                      (loop (+ i 1)
                                            (if (and (>= b (studio:hap-part-begin h))
                                                     (< b (studio:hap-part-end h)))
-                                               (cons (studio:hap b e b (min e end) (studio:hap-value h)) acc)
+                                               (cons (studio:hap b e b (min e end) (studio:hap-value h) (studio:hap-steps h))
+                                                     acc)
                                                acc))))))))
                      (query pat from end))))))))
 
@@ -628,7 +652,7 @@
                                                         (studio:hap-part-begin h)))))
                (loop (cdr haps)
                      (if other
-                         (cons (studio:hap-with-value h (studio:hap-value other)) acc)
+                         (cons (studio:hap-with-other h (studio:hap-value other) other) acc)
                          acc)))))))))
 
 ;; a repeatable random number from 0 to 1 for a moment in time: the same
@@ -711,7 +735,7 @@
   (lambda (f)
     (studio:make-pattern
      (lambda (from end)
-       (list (studio:hap #f #f from end (f (* 1.0 from))))))))
+       (list (studio:hap #f #f from end (f (* 1.0 from)) '()))))))
 
 (define sine (studio:signal (lambda (t) (+ 0.5 (* 0.5 (sin (* 6.283185307179586 t)))))))
 (define cosine (studio:signal (lambda (t) (+ 0.5 (* 0.5 (cos (* 6.283185307179586 t)))))))
@@ -757,6 +781,59 @@
   (lambda (c)
     (or (char=? c #\*) (char=? c #\/) (char=? c #\!) (char=? c #\@) (char=? c #\?))))
 
+;; So that an event can say which steps it came from, the atoms of a quoted
+;; sequence are numbered in the order they are written before it is read. A
+;; step is (literal . n): the sequence's atoms, as text with a space between
+;; them, and the number of this one. That is enough to find it again in the
+;; code, wherever the code is by then.
+(define studio:atoms
+  (lambda (x)
+    (cond ((pattern? x) (list "#"))
+          ((vector? x) (apply append (map studio:atoms (vector->list x))))
+          ((null? x) '())
+          ((list? x) (apply append (map studio:atoms x)))
+          (else (list (object->string x))))))
+
+;; a symbol with its step, which the tokens it is split into keep
+(define studio:located?
+  (lambda (x) (and (pair? x) (eq? (car x) '*at*))))
+
+;; x with a step for each number and symbol in it which can play. One plain
+;; atom by itself is left as it is: it is every event's, so says nothing of any.
+(define studio:locate
+  (lambda (x)
+    (let* ((atoms (studio:atoms x))
+           (literal (apply string-append
+                           (if (pair? atoms) (car atoms) "")
+                           (map (lambda (atom) (string-append " " atom))
+                                (if (pair? atoms) (cdr atoms) '()))))
+           (n -1))
+      (define count (lambda (x) (set! n (+ n (length (studio:atoms x)))) x))
+      (define walk
+        (lambda (x)
+          (cond ((pattern? x) (count x))
+                ((vector? x) (apply vector (walk-all (vector->list x))))
+                ;; a euclid's numbers are its own
+                ((and (list? x) (pair? x) (eq? (car x) 'euclid) (>= (length x) 4))
+                 (let ((own (if (and (number? (cadddr x)) (pair? (cddddr x))) 4 3)))
+                   (for-each count (list-head x own))
+                   (append (list-head x own) (walk-all (list-tail x own)))))
+                ((list? x) (walk-all x))
+                (else
+                 (count x)
+                 (cond ((number? x) (studio:pure-from x (list (cons literal n))))
+                       ((and (symbol? x) (not (memq x '(~ _ <>)))) (cons '*at* (cons x (cons literal n))))
+                       (else x))))))
+      (define walk-all
+        (lambda (xs)
+          (let loop ((xs xs) (acc '()))
+            (if (null? xs) (reverse acc) (loop (cdr xs) (cons (walk (car xs)) acc))))))
+      (if (and (pair? atoms)
+               (null? (cdr atoms))
+               (null? (cdr (studio:split-modifiers literal))))
+          x
+          (walk x)))))
+
 ;; split a symbol like <a or b>*2 into the tokens < a and b > *2
 (define studio:split-brackets
   (lambda (sym)
@@ -780,9 +857,12 @@
   (lambda (lst)
     (apply append
            (map (lambda (x)
-                  (if (and (symbol? x) (not (eq? x '<>)))
-                      (studio:split-brackets x)
-                      (list x)))
+                  (cond ((studio:located? x)
+                         (map (lambda (token)
+                                (if (memq token '(< >)) token (cons '*at* (cons token (cddr x)))))
+                              (studio:split-brackets (cadr x))))
+                        ((and (symbol? x) (not (eq? x '<>))) (studio:split-brackets x))
+                        (else (list x))))
                 lst))))
 
 ;; gather the tokens between each < and its > into (*alt* ...)
@@ -844,6 +924,8 @@
 (define studio:element->pattern
   (lambda (x)
     (cond ((pattern? x) x)
+          ((studio:located? x)
+           (if (eq? (cadr x) '~) silence (studio:pure-from (cadr x) (list (cddr x)))))
           ((number? x) (pure x))
           ((eq? x '~) silence)
           ((symbol? x) (pure x))
@@ -867,19 +949,26 @@
     (let loop ((tokens grouped) (steps '()))
       (if (null? tokens)
           (reverse steps)
-          (let ((x (car tokens)))
+          (let* ((token (car tokens))
+                 (at (and (studio:located? token) (cddr token)))
+                 (x (if at (cadr token) token)))
             (cond ((eq? x '_)
                    (loop (cdr tokens)
                          (if (null? steps)
                              steps
                              (cons (cons (+ 1 (car (car steps))) (cdr (car steps))) (cdr steps)))))
+                  ((and at (number? x))
+                   (loop (cdr tokens) (cons (cons 1 (studio:element->pattern token)) steps)))
                   ((and (symbol? x) (not (eq? x '~)) (not (pattern? x)))
                    (let* ((parts (studio:split-modifiers (symbol->string x)))
                           (base (car parts))
                           (with-base (if (string=? base "")
                                          steps
-                                         (cons (cons 1 (studio:element->pattern (studio:read-atom base)))
-                                               steps))))
+                                         (let ((atom (studio:read-atom base)))
+                                           (cons (cons 1
+                                                       (studio:element->pattern
+                                                        (if at (cons '*at* (cons atom at)) atom)))
+                                                 steps)))))
                      (loop (cdr tokens)
                            (let apply-all ((mods (cdr parts)) (steps with-base))
                              (if (null? mods)
@@ -899,9 +988,11 @@
   (lambda (x)
     "Turn the quoted-list notation for a sequence into a pattern: (mini '(bd*2 <sd
      cp>)). A pattern is returned as it is."
-    (cond ((pattern? x) x)
-          ((list? x) (studio:sequence x))
-          (else (studio:sequence (list x))))))
+    (if (pattern? x)
+        x
+        (let ((located (studio:locate x)))
+          (studio:sequence
+           (if (and (list? x) (not (studio:located? located))) located (list located)))))))
 
 (define ->pattern mini)
 
@@ -1032,8 +1123,8 @@
                       (let ((other (studio:sample-at amounts (or (studio:hap-whole-begin h)
                                                                  (studio:hap-part-begin h)))))
                         (if other
-                            (studio:hap-with-value
-                             h (studio:combine-values op (studio:hap-value h) (studio:hap-value other)))
+                            (studio:hap-with-other
+                             h (studio:combine-values op (studio:hap-value h) (studio:hap-value other)) other)
                             h)))
                     (query pat from end)))))))))
 
@@ -1162,11 +1253,11 @@
                          (if (>= i n)
                              (reverse acc)
                              (let* ((b (+ start (* i step)))
-                                    (e (+ b step)))
+                                    (e (+ b step))
+                                    (h (vector-ref group (modulo i size))))
                                (loop (+ i 1)
                                      (if (and (>= b from) (< b end))
-                                         (cons (studio:hap b e b (min e end)
-                                                           (studio:hap-value (vector-ref group (modulo i size))))
+                                         (cons (studio:hap b e b (min e end) (studio:hap-value h) (studio:hap-steps h))
                                                acc)
                                          acc)))))))
                    starts))))))
@@ -1309,7 +1400,7 @@
     ;; something, at the time by extempore's clock, which the studio's is
     ;; behind by however long it has been held. The event's arguments are the
     ;; value's controls, each name and then its value.
-    (let ((ahead (and (pair? name) (sys:telemetry-running?) (- (now) (studio_now)))))
+    (let ((ahead (and (pair? name) (sys:telemetry-wanted?) (- (now) (studio_now)))))
       (for-each
        (lambda (h)
          (if (studio:hap-onset? h)
@@ -1317,7 +1408,7 @@
                    (finish (cycle->time (studio:hap-whole-end h)))
                    (value (studio:hap-value h)))
                (if ahead
-                   (apply telemetry:event (car name) (+ start ahead) (- finish start)
+                   (apply telemetry:event-from (studio:hap-steps h) (car name) (+ start ahead) (- finish start)
                           (studio:event-arguments value)))
                (studio:play-value value start (/ (- finish start) *studio:samplerate*)))))
        (query pat from end)))))

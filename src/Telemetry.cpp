@@ -2,6 +2,7 @@
 
 #include "AudioDevice.h"
 #include "Log.h"
+#include "NreplServer.h"
 #include "SchemeFFIRegistry.h"
 #include "UNIV.h"
 #include "ext/AudioTap.h"
@@ -249,6 +250,10 @@ bool running() {
     return s_running.load(std::memory_order_relaxed);
 }
 
+double secondsUntil(std::int64_t Time) {
+    return (double(Time) - double(readTime())) / double(univ::SAMPLE_RATE);
+}
+
 void send(osc::Writer Message) {
     if (!running()) {
         return;
@@ -292,6 +297,12 @@ pointer telemetryStop(scheme* Scheme, pointer /*Args*/) {
 
 pointer telemetryRunning(scheme* Scheme, pointer /*Args*/) {
     return telemetry::running() ? Scheme->T : Scheme->F;
+}
+
+// (sys:telemetry-wanted?): whether anyone is to hear of events, a display or
+// an editor.
+pointer telemetryWanted(scheme* Scheme, pointer /*Args*/) {
+    return telemetry::running() || nrepl::editorsWantEvents() ? Scheme->T : Scheme->F;
 }
 
 // Arg as an OSC argument, its type on the end of Typetags and its value on
@@ -359,6 +370,14 @@ pointer telemetrySend(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
+std::string_view eventName(pointer Name) {
+    if (!is_string(Name) && !is_symbol(Name)) {
+        ffiWrongType(Name, 1, "a string or symbol");
+    }
+    return telemetry::clipped(is_string(Name) ? string_value(Name) : symname(Name),
+                              telemetry::MAX_STRING);
+}
+
 // A time or a duration in whole frames.
 int64_t argFrames(scheme* Scheme, pointer Args, int ArgN) {
     const double frames = argReal(Scheme, Args, ArgN);
@@ -368,27 +387,39 @@ int64_t argFrames(scheme* Scheme, pointer Args, int ArgN) {
     return std::llround(frames);
 }
 
-// (sys:telemetry-event name time duration arg ...): /extempore/event. The
+// (sys:telemetry-event name time duration steps arg ...): /extempore/event. The
 // time and the duration are int64 whatever their size, so a display reads the
 // same types from the first event to the last; the arguments are as
-// sys:telemetry-send's. Returns #f when telemetry isn't running.
+// sys:telemetry-send's. An editor which wants events hears of it too, with its
+// steps: a list of (sequence . n), as nrepl::Event has them, which are for
+// finding in code and so aren't sent to a display. Returns #f when there is
+// nobody to tell.
 pointer telemetryEvent(scheme* Scheme, pointer Args) {
-    pointer name = pair_car(Args);
-    if (!is_string(name) && !is_symbol(name)) {
-        ffiWrongType(name, 1, "a string or symbol");
-    }
+    const std::string_view name = eventName(pair_car(Args));
     const int64_t time = argFrames(Scheme, Args, 2);
     const int64_t duration = argFrames(Scheme, Args, 3);
+    const bool editors = nrepl::editorsWantEvents();
+    if (editors) {
+        nrepl::Event event{
+            name, telemetry::secondsUntil(time), double(duration) / double(univ::SAMPLE_RATE), {}};
+        for (pointer steps = argAt(Scheme, Args, 4); is_pair(steps); steps = pair_cdr(steps)) {
+            pointer step = pair_car(steps);
+            if (!is_pair(step) || !is_string(pair_car(step)) || !is_integer(pair_cdr(step))) {
+                ffiWrongType(step, 4, "a list of steps, each (string . integer)");
+            }
+            event.steps.emplace_back(string_value(pair_car(step)), ivalue(pair_cdr(step)));
+        }
+        nrepl::tellEditors(event);
+    }
     if (!telemetry::running()) {
-        return Scheme->F;
+        return editors ? Scheme->T : Scheme->F;
     }
     osc::Writer values;
-    values.string(telemetry::clipped(is_string(name) ? string_value(name) : symname(name),
-                                     telemetry::MAX_STRING));
+    values.string(name);
     values.int64(time);
     values.int64(duration);
-    telemetry::send(
-        messageWithArguments(Scheme, "/extempore/event", ",shh", values, pair_cdddr(Args), 4));
+    telemetry::send(messageWithArguments(Scheme, "/extempore/event", ",shh", values,
+                                         pair_cdr(pair_cdddr(Args)), 5));
     return Scheme->T;
 }
 
@@ -399,8 +430,9 @@ std::span<const FFIEntry> telemetryDefs() {
         FFI_DEF("sys:telemetry-start", telemetryStart, 0, 2, false),
         FFI_DEF("sys:telemetry-stop", telemetryStop, 0, 0, false),
         FFI_DEF("sys:telemetry-running?", telemetryRunning, 0, 0, false),
+        FFI_DEF("sys:telemetry-wanted?", telemetryWanted, 0, 0, false),
         FFI_DEF("sys:telemetry-send", telemetrySend, 1, 0, true),
-        FFI_DEF("sys:telemetry-event", telemetryEvent, 3, 0, true),
+        FFI_DEF("sys:telemetry-event", telemetryEvent, 4, 0, true),
     };
     return defs;
 }

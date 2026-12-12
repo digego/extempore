@@ -9,6 +9,9 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 struct scheme;
 
@@ -29,6 +32,25 @@ std::uint16_t boundPort();
 // Delete .nrepl-port if start wrote one. Async-signal-safe, for the signal
 // handlers and (quit), which end the process without running destructors.
 void removePortFile();
+
+// Something a piece is about to do, for the editors which asked to hear of it
+// (extempore/editor with events) to show as it happens. A callback or a
+// pattern's note is known before its time, so an editor hears of it with the
+// time to go and can be on time itself.
+struct Event {
+    std::string_view name;
+    double in = 0.0;     // seconds from now
+    double lasts = 0.0;  // seconds, or 0 for one which just happens
+    // the steps of a pattern it came from: a quoted sequence, as its atoms
+    // with a space between them, and which of them this is, from 0
+    std::vector<std::pair<std::string_view, std::int64_t>> steps;
+};
+
+// Whether an editor wants them: cheap enough to ask for every callback.
+bool editorsWantEvents();
+
+// Never waits: an editor which isn't keeping up misses some.
+void tellEditors(const Event& Of);
 
 // Run Request on the calling task thread (the process Scheme belongs to), then
 // delete it. Every request gets exactly one done, sent from here.

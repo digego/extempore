@@ -8,6 +8,7 @@
 #include "UNIV.h"
 #include "ext/NetCompat.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -50,6 +51,8 @@ constexpr std::size_t MAX_MESSAGE = std::size_t{16} << 20;
 // Output a client hasn't read yet. Past this it is disconnected, so a client
 // that stops reading can never block a task thread.
 constexpr std::size_t MAX_PENDING_OUTPUT = std::size_t{16} << 20;
+// With this much waiting for it, an editor misses events until it catches up.
+constexpr std::size_t MAX_PENDING_EVENTS = std::size_t{64} << 10;
 // An eval's output goes out at each newline, or in chunks this size.
 constexpr std::size_t OUT_CHUNK = 8192;
 constexpr int POLL_TIMEOUT_MS = 100;
@@ -101,6 +104,11 @@ class Connection {
         if (m_pending.size() > MAX_PENDING_OUTPUT) {
             closeLocked();
         }
+    }
+
+    bool behind() {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        return m_pending.size() > MAX_PENDING_EVENTS;
     }
 
     // The rest is for the server thread.
@@ -201,6 +209,7 @@ struct Editor {
     std::shared_ptr<Connection> conn;
     Value id;
     std::string name;
+    bool events = false;  // it wants each Event as well
 };
 
 // An extempore/buffer request, passed to the editors and waiting on them.
@@ -482,6 +491,33 @@ class Server {
         }
     }
 
+    bool editorsWantEvents() const {
+        return m_wantEvents.load(std::memory_order_relaxed);
+    }
+
+    void tellEditors(const Event& Of) {
+        const auto micros = [](double Seconds) {
+            return Value(std::int64_t(std::clamp(Seconds, -3600.0, 3600.0) * 1e6));
+        };
+        Dict word{{"extempore/event", Value(Of.name)},
+                  {"in", micros(Of.in)},
+                  {"lasts", micros(Of.lasts)}};
+        if (!Of.steps.empty()) {
+            List steps;
+            for (const auto& [literal, atom] : Of.steps) {
+                steps.emplace_back(List{Value(literal), Value(atom)});
+            }
+            word["steps"] = Value(std::move(steps));
+        }
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        for (const Editor& editor : m_editors) {
+            if (editor.events && !editor.conn->behind()) {
+                word["id"] = editor.id;
+                editor.conn->write(bencode::encode(Value(word)));
+            }
+        }
+    }
+
     void clearRunning(const std::string& Process) {
         const std::lock_guard<std::mutex> lock(m_mutex);
         m_running.erase(Process);
@@ -500,6 +536,7 @@ class Server {
     // changed by the server's own thread alone, with m_mutex held for the
     // others which read it
     std::vector<Editor> m_editors;
+    std::atomic<bool> m_wantEvents{false};  // one of them does
     // the server's own thread's
     std::map<std::int64_t, BufferRequest> m_buffers;  // by the number each was passed on with
     std::int64_t m_bufferRequests = 0;
@@ -553,6 +590,7 @@ class Server {
         {
             const std::lock_guard<std::mutex> lock(m_mutex);
             std::erase_if(m_editors, [&](const Editor& E) { return E.conn == Conn; });
+            m_wantEvents = std::ranges::any_of(m_editors, &Editor::events);
         }
         for (auto it = m_buffers.begin(); it != m_buffers.end();) {
             it = editorDone(it, Conn.get());
@@ -602,8 +640,10 @@ class Server {
             // answered by each request passed to it, and never done
             const Value* id = bencode::find(Msg, "id");
             const std::lock_guard<std::mutex> lock(m_mutex);
-            m_editors.push_back(
-                Editor{Conn, id ? *id : Value(""), std::string(bencode::findString(Msg, "name"))});
+            m_editors.push_back(Editor{Conn, id ? *id : Value(""),
+                                       std::string(bencode::findString(Msg, "name")),
+                                       bencode::find(Msg, "events") != nullptr});
+            m_wantEvents = std::ranges::any_of(m_editors, &Editor::events);
         } else if (op == "extempore/buffer") {
             askEditors(Conn, std::move(Msg), session);
         } else if (op == "extempore/buffer-reply") {
@@ -717,7 +757,11 @@ class Server {
                                     "load-file, whoever sent it, as it ends: "
                                     "extempore/evaluated (its code), file, line, "
                                     "extempore/client, and if it failed, failed and any "
-                                    "extempore/error.")},
+                                    "extempore/error. With events, so does each callback "
+                                    "and pattern's note, ahead of its time: "
+                                    "extempore/event (its name), in and lasts "
+                                    "(microseconds) and any steps (the sequence each is in "
+                                    "and its place there).")},
             {"eval", op("Evaluates code on the session's process. Evals on one process run "
                         "one at a time, in arrival order, whichever session sent them. "
                         "extempore/client names who sent it, which telemetry passes on.")},
@@ -1031,6 +1075,16 @@ void removePortFile() {
 #else
         ::unlink(s_portFile);
 #endif
+    }
+}
+
+bool editorsWantEvents() {
+    return s_server && s_server->editorsWantEvents();
+}
+
+void tellEditors(const Event& Of) {
+    if (s_server) {
+        s_server->tellEditors(Of);
     }
 }
 

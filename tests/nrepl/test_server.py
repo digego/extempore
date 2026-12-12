@@ -220,9 +220,7 @@ class Protocol(unittest.TestCase):
             )
 
             # one which failed says so, with its error
-            sender.request(
-                op="load-file", file="1\n(car 1)", **{"file-path": "/b.xtm"}
-            )
+            sender.request(op="load-file", file="1\n(car 1)", **{"file-path": "/b.xtm"})
             heard = editor.read()
             self.assertEqual(
                 (heard["extempore/evaluated"], heard["file"], heard["failed"]),
@@ -234,6 +232,40 @@ class Protocol(unittest.TestCase):
             sender.request(op="completions", prefix="ca")
             sender.request(op="eval", code="'last")
             self.assertEqual(editor.read()["extempore/evaluated"], "'last")
+
+    def test_an_editor_can_hear_of_events_ahead_of_their_time(self) -> None:
+        wanted = "(sys:telemetry-wanted?)"
+        with self.xtm.client() as plain, self.xtm.client() as editor:
+            plain.send(op="extempore/editor", name="plain")
+            plain.request(op="describe")
+            self.assertEqual(values(self.eval(wanted)), ["#f"])
+            plain.read()  # of that eval
+            offer = editor.send(op="extempore/editor", name="an-editor", events=1)
+            editor.request(op="describe")
+            self.eval(
+                f"""(begin (define heard-loop (lambda (n) n))
+                           (callback (+ (now) *samplerate*) 'heard-loop 1)
+                           (telemetry:event-from '(("a b" . 1) ("c" . 0)) 'd1 (now) 100 'bd)
+                           {wanted})"""
+            )
+            event = editor.read()
+            self.assertEqual(
+                (event["id"], event["extempore/event"], event["lasts"]),
+                (offer, "heard-loop", 0),
+            )
+            self.assertAlmostEqual(event["in"], 1_000_000, delta=200_000)
+            self.assertNotIn("steps", event)
+            stepped = editor.read()
+            self.assertEqual(stepped["extempore/event"], "d1")
+            self.assertEqual(stepped["steps"], [["a b", 1], ["c", 0]])
+            # the eval they came from has ended since, which is all one which
+            # didn't ask for events hears of
+            self.assertIn("extempore/evaluated", editor.read())
+            self.assertIn("extempore/evaluated", plain.read())
+        # nobody is left to tell
+        deadline = time.monotonic() + 10
+        while values(self.eval(wanted)) != ["#f"]:
+            self.assertLess(time.monotonic(), deadline)
 
     def test_an_eval_which_logs_an_error_is_an_eval_error(self) -> None:
         rs = self.eval(

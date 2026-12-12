@@ -268,7 +268,8 @@
 ;    (call-cpp-at-time (car args) *au:audiounit-queue* (cadr args) (cddr args) (current-environment)))
 
 ;; A display hears about events, when telemetry is running
-;; (include/Telemetry.h):
+;; (include/Telemetry.h), and so does an editor whose language server shows code
+;; as it runs. sys:telemetry-wanted? says if there is either.
 ;;
 ;;   /extempore/event  shh...  a name, the time it happens and how long it
 ;;                             lasts (both in whole frames, by the clock
@@ -280,8 +281,14 @@
 ;; as sys:telemetry-send would send it (a number, a string, a symbol or a
 ;; boolean), and anything else as the start of how it is written.
 (define (telemetry:event name time duration . args)
-  (if (sys:telemetry-running?)
-      (apply sys:telemetry-event name time duration
+  (apply telemetry:event-from '() name time duration args))
+
+;; An event with the steps of a pattern which it came from, for an editor to
+;; light in the code. A step is (sequence . n): a quoted sequence's atoms, as a
+;; string with a space between them, and which of them this is, from 0.
+(define (telemetry:event-from steps name time duration . args)
+  (if (sys:telemetry-wanted?)
+      (apply sys:telemetry-event name time duration steps
              (map (lambda (arg)
                     (if (or (number? arg) (string? arg) (symbol? arg) (boolean? arg))
                         arg
@@ -314,7 +321,7 @@
   "Call func with args at time, in samples as (*metro* beat) gives it. func is the name
    of a function, as a symbol, or a closure: (callback (*metro* (+ beat 1)) 'my-loop (+
    beat 1))."
-  (if (and (symbol? func) (sys:telemetry-running?)) (telemetry:callback time func args))
+  (if (and (symbol? func) (sys:telemetry-wanted?)) (telemetry:callback time func args))
   (let ((payload (if (symbol? func)
                      (cons callback-adapter (cons func args))
                      (cons func args))))
