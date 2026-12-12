@@ -138,6 +138,15 @@ code, with the `file`, `line` and `extempore/client` it came with. One which
 failed or was interrupted has `failed`, and its `extempore/error` if it raised
 or logged one.
 
+With `events` in the request, it also hears of each
+[event](/guides/telemetry/#events) (a callback, a pattern's note) as it is
+scheduled: `extempore/event` is its name, and `in` and `lasts` are how long
+until it happens and how long it goes on for, in microseconds. A note of a
+studio pattern has `steps`, a list of the steps it came from, each a list of a
+quoted sequence's atoms (a string, with a space between them) and the number of
+one of them, from 0. Telemetry needn't be running. An editor which falls behind
+misses some.
+
 `completions` takes a `prefix` and answers with `completions`: each candidate
 which is defined and starts with it, with its `type` (`function`, `macro`,
 `special-form`, `class` or `var`), from Scheme's globals and the names the

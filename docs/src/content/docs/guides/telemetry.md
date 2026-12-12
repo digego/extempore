@@ -59,6 +59,11 @@ Starting it again sends to the new place instead, and `(sys:telemetry-running?)`
 says whether it is on. Before it is started, its only cost is one test of a flag
 for each block of audio.
 
+[Events](#events) also go to an editor which
+[shows code as it runs](/guides/editor-support/#running), whether telemetry is
+on or not. `(sys:telemetry-wanted?)` says whether there is anyone to send one
+to.
+
 ## The messages
 
 | address                 | arguments        | meaning                                                         |
@@ -177,10 +182,10 @@ each time it counts:
 The times are whatever the piece counts in: every fourth beat, each cycle of a
 pattern, groups of uneven length, or a lane each for two tempos.
 
-With telemetry off, `callback` costs what it did. With it on, a named one takes
-5 to 8 microseconds longer to schedule (measured over 100,000 of them on one
-machine), which doesn't move the time it runs. Callbacks scheduled from xtlang
-aren't events.
+With telemetry off and no editor showing code as it runs, `callback` costs what
+it did. With either, a named one takes 5 to 8 microseconds longer to schedule
+(measured over 100,000 of them on one machine), which doesn't move the time it
+runs. Callbacks scheduled from xtlang aren't events.
 
 ## Writing another display
 

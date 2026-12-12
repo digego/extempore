@@ -70,6 +70,14 @@ links a definition's name to the places the definition names itself (so a
 temporal recursion is renamed in one edit, where the editor has linked editing),
 and `extempore.eval` takes `lines` in place of a `range`.
 
+An editor with semantic highlighting shows code as it runs: the name of each
+temporal recursion and pattern which is going, a flash each time a callback
+runs, and the steps of a studio pattern as they sound (the `c3` in
+`(note '(c2 ~ c2 c3))`). It needs no `--telemetry` and nothing added to the
+code. The notes themselves need an editor which is quick to ask for its tokens
+again when it is told to, as Mitos is; others are shown which names are running.
+A pattern's events, from `query`, now say which steps they came from.
+
 Some of the older Scheme tools in `libs/core` work again. `close-note-gate`
 releases a note (it scheduled a function which didn't exist), `set_lfo1` to
 `set_lfo4` set an LFO's amplitude and frequency when given two numbers,

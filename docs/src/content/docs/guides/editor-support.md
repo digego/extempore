@@ -73,6 +73,33 @@ Helix's <kbd>,</kbd> (keep primary selection); pick another prefix if you use
 it. On Windows the path in `%{file_path_absolute}` isn't valid inside the JSON,
 so use the <kbd>Space</kbd> <kbd>a</kbd> menu there.
 
+## Mitos {#mitos}
+
+[Mitos](https://mitos.computer) takes the same `languages.toml` as
+[Helix](#helix), in `~/.config/mitos`. In `config.toml`:
+
+```toml
+[editor.lsp.inlay-hints]
+enable = true
+
+[keys.normal.","]
+e = ':lsp-workspace-command extempore.eval {"uri":"file://%{file_path_absolute}","lines":[%{selection_line_start},%{selection_line_end}]}'
+b = ':lsp-workspace-command extempore.evalBuffer {"uri":"file://%{file_path_absolute}"}'
+i = ':lsp-workspace-command extempore.interrupt'
+```
+
+The hints are the ticks after evaluated forms. From version 0.3 it also shows
+[code as it runs](#running). That stands out more with colours of its own, in a
+theme (`~/.config/mitos/themes/live.toml`, say, with `theme = "live"` in
+`config.toml`):
+
+```toml
+inherits = "term16_dark"
+"function.async" = { modifiers = ["bold", "underlined"] }
+"variable.other.member.async" = { fg = "black", bg = "light-blue", modifiers = ["bold"] }
+"variable.other.member.modification" = { fg = "light-yellow", bg = "gray", modifiers = ["bold"] }
+```
+
 ## Any editor with a language client {#language-server}
 
 `extempore lsp` is a
@@ -150,6 +177,43 @@ which arrives after the buffer has changed is refused.
 An editor which can only run a shell command can use
 [`extempore send`](/guides/nrepl/#from-the-command-line): pipe the selection to
 it, or give it `--file` and `--line`.
+
+### Code as it runs {#running}
+
+An editor with semantic highlighting shows what is running where it is written:
+
+- the name of each temporal recursion and pattern which is going: `bass` in
+  `(define (bass beat) ...)`, `d1` in `(d1 ...)`. Where a file has several calls
+  of `d1`, it is the one which is playing
+- the steps of a studio pattern while they sound: the `c3` in
+  `(note '(c2 ~ c2 c3))`, and with it the step of `(vel '(0.7 1))` the note took
+  its velocity from. A sequence with a name of its own,
+  `(define chords '#(...))`, is lit where it is defined
+- the name again, for an instant, each time a callback runs, or a pattern plays
+  a note with no steps to light
+
+Nothing has to be added to the code, and it needs no `--telemetry`. A callback
+has to name its function with a symbol (`'bass`), and a sequence has to be
+written out as a quoted list, vector or symbol: one with something unquoted in
+it, or made by a function, can't be found. The
+[pattern language](/guides/pattern-language/) (`:>`) has its names shown and not
+its steps.
+
+The language server sends these as semantic tokens, with standard types and
+modifiers so that a theme can colour them:
+
+| what                          | type       | modifier       |
+| ----------------------------- | ---------- | -------------- |
+| a name which is running       | `function` | `async`        |
+| a name at the instant it runs | `event`    | `async`        |
+| a step which is sounding      | `event`    | `modification` |
+
+The language server tells the editor to ask again each time they change
+(`workspace/semanticTokens/refresh`), so only an editor which supports that is
+offered them. Many editors wait a while before they ask. One which takes more
+than 60 milliseconds (Neovim takes 200) would show a note after it had gone, so
+it is told only which names are running. To have none of it, turn the editor's
+semantic highlighting off.
 
 ### What a library tells an editor {#completion-values}
 
