@@ -90,12 +90,12 @@ PLAIN = "\x1b[24m"
 DIM = "\x1b[38;2;110;110;120m"
 BRIGHT = "\x1b[38;2;230;230;235m"
 GOOD = "\x1b[38;2;120;200;140m"
+METER = GOOD
 BAD = "\x1b[38;2;240;100;100m"
 BUSY = "\x1b[38;2;240;200;110m"
 
 # the spectrum's colours, bottom row to top
-LOW_COLOUR = (40, 130, 200)
-HIGH_COLOUR = (250, 120, 170)
+SPECTRUM_COLOURS = [(40, 130, 200), (250, 120, 170)]
 
 # a colour for each lane, in the order they appear
 LANE_COLOURS = [
@@ -352,9 +352,11 @@ def fall(shown: list[float], target: list[float], elapsed: float) -> list[float]
 
 
 def colour(row: int, height: int) -> str:
-    mix = row / max(height - 1, 1)
+    at = row / max(height - 1, 1) * (len(SPECTRUM_COLOURS) - 1)
+    below = min(int(at), len(SPECTRUM_COLOURS) - 2)
     red, green, blue = (
-        round(low + (high - low) * mix) for low, high in zip(LOW_COLOUR, HIGH_COLOUR)
+        round(low + (high - low) * (at - below))
+        for low, high in zip(SPECTRUM_COLOURS[below], SPECTRUM_COLOURS[below + 1])
     )
     return f"\x1b[38;2;{red};{green};{blue}m"
 
@@ -392,7 +394,7 @@ def level_row(rms: float, peak: float, width: int) -> str:
     if peak > LEVEL_FLOOR_DB:
         cells[tick] = "┃"
     bar = "".join(cells)
-    tint = BAD if hot else GOOD
+    tint = BAD if hot else METER
     return (
         tint
         + bar[:tick]
@@ -755,6 +757,39 @@ def frame(state: State | None, width: int, height: int, port: int) -> str:
 # --- running -----------------------------------------------------------------
 
 
+Colour = tuple[int, int, int]
+
+
+def colours(text: str) -> list[Colour]:
+    """The colours in an option: two or more as RRGGBB, with commas between."""
+    found = []
+    for code in text.split(","):
+        digits = code.strip().removeprefix("#")
+        if not re.fullmatch("[0-9a-fA-F]{6}", digits):
+            raise argparse.ArgumentTypeError(f"{code!r} isn't a colour like #f6821f")
+        found.append((int(digits[:2], 16), int(digits[2:4], 16), int(digits[4:], 16)))
+    if len(found) < 2:
+        raise argparse.ArgumentTypeError("at least two colours are needed")
+    return found
+
+
+def recolour(chosen: list[Colour]) -> None:
+    """Draw in these colours: the spectrum runs through them from the bottom,
+    the meter has the middle one, and the lanes and the kinds of code take the
+    brighter ones in turn. What says how an eval ended, or who sent it, stays
+    as it is."""
+    SPECTRUM_COLOURS[:] = chosen
+    bright = sorted(chosen, key=sum, reverse=True)[: max(2, len(chosen) - 1)]
+    LANE_COLOURS[:] = bright
+    global METER
+    METER = "\x1b[38;2;{};{};{}m".format(*chosen[len(chosen) // 2])
+    kinds = [kind for kind in THEME if kind not in ("comment", "punctuation")]
+    turns = {
+        tint: turn for turn, tint in enumerate(dict.fromkeys(THEME[k] for k in kinds))
+    }
+    THEME.update({kind: bright[turns[THEME[kind]] % len(bright)] for kind in kinds})
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument(
@@ -763,7 +798,15 @@ def main() -> None:
     parser.add_argument(
         "--host", default="127.0.0.1", help="the address to listen on (0.0.0.0 for any)"
     )
+    parser.add_argument(
+        "--colours",
+        type=colours,
+        metavar="RRGGBB,RRGGBB,...",
+        help="two or more colours to draw in, from the bottom of the spectrum to the top",
+    )
     options = parser.parse_args()
+    if options.colours:
+        recolour(options.colours)
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind((options.host, options.port))

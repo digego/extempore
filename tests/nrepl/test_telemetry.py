@@ -5,6 +5,7 @@ runtime/scheme.xtm and the pattern languages do, and the display
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import itertools
 import os
@@ -12,6 +13,7 @@ import re
 import socket
 import struct
 import subprocess
+import sys
 import time
 import unittest
 from pathlib import Path
@@ -472,14 +474,35 @@ class Events(unittest.TestCase):
         self.assertEqual((start - now, length), (5000, 0))
         self.assertEqual(arguments, ["a", 1])
 
-    def test_a_piece_can_say_when_its_callbacks_are_due(self) -> None:
+    def test_a_callback_ahead_of_its_beat_is_due_on_it(self) -> None:
         # a temporal recursion called back half a duration before its beat,
         # which it passes itself first
+        beat_time, _name, start, _length, *_arguments = self.event(
+            """(let ((beat (+ (*metro* 'get-beat) 4)) (dur 2))
+                 (callback (*metro* (+ beat (* .5 dur))) 'telemetry-noop (+ beat dur) dur)
+                 (inexact->exact (round (*metro* (+ beat dur)))))""",
+            "telemetry-noop",
+        )
+        self.assertEqual(start, beat_time)
+
+    def test_a_callback_with_a_number_which_is_no_beat_is_due_when_it_runs(
+        self,
+    ) -> None:
+        for number in ("1", "(+ (*metro* 'get-beat) 500)"):
+            with self.subTest(number):
+                time_, _name, start, _length, *_arguments = self.event(
+                    f"""(let ((t (+ (now) 20000)))
+                          (callback t 'telemetry-noop {number}) t)""",
+                    "telemetry-noop",
+                )
+                self.assertEqual(start, time_)
+
+    def test_a_piece_can_say_when_its_callbacks_are_due(self) -> None:
         beat_time, _name, start, _length, *_arguments = self.event(
             """(let ((kept telemetry:callback-due)
                      (beat (+ (*metro* 'get-beat) 8)))
                  (set! telemetry:callback-due (lambda (time args) (*metro* (car args))))
-                 (callback (+ (now) *samplerate*) 'telemetry-noop beat 'beat)
+                 (callback (+ (now) 1000) 'telemetry-noop beat 'beat)
                  (set! telemetry:callback-due kept)
                  (inexact->exact (round (*metro* beat))))""",
             "telemetry-noop",
@@ -608,6 +631,41 @@ class StudioEvents(unittest.TestCase):
         for _name, start, _length, *_arguments in events:
             self.assertGreater(start, times[0] - int(rate))
             self.assertLess(start, times[-1] + int(rate))
+
+
+class DisplayColours(unittest.TestCase):
+    """--colours, which a gig's script can pass."""
+
+    def setUp(self) -> None:
+        # a display of its own, since this changes the colours it has
+        spec = importlib.util.spec_from_file_location("recoloured_display", DISPLAY)
+        self.display = importlib.util.module_from_spec(spec)
+        sys.modules["recoloured_display"] = self.display
+        self.addCleanup(sys.modules.pop, "recoloured_display")
+        spec.loader.exec_module(self.display)
+
+    def test_everything_but_the_marks_takes_the_colours(self) -> None:
+        display = self.display
+        marks, clients = dict(display.EVAL_MARKS), list(display.CLIENT_COLOURS)
+        chosen = display.colours("#963714, f6821f,FBAD41")
+        self.assertEqual(chosen, [(150, 55, 20), (246, 130, 31), (251, 173, 65)])
+        display.recolour(chosen)
+        rows = [display.colour(row, 3) for row in range(3)]
+        self.assertEqual(
+            rows, ["\x1b[38;2;{};{};{}m".format(*colour) for colour in chosen]
+        )
+        self.assertLessEqual(set(display.LANE_COLOURS), set(chosen))
+        code = {
+            v for k, v in display.THEME.items() if k not in ("comment", "punctuation")
+        }
+        self.assertLessEqual(code, set(chosen))
+        self.assertGreater(len(code), 1)
+        self.assertEqual((display.EVAL_MARKS, display.CLIENT_COLOURS), (marks, clients))
+
+    def test_what_is_not_a_list_of_colours_is_refused(self) -> None:
+        for text in ("", "f6821f", "orange,red", "f6821f,12345"):
+            with self.subTest(text), self.assertRaises(argparse.ArgumentTypeError):
+                self.display.colours(text)
 
 
 class Display(unittest.TestCase):
