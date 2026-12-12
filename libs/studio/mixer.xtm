@@ -75,7 +75,8 @@
 ;; 5 the number of frames, since the RMS level was last read
 ;; 6 the number of frames which were silenced for holding a bad sample (see
 ;;   sample_bad), since that was last read
-(bind-type Track <Inst*,SAMPLE*,[void,SAMPLE*,SAMPLE*]*,SAMPLE,double,i64,i64> (printer? . #f))
+;; 7 and 8 the smoothed delay and reverb sends, 9 true until the first nonzero frame
+(bind-type Track <Inst*,SAMPLE*,[void,SAMPLE*,SAMPLE*]*,SAMPLE,double,i64,i64,SAMPLE,SAMPLE,i1> (printer? . #f))
 
 (bind-val studio_tracks Track* 0)
 (bind-val studio_master SAMPLE* 0)
@@ -150,7 +151,9 @@
   "put a track's mixer strip back to its defaults"
   (lambda (track:i64)
     (if (and (>= track 0) (< track STUDIO_TRACKS) (not (null? studio_tracks)))
-        (strip_defaults (tref (pref-ptr studio_tracks track) 1)))
+        (let ((trk (pref-ptr studio_tracks track)))
+          (strip_defaults (tref trk 1))
+          (tset! trk 9 #t)))
     void))
 
 (bind-func studio_clock_offset
@@ -458,6 +461,13 @@ time_now is the studio's time, in frames."
   `(let ((bad_x:SAMPLE (fabs ,x)))
      (or (> bad_x 1000.0) (not (< bad_x 1000.0)))))
 
+(bind-func static studio_send_level
+  "Start at the score's initial level, then smooth changes while it plays."
+  (lambda (level:SAMPLE target:SAMPLE coeff:SAMPLE fresh:i1)
+    (if (or fresh (< (fabs (- target level)) 0.00001))
+        target
+        (+ level (* coeff (- target level))))))
+
 (bind-func studio_dsp:DSP 16000000
   (let ((tracks:Track* (zalloc STUDIO_TRACKS))
         (master:SAMPLE* (zalloc MASTER_NPARAMS))
@@ -468,6 +478,7 @@ time_now is the studio's time, in frames."
         (reverb_in:SAMPLE* (zalloc 2))
         (reverb_out:SAMPLE* (zalloc 2))
         (evt:StudioEvent* (zalloc))
+        (send_coeff (smoothing_coeff 0.001))
         (delay (stereo_delay_c 4.0))
         (plate (plate_reverb_c))
         (hall (hall_reverb_c))
@@ -483,7 +494,7 @@ time_now is the studio's time, in frames."
     (dotimes (i STUDIO_TRACKS)
       (let ((params:SAMPLE* (zalloc STRIP_NPARAMS)))
         (strip_defaults params)
-        (tfill! (pref-ptr tracks i) null params (strip_c) 0.0 0.0 0 0)))
+        (tfill! (pref-ptr tracks i) null params (strip_c) 0.0 0.0 0 0 0.0 0.0 #t)))
     (studio_master_defaults master)
     (set! studio_tracks tracks)
     (set! studio_master master)
@@ -540,12 +551,13 @@ time_now is the studio's time, in frames."
                           (tset! trk 4 (+ (tref trk 4) (convert power double)))
                           (tset! trk 5 (+ (tref trk 5) 1))
                           (frame_add_stereo mix (pref frame 0) (pref frame 1))
-                          (frame_add_stereo delay_in
-                                            (* (pref strip STRIP_DELAY) (pref frame 0))
-                                            (* (pref strip STRIP_DELAY) (pref frame 1)))
-                          (frame_add_stereo reverb_in
-                                            (* (pref strip STRIP_REVERB) (pref frame 0))
-                                            (* (pref strip STRIP_REVERB) (pref frame 1))))))
+                          (let ((delay_level (studio_send_level (tref trk 7) (pref strip STRIP_DELAY) send_coeff (tref trk 9)))
+                                (reverb_level (studio_send_level (tref trk 8) (pref strip STRIP_REVERB) send_coeff (tref trk 9))))
+                            (tset! trk 7 delay_level)
+                            (tset! trk 8 reverb_level)
+                            (if (> peak 0.0) (tset! trk 9 #f))
+                            (frame_add_stereo delay_in (* delay_level (pref frame 0)) (* delay_level (pref frame 1)))
+                            (frame_add_stereo reverb_in (* reverb_level (pref frame 0)) (* reverb_level (pref frame 1)))))))
                   ;; the send effects. Some of the delay feeds the reverb,
                   ;; which sits the echoes back in the mix.
                   (delay delay_in delay_out

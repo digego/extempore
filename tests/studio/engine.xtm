@@ -283,3 +283,32 @@
       (inst_active_voices inst))))
 
 (xtmtest-result (test_all_voices_at_once) 32 "thirty-two-voices-at-once")
+
+;; Send a steady note to a clean delay, then turn the send off. The echo
+;; should double the level and fade away without a step in either direction.
+(bind-func test_send_glide
+  (lambda ()
+    (let ((inst (test_param_inst))
+          (i:i64 0) (x:SAMPLE 0.0) (last:SAMPLE 0.0)
+          (peak:SAMPLE 0.0) (jump:SAMPLE 0.0))
+      (studio_clear_events)
+      (studio_set_instrument 0 inst)
+      (inst_note_on inst 60.0 1.0 0)
+      (studio_send_event 0 EVT_MASTER_PARAM 0 MASTER_DELAY_TIME 0.05 0.0)
+      (studio_send_event 0 EVT_MASTER_PARAM 0 MASTER_DELAY_TONE 0.0 0.0)
+      (studio_send_event 0 EVT_MASTER_PARAM 0 MASTER_DELAY_CROSS 0.0 0.0)
+      (studio_send_event 0 EVT_MASTER_PARAM 0 MASTER_DELAY_FEEDBACK 0.0 0.0)
+      (studio_send_event 0 EVT_MASTER_PARAM 0 MASTER_DELAY_REVERB 0.0 0.0)
+      (studio_send_event (/ SR 10) EVT_TRACK_PARAM 0 STRIP_DELAY 1.0 0.0)
+      (studio_send_event (/ SR 5) EVT_TRACK_PARAM 0 STRIP_DELAY 0.0 0.0)
+      (dotimes (i (/ SR 3))
+        (set! x (studio_dsp 0.0 i 0 null))
+        (if (> i (/ SR 10))
+            (begin
+              (set! peak (max peak x))
+              (set! jump (max jump (fabs (- x last))))))
+        (set! last x))
+      (studio_clear_track 0)
+      (if (and (> last 0.1) (> peak (* 1.9 last)) (< jump (* 0.05 last))) 1 0))))
+
+(xtmtest-result (test_send_glide) 1 "a-send-fades-in-and-out")
