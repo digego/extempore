@@ -167,6 +167,30 @@ bool sameFile(const std::string& A, const std::string& B) {
     return whole(A) == whole(B);
 }
 
+// How many bytes two texts have the same at their starts, and then at their
+// ends, without splitting a UTF-8 character.
+std::pair<std::size_t, std::size_t> unchanged(std::string_view A, std::string_view B) {
+    const auto inside = [](std::string_view Text, std::size_t At) {
+        return At < Text.size() && (static_cast<unsigned char>(Text[At]) & 0xC0) == 0x80;
+    };
+    const std::size_t most = std::min(A.size(), B.size());
+    std::size_t start = 0;
+    while (start < most && A[start] == B[start]) {
+        ++start;
+    }
+    while (start > 0 && (inside(A, start) || inside(B, start))) {
+        --start;
+    }
+    std::size_t end = 0;
+    while (end < most - start && A[A.size() - 1 - end] == B[B.size() - 1 - end]) {
+        ++end;
+    }
+    while (end > 0 && (inside(A, A.size() - end) || inside(B, B.size() - end))) {
+        --end;
+    }
+    return {start, end};
+}
+
 // Text to add at the end of a buffer: a blank line after what is there, and a
 // newline at its own end.
 std::string appended(std::string_view Buffer, std::string_view Text) {
@@ -1901,9 +1925,14 @@ class Server {
                               ") takes no edits from its language server\n");
             return;
         }
+        // the editor is given only what differs, since a cursor which is in
+        // text an edit replaces is moved, whether or not the text is the same
+        const std::string_view was = std::string_view(doc.text).substr(begin, end - begin);
+        const std::string_view now = replacement;
+        const auto [same, skip] = unchanged(was, now);
         // with the version, an editor whose buffer has changed since refuses
-        json::Object change{{"range", range(doc, begin, end)},
-                            {"newText", json::fixUTF8(replacement)}};
+        json::Object change{{"range", range(doc, begin + same, end - skip)},
+                            {"newText", json::fixUTF8(now.substr(same, now.size() - same - skip))}};
         json::Object edit;
         if (m_versionedEdits) {
             json::Object document{{"uri", uri}, {"version", nullptr}};

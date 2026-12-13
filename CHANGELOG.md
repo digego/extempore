@@ -38,6 +38,10 @@ set it after the studio's.
 `(studio:help "reverb")` the ones which mention a word, and `(studio:help 'at-next)`
 prints the whole of one's docstring.
 
+`extempore buffer` replaces only the text which differs, so a cursor in the rest
+of it stays where it is. Before, text appended while someone typed at the end of
+the buffer moved their cursor into it.
+
 `(find-instruments "bell")` returns the studio's instruments which match, with a
 category and a description for each, and `(instrument-info 'harp)` the presets,
 sounds, key range and whether the samples are installed. Neither loads anything,

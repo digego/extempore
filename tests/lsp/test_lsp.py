@@ -167,9 +167,10 @@ class Editor:
             },
         )
 
-    def apply_edit(self, uri: str = URI, timeout: float = 30) -> None:
+    def apply_edit(self, uri: str = URI, timeout: float = 30) -> list[dict]:
         """Answers the server's next workspace/applyEdit as an editor does: the
-        edit is made if it is against the buffer as it is now."""
+        edit is made if it is against the buffer as it is now. Returns what was
+        asked for."""
         asked = self._next(lambda m: m.get("method") == "workspace/applyEdit", timeout)
         (change,) = asked["params"]["edit"]["documentChanges"]
         if change["textDocument"] != {"uri": uri, "version": self.version}:
@@ -178,6 +179,7 @@ class Editor:
             self.change(apply_edits(self.text, change["edits"]), uri)
             result = {"applied": True}
         self._send({"id": asked["id"], "result": result})
+        return change["edits"]
 
     def at_cursor(self, method: str, text: str, uri: str = URI, timeout: float = 30):
         """Changes the buffer to text, less the | in it, and makes the request
@@ -1601,6 +1603,26 @@ class Buffers(unittest.TestCase):
         self.assertEqual(self.buffer(), (0, SET.replace("120", "140"), ""))
         # and nothing was evaluated, or written
         self.assertEqual(self.path.read_text(), "(define on-disk 1)\n")
+
+    def test_only_what_differs_is_replaced(self) -> None:
+        # a cursor in the rest of the text given stays where it is
+        asked = []
+        apply = self.editor.apply_edit
+        self.editor.apply_edit = lambda uri: asked.extend(apply(uri))
+        for old, new, at, text in (
+            ("(define tempo 120)", "(define tempo 140)", (15, 16), "4"),
+            ("(define tempo 140)", "(define tempo 1440)", (16, 16), "4"),
+            # é and è are two bytes each, the first the same
+            ("(define tempo 1440)", '(define tempo "é")', (14, 18), '"é"'),
+            ('(define tempo "é")', '(define tempo "è")', (15, 16), "è"),
+        ):
+            self.buffer("--old", old, "--new", new, edits=True)
+            (edit,) = asked
+            asked.clear()
+            ends = [edit["range"][end] for end in ("start", "end")]
+            self.assertEqual(ends, [{"line": 1, "character": c} for c in at], new)
+            self.assertEqual(edit["newText"], text)
+            self.assertIn(new, self.editor.text)
 
     def test_text_is_appended_after_a_blank_line(self) -> None:
         done = self.buffer("--append", "(define added\n  1)", edits=True)
