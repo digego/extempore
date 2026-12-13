@@ -14,7 +14,8 @@ fi
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 file=$(realpath "$1")
-wav=$(realpath -m "$2")
+# (macOS's realpath has no -m, and the WAV file isn't there yet)
+wav=$(realpath "$(dirname "$2")")/$(basename "$2")
 seconds=$3
 log="${wav%.wav}.log"
 
