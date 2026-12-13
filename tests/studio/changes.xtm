@@ -1,0 +1,206 @@
+;;; tests/studio/changes.xtm -- tests for changes which wait for a cycle
+
+;; Author: Ben Swift
+;; Keywords: extempore
+
+;;; Commentary:
+
+;; at-cycle and at-next, and the beat clock keeping to the patterns' tempo.
+;; The studio's clock is held, so that time stands still, and the patterns are
+;; queued by calling studio:queue-patterns. Each note they play is recorded.
+
+;;; Code:
+
+(sys:load "libs/studio/studio.xtm" 'quiet)
+
+(studio_hold)
+(track 'bass 'acid)
+
+;; what was played since this was last called: (cycle value) for each note, in
+;; order (and notes together in order of value)
+(define *played* '())
+(define studio:play-value
+  (lambda (value time seconds)
+    (set! *played* (cons (list (studio:cycle-at time) value) *played*))))
+(define played
+  (lambda ()
+    (let ((notes (cl:sort *played*
+                          (lambda (a b)
+                            (or (< (car a) (car b))
+                                (and (= (car a) (car b))
+                                     (string<? (symbol->string (cadr a)) (symbol->string (cadr b)))))))))
+      (set! *played* '())
+      notes)))
+
+;; what was sent to the studio: (cycle kind value)
+(define *sent* '())
+(define studio:send
+  (lambda (time kind track i x y)
+    (set! *sent* (cons (list (studio:cycle-at time) kind x) *sent*))))
+(define sent
+  (lambda ()
+    (let ((events (reverse *sent*)))
+      (set! *sent* '())
+      events)))
+
+;; play from the beginning up to a cycle, at two seconds to the cycle
+(define play-to
+  (lambda (cycle)
+    (studio:queue-patterns (+ 0.1 (* 2.0 cycle)))))
+
+(define restart
+  (lambda ()
+    (studio:stop-clock)
+    (hush)
+    (cps 1/2)
+    (played)
+    (sent)))
+
+;;;;;;;;;;;;;;
+;; at-cycle ;;
+;;;;;;;;;;;;;;
+
+(restart)
+(d1 'a*2)
+(xtmtest-result (at-cycle 2 (d1 'b)) 2 "at-cycle-returns-the-cycle")
+(xtmtest-result (current-cycle) 0.0 "the-cycle-now")
+(play-to 4)
+(xtmtest-result (played) '((0 a) (1/2 a) (1 a) (3/2 a) (2 b) (3 b)) "a-pattern-changes-on-its-cycle")
+
+;; a change is made on its cycle however the clock's looks fall
+(restart)
+(d1 'a*2)
+(at-cycle 3/2 (d1 'b*2))
+(for-each play-to '(1/3 1.4 1.45 1.7 5/2))
+(xtmtest-result (played) '((0 a) (1/2 a) (1 a) (3/2 b) (2 b)) "a-change-within-a-cycle")
+
+(restart)
+(at-cycle 0 (d1 'a))
+(play-to 2)
+(xtmtest-result (played) '((0 a) (1 a)) "at-cycle-starts-the-clock")
+
+(restart)
+(d1 'a)
+(at-cycle 3 (d1 'd))
+(at-cycle 1 (d1 'b))
+(at-cycle 2 (d1 'c))
+(at-cycle 2 (d2 'x))
+(play-to 4)
+(xtmtest-result (played) '((0 a) (1 b) (2 c) (2 x) (3 d) (3 x)) "changes-are-made-in-order")
+
+;; too late for the cycle asked for
+(restart)
+(d1 'a)
+(play-to 2.5)
+(played)
+(xtmtest-result (at-cycle 1 (d1 'b)) 3 "a-cycle-which-has-gone-is-the-next-one")
+(play-to 4)
+(xtmtest-result (played) '((3 b)) "and-the-change-is-made-then")
+
+;; an error means nothing happens, now or later
+(restart)
+(d1 'a)
+(xtmtest-result (*s7-catch* #t
+                            (lambda () (at-cycle 1 (d1 'b) (d2 (no-such-function))))
+                            (lambda args 'error))
+                'error "an-error-is-reported-at-once")
+(play-to 2)
+(xtmtest-result (played) '((0 a) (1 a)) "and-none-of-the-form-happens")
+;; a name which the studio doesn't know is an error like any other
+(xtmtest-result (*s7-catch* #t
+                            (lambda () (at-cycle 2 (d1 'b) (ctl 'nope 'gain 1)))
+                            (lambda (tag info) tag))
+                'studio "an-unknown-track-is-an-error-too")
+(xtmtest-result *studio:changes* '() "and-nothing-waits")
+(d1 'c)
+(play-to 3)
+(xtmtest-result (played) '((2 c)) "and-the-next-change-is-made-at-once")
+
+;; the other things which change the music
+(restart)
+(at-cycle 1 (ctl 'bass 'cutoff 500))
+(xtmtest-result (sent) '() "a-parameter-waits")
+(play-to 2)
+(xtmtest-result (sent) (list (list 1 studio:event-inst-param 500.0)) "and-changes-on-the-cycle")
+
+(restart)
+(at-cycle 1 (once '(a b)))
+(play-to 2)
+(xtmtest-result (played) '((1 a) (3/2 b)) "once-starts-on-the-cycle")
+
+(restart)
+(d1 'a)
+(at-cycle 1 (hush) (once 'b))
+(at-cycle 2 (d1 'c))
+(play-to 3)
+(xtmtest-result (played) '((0 a) (1 b) (2 c)) "hush-for-a-cycle-leaves-what-follows-it")
+
+(restart)
+(d1 'a)
+(at-cycle 1 (d1 'b))
+(hush)
+(play-to 2)
+;; (the first note was queued as the clock started)
+(xtmtest-result (played) '((0 a)) "hush-forgets-the-changes")
+
+(restart)
+(d1 'a)
+(at-cycle 1 (stop-pattern 'd1))
+(at-cycle 2 (d1 'b))
+(xtmtest-result (forget-changes) '(1 2) "forget-changes")
+(play-to 2)
+(xtmtest-result (played) '((0 a) (1 a)) "forget-changes-leaves-the-music")
+
+;;;;;;;;;;;;;
+;; at-next ;;
+;;;;;;;;;;;;;
+
+(restart)
+(d1 'a)
+(play-to 1.5)
+(played)
+(xtmtest-result (at-next 4 (d1 'b)) 4 "at-next-returns-the-cycle")
+(xtmtest-result (at-next 2 (d2 'x)) 2 "at-next-of-another-length")
+
+;;;;;;;;;;;
+;; tempo ;;
+;;;;;;;;;;;
+
+;; how far the beat clock is from the patterns at a cycle, in beats, which is a
+;; multiple of four when a cycle starts on one
+(define apart
+  (lambda (cycle)
+    (let ((beats (- (*metro* 'beat-at-time (+ (studio:time-at cycle) (studio_clock_offset)))
+                    (* 4 cycle))))
+      (abs (- beats (* 4 (round (/ beats 4))))))))
+
+(restart)
+(bpm 160)
+(xtmtest-result (*metro* 'get-tempo) 160 "bpm-sets-the-beat-clock")
+(d1 'a)
+(xtmtest-result (< (apart 0) 1/1000) #t "the-beat-clock-starts-in-step")
+(play-to 1)
+(bpm 90)
+(xtmtest-result (*metro* 'get-tempo) 90 "a-new-tempo-sets-both")
+(xtmtest-result (and (< (apart 2) 1/1000) (< (apart 50) 1/1000)) #t "and-they-stay-in-step")
+(at-cycle 4 (bpm 133))
+(xtmtest-result (bpm) 90 "a-tempo-waits-for-its-cycle")
+(studio:queue-patterns 30)
+(xtmtest-result (list (bpm) (*metro* 'get-tempo)) '(133 133) "then-changes-both")
+(xtmtest-result (and (< (apart 5) 1/1000) (< (apart 50) 1/1000)) #t "in-step-from-the-cycle")
+
+;; lining up never takes the beat forward
+(restart)
+(d1 'a)
+(*metro* 'set-tempo 77)
+(let* ((time (+ (studio:time-at *studio:scheduled-to*) (studio_clock_offset)))
+       (before (*metro* 'beat-at-time time)))
+  (bpm 120)
+  (let ((moved (- before (*metro* 'beat-at-time time))))
+    (xtmtest-result (and (> moved -1/1000) (< moved 4)) #t "lining-up-takes-the-beat-back")))
+
+;; a beat clock with a tempo of its own is left alone until the next bpm
+(restart)
+(*metro* 'set-tempo 77)
+(d1 'a)
+(xtmtest-result (*metro* 'get-tempo) 77 "a-beat-clock-at-its-own-tempo")

@@ -45,6 +45,26 @@
 (xtmtest-result (track 'nope 'no-such-instrument) #f "an-unknown-instrument-is-refused")
 (xtmtest-result (list? (member 'squelchy (presets 'bass))) #t "presets-are-listed")
 
+;;;;;;;;;;;;;;;;;;;;;;;;;
+;; finding instruments ;;
+;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define found (lambda words (map car (apply find-instruments words))))
+
+(xtmtest-result (length (find-instruments)) (length (studio:instrument-names)) "every-instrument-is-found")
+(xtmtest-result (and (memq 'harp (found "orchestra/strings")) #t) #t "found-by-category")
+(xtmtest-result (found "FM synth") '(fm) "found-by-description")
+(xtmtest-result (found 'harp "concert") '(harp) "every-word-has-to-match")
+(xtmtest-result (and (memq 'kit808 (found "drums" "cb")) #t) #t "found-by-a-sound")
+(xtmtest-result (found "no such thing") '() "nothing-found")
+(xtmtest-result (cl:remove-if (lambda (entry) (> (string-length (cadr entry)) 0)) (find-instruments))
+                '() "every-instrument-has-a-category")
+(xtmtest-result (cdr (assoc 'category (instrument-info 'bass))) "synth/bass" "a-track's-instrument-is-described")
+(xtmtest-result (cdr (assoc 'keys (instrument-info 'harp))) '(28 101) "a-sampled-instrument-has-a-range")
+(xtmtest-result (studio:instrument-info 'harp) #f "and-isn't-loaded")
+(xtmtest-result (list (car (sounds 'kit909)) (studio:instrument-info 'kit909)) '(bd #f) "sounds-without-loading")
+(xtmtest-result (instrument-info 'no-such-instrument) #f "no-such-instrument")
+
 ;;;;;;;;;;;;;;;;
 ;; parameters ;;
 ;;;;;;;;;;;;;;;;

@@ -1282,11 +1282,13 @@ class Running(unittest.TestCase):
             "(hits (*metro* 'get-beat 4) 1 5)\n"
             "(define (hits beat dur n)\n  (play kit 36 80 1/4))\n"
         )
-        # what is played isn't what is tested
+        # what is played isn't what is tested, and the beats are half a second
+        # apart (the patterns' tempo, which setUpClass sets, is twice that)
         with self.xtm.client() as c:
             c.request(
                 op="eval",
                 code="""(begin (sys:load "libs/core/instruments-scm.xtm")
+                               (*metro* 'set-tempo 120)
                                (define play-note (lambda args #f)))""",
             )
         self.evaluate(1, 2, 7)

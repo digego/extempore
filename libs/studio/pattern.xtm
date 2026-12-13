@@ -1460,7 +1460,7 @@
 (define studio:set-delay-time
   (lambda ()
     (if *studio:delay-beats*
-        (studio:ctl-at (studio_now) 'master 'delay-time
+        (studio:ctl-at (studio:change-time) 'master 'delay-time
                        (* 1.0 (/ *studio:delay-beats* (* 4 *studio:cps*)))))))
 
 (define delay-beats
@@ -1468,57 +1468,110 @@
     "Set the echo's time in beats, four to the cycle, so that it follows the tempo:
      (delay-beats 3/4) is a dotted eighth note. (master 'delay-time ...) sets it in
      seconds, and stops it following."
-    (set! *studio:delay-beats* (if (and (number? beats) (> beats 0)) beats #f))
-    (studio:set-delay-time)
+    (studio:change
+     (lambda ()
+       (set! *studio:delay-beats* (if (and (number? beats) (> beats 0)) beats #f))
+       (studio:set-delay-time)))
     beats))
+
+;; Extempore's beat clock (*metro*) follows the patterns' tempo, so that a
+;; temporal recursion keeps time with them. Its beats are the quarters of a
+;; cycle, and a beat which is a multiple of four is the start of one. Lining
+;; them up can only take the beat back, by less than four: a recursion waits
+;; for its next beat, where a jump forward would leave it a pile of late ones
+;; to get through.
+(define studio:set-metro
+  (lambda ()
+    (let ((tempo (let ((bpm (* 240 *studio:cps*))) (if (integer? bpm) bpm (* 1.0 bpm)))))
+      (if *studio:clock-running*
+          (let* ((cycle *studio:scheduled-to*)
+                 (time (+ (studio:time-at cycle) (studio_clock_offset)))
+                 (beat (* 4.0 cycle))
+                 (ahead (/ (- (*metro* 'beat-at-time time) beat) 4.0))
+                 ;; (floating point can leave a clock in step just short of it)
+                 (cycles (if (< (abs (- ahead (round ahead))) 0.001) (round ahead) (floor ahead))))
+            (*metro* 'set-tempo tempo (* 1.0 time) (+ beat (* 4.0 cycles))))
+          (*metro* 'set-tempo tempo)))))
 
 (define cps
   (lambda args
-    "Set the tempo in cycles per second, or with no argument return it: (cps 0.6)."
+    "Set the tempo in cycles per second, or with no argument return it: (cps 0.6).
+     Extempore's beat clock (*metro*) follows, at four beats to the cycle."
     (if (and (pair? args) (number? (car args)) (> (car args) 0))
-        (begin
-          ;; the new tempo takes over from the last cycle which was queued
-          (if *studio:clock-running*
-              (let ((time (studio:time-at *studio:scheduled-to*)))
-                (set! *studio:clock-cycle* *studio:scheduled-to*)
-                (set! *studio:clock-time* time)))
-          (set! *studio:cps* (studio:exact (car args)))
-          (studio:set-delay-time)))
+        (studio:change
+         (lambda ()
+           ;; the new tempo takes over from the last cycle which was queued
+           (if *studio:clock-running*
+               (let ((time (studio:time-at *studio:scheduled-to*)))
+                 (set! *studio:clock-cycle* *studio:scheduled-to*)
+                 (set! *studio:clock-time* time)))
+           (set! *studio:cps* (studio:exact (car args)))
+           (studio:set-metro)
+           (studio:set-delay-time))))
     *studio:cps*))
 
 (define bpm
   (lambda args
     "Set the tempo in beats per minute, at four beats to the cycle, or with no
-     argument return it: (bpm 132)."
+     argument return it: (bpm 132). Extempore's beat clock (*metro*) follows."
     (if (pair? args) (cps (/ (studio:exact (car args)) 240)))
     (* 240 *studio:cps*)))
+
+;; what at-cycle is keeping for later, soonest first: (cycle change ...)
+(define *studio:changes* '())
+
+;; Make the changes due at a cycle. Each is a function of no arguments.
+(define studio:make-changes
+  (lambda (cycle changes)
+    (let-temporarily ((*studio:kept-changes* #f)
+                      (*studio:change-time* (studio:time-at cycle)))
+                     (for-each (lambda (change)
+                                 (*s7-catch* #t change
+                                             (lambda args
+                                               (studio:error "a change due at cycle" (* 1.0 cycle) "failed:" args))))
+                               changes))))
+
+;; Queue the patterns' notes for the next so many seconds. A change which is
+;; due in that time is made between the notes before it and the notes after,
+;; so it is exactly on its cycle however far ahead this runs.
+(define studio:queue-patterns
+  (lambda (seconds)
+    (let loop ()
+      (let* ((now (studio_now))
+             (end (studio:cycle-at
+                   (+ now (studio:exact (round (* seconds *studio:samplerate*))))))
+             ;; if Scheme was busy and the clock got ahead of us, skip what was missed
+             (from (max *studio:scheduled-to* (studio:cycle-at now)))
+             (due (and (pair? *studio:changes*) (< (caar *studio:changes*) end)
+                       (car *studio:changes*)))
+             (to (if due (max from (car due)) end)))
+        (if (> to from)
+            (for-each
+             (lambda (entry)
+               (*s7-catch* #t
+                           (lambda () (studio:play-span (cdr entry) from to studio:time-at (car entry)))
+                           (lambda args
+                             (studio:warn-once (list 'broken (car entry))
+                                               "the pattern" (car entry) "failed:" args))))
+             *studio:patterns*))
+        (if (> to *studio:scheduled-to*) (set! *studio:scheduled-to* to))
+        (if due
+            (begin
+              (set! *studio:changes* (cdr *studio:changes*))
+              (studio:make-changes to (cdr due))
+              (loop)))))))
 
 (define studio:tick
   (lambda ()
     (if *studio:clock-running*
-        (let* ((now (studio_now))
-               (end (studio:cycle-at
-                     (+ now (studio:exact (round (* *studio:lookahead* *studio:samplerate*))))))
-               (current (studio:cycle-at now))
-               ;; if Scheme was busy and the clock got ahead of us, skip what was missed
-               (from (max *studio:scheduled-to* current)))
+        (let ((current (studio:cycle-at (studio_now))))
           (if (and (> current *studio:scheduled-to*) (pair? *studio:patterns*))
               (begin
                 (set! *studio:clock-gaps* (+ *studio:clock-gaps* 1))
                 (set! *studio:clock-gap-seconds*
                       (+ *studio:clock-gap-seconds*
                          (* 1.0 (/ (- current *studio:scheduled-to*) *studio:cps*))))))
-          (if (> end from)
-              (begin
-                (for-each
-                 (lambda (entry)
-                   (*s7-catch* #t
-                               (lambda () (studio:play-span (cdr entry) from end studio:time-at (car entry)))
-                               (lambda args
-                                 (studio:warn-once (list 'broken (car entry))
-                                                   "the pattern" (car entry) "failed:" args))))
-                 *studio:patterns*)
-                (set! *studio:scheduled-to* end)))
+          (studio:queue-patterns *studio:lookahead*)
           (callback-unreported (+ (now) (* *studio:tick* *studio:samplerate*)) 'studio:tick)))))
 
 ;; Queue the patterns for the next so many seconds straight away, further
@@ -1529,19 +1582,7 @@
 (define studio:play-ahead
   (lambda (seconds)
     (if (and *studio:clock-running* (pair? *studio:patterns*))
-        (let* ((now (studio_now))
-               (end (studio:cycle-at
-                     (+ now (studio:exact (round (* seconds *studio:samplerate*))))))
-               (from (max *studio:scheduled-to* (studio:cycle-at now))))
-          (if (> end from)
-              (begin
-                (for-each
-                 (lambda (entry)
-                   (*s7-catch* #t
-                               (lambda () (studio:play-span (cdr entry) from end studio:time-at (car entry)))
-                               (lambda args #f)))
-                 *studio:patterns*)
-                (set! *studio:scheduled-to* end)))))
+        (studio:queue-patterns seconds))
     #t))
 
 (set! *studio:before-compiling* studio:play-ahead)
@@ -1557,6 +1598,10 @@
                 (+ (studio_now) (studio:exact (round (* 0.1 *studio:samplerate*)))))
           (set! *studio:clock-cycle* 0)
           (set! *studio:scheduled-to* 0)
+          ;; a beat clock at the patterns' tempo starts in step with them; one
+          ;; at another tempo is left alone
+          (if (< (abs (- (*metro* 'get-tempo) (* 240 *studio:cps*))) 0.001)
+              (studio:set-metro))
           (studio:tick)))
     #t))
 
@@ -1572,18 +1617,22 @@
     (let ((pat (if (null? pats) silence (apply with pats))))
       ;; try it before letting it loose
       (query pat 0 1)
-      (set! *studio:warned* '())
-      (set! *studio:patterns*
-            (cons (cons name pat)
-                  (cl:remove-if (lambda (entry) (eq? (car entry) name)) *studio:patterns*)))
-      (studio:start-clock)
+      (studio:change
+       (lambda ()
+         (set! *studio:warned* '())
+         (set! *studio:patterns*
+               (cons (cons name pat)
+                     (cl:remove-if (lambda (entry) (eq? (car entry) name)) *studio:patterns*)))
+         (studio:start-clock)))
       name)))
 
 (define stop-pattern
   (lambda (name)
     "Stop the pattern playing under a name: (stop-pattern 'bass)."
-    (set! *studio:patterns*
-          (cl:remove-if (lambda (entry) (eq? (car entry) name)) *studio:patterns*))
+    (studio:change
+     (lambda ()
+       (set! *studio:patterns*
+             (cl:remove-if (lambda (entry) (eq? (car entry) name)) *studio:patterns*))))
     name))
 
 (define d1 (lambda pats (apply play-pattern 'd1 pats)))
@@ -1602,19 +1651,86 @@
 
 (define hush
   (lambda ()
-    "stop every pattern, and release every note"
-    (set! *studio:patterns* '())
-    (studio:all-off)
+    "Stop every pattern and release every note, and forget the changes at-cycle is
+     keeping: (hush). Inside at-cycle it leaves the changes which are still to come."
+    (studio:change
+     (lambda ()
+       (if (not *studio:change-time*) (set! *studio:changes* '()))
+       (set! *studio:patterns* '())
+       (studio:all-off)))
     #t))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;
+;; changes for a cycle ;;
+;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define current-cycle
+  (lambda ()
+    "The cycle the patterns are in, with how far through it they are: (current-cycle)
+     is 31.5 halfway through cycle 31, the thirty-second."
+    (if *studio:clock-running* (max 0.0 (* 1.0 (studio:cycle-at (studio_now)))) 0.0)))
+
+;; the first cycle which is still to be queued and is a multiple of N
+(define studio:next-cycle
+  (lambda (n) (* n (ceiling (/ *studio:scheduled-to* n)))))
+
+;; a cycle, or the next one if it is too late for that
+(define studio:cycle-or-next
+  (lambda (cycle)
+    (if (>= cycle *studio:scheduled-to*) cycle (studio:next-cycle 1))))
+
+;; Evaluate BODY, and keep the changes it makes until a cycle, which
+;; (choose-cycle) gives once the body is done (it may have had an instrument to
+;; load). Return the cycle. If the body has an error none of it happens.
+(define studio:keep-changes
+  (lambda (choose-cycle body)
+    (let ((changes (let-temporarily ((*studio:kept-changes* '()))
+                                    (body)
+                                    (reverse *studio:kept-changes*))))
+      (if (not *studio:clock-running*) (set! *studio:scheduled-to* 0))
+      (let* ((cycle (choose-cycle))
+             (sooner (lambda (entry) (<= (car entry) cycle))))
+        (set! *studio:changes*
+              (append (cl:remove-if-not sooner *studio:changes*)
+                      (list (cons cycle changes))
+                      (cl:remove-if sooner *studio:changes*)))
+        (studio:start-clock)
+        cycle))))
+
+(define-macro (at-cycle cycle . body)
+  "Change the music at the start of a cycle, counting from 0: (at-cycle 32 (d1
+   (sound '(bd sd))) (ctl 'bass 'gain 0.5)). The body is evaluated now, so a mistake
+   in it is reported now and a new track is ready in time. What it does to the music
+   waits for the cycle: patterns, once, hush, notes, ctl, master, preset, solo,
+   untrack and the tempo. Anything else in it, a define say, happens now. If the
+   cycle has been and gone it is the next one. Returns the cycle."
+  `(studio:keep-changes (lambda () (studio:cycle-or-next (studio:exact ,cycle)))
+                        (lambda () ,@body)))
+
+(define-macro (at-next cycles . body)
+  "Change the music at the next cycle which is a multiple of a number, as at-cycle
+   does: (at-next 4 (d1 (sound '(bd sd)))) keeps to four-cycle phrases. Returns the
+   cycle."
+  `(studio:keep-changes (lambda () (studio:next-cycle (studio:exact ,cycles))) (lambda () ,@body)))
+
+(define forget-changes
+  (lambda ()
+    "Forget the changes at-cycle and at-next are keeping, and leave what is playing
+     alone: (forget-changes). Returns the cycles they were for."
+    (let ((cycles (map car *studio:changes*)))
+      (set! *studio:changes* '())
+      cycles)))
 
 (define once
   (lambda pats
     "Play one cycle of a pattern, once, starting now: (once (sound '(bd sd))). The
      arguments are combined as with does."
-    (let* ((pat (apply with pats))
-           (start (studio_now))
-           (frames-per-cycle (/ *studio:frames-per-second* *studio:cps*)))
-      (studio:play-span pat 0 1 (lambda (cycle) (+ start (* cycle frames-per-cycle))))
+    (let ((pat (apply with pats)))
+      (studio:change
+       (lambda ()
+         (let ((start (studio:change-time))
+               (frames-per-cycle (/ *studio:frames-per-second* *studio:cps*)))
+           (studio:play-span pat 0 1 (lambda (cycle) (+ start (* cycle frames-per-cycle)))))))
       #t)))
 
 (define score-pattern

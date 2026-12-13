@@ -63,6 +63,7 @@ An instrument called `beep` lives in `instruments/beep.xtm` and has three parts.
 
 (def-instrument beep
   "a sine wave with a click-free envelope"
+  (category "synth/lead")
   (params
     (attack 0.005 "seconds to fade in")
     (release 0.3 "seconds to fade out after the note ends")
@@ -78,6 +79,9 @@ in the description. A preset lists only the parameters it changes from the
 defaults. An editor completes these names and shows the descriptions beside
 them; the instrument's name, description and presets are read from this form in
 the file, so they complete in `(track ...)` before the instrument is loaded.
+`find-instruments` searches the description and the category, so use a category
+another instrument has if one fits. A sampled instrument can give its lowest and
+highest keys too, as `(keys 28 101)`.
 
 `def-instrument` defines, for use in xtlang:
 

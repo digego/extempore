@@ -150,6 +150,15 @@
 
 ;; ... and back in (evaluate the d1, d2 and d5 forms above again)
 
+;; or leave the timing to the clock: at-next waits for the next cycle which is
+;; a multiple of 4, and then makes every change inside it together
+(at-next 4
+         (d1 silence)
+         (ctl 'pad 'lpf 600))
+(at-next 4
+         (d1 (stack (sound 'bd*4) (sound '(~ cp ~ cp)) (sound '((~ oh)*4))))
+         (ctl 'pad 'lpf 20000))
+
 ;; change the tempo, the reverb, the echo
 (bpm 126)
 (master 'reverb-size 0.9)

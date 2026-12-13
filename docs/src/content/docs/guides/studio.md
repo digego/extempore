@@ -28,6 +28,17 @@ with a name of your choosing.
 (track 'bass 'acid)
 ```
 
+`find-instruments` narrows the list to the ones which match every word you give
+it, in their names, categories, descriptions or sounds, and `instrument-info`
+says what there is to know about one. Both return lists, and neither loads
+anything.
+
+```extempore
+(find-instruments "bell")
+(find-instruments "orchestra/strings" "sustained")
+(instrument-info 'harp)   ; presets, key range, whether its samples are there
+```
+
 The first time you use an instrument Extempore compiles it, which takes a few
 seconds. Now play a note: the track, a pitch (a MIDI note number, where 60 is
 middle C), a velocity from 0.0 to 1.0 and a length in seconds.
@@ -344,10 +355,41 @@ quickest way to see what a transformation does.
 (bpm 132)   ; beats per minute, at four beats to the cycle
 ```
 
+Both set Extempore's beat clock (`*metro*`) as well, so a
+[temporal recursion](/overview/time/) keeps time with the patterns. Its beats are
+the quarters of a cycle, and every fourth beat is the start of one. It goes one
+way: `(*metro* 'set-tempo 132)` leaves the patterns as they are.
+
 `(once pattern)` plays one cycle of a pattern straight away, without looping it.
 
 `(delay-beats 3/4)` sets the echo's time in beats (here a dotted eighth note),
 and it follows the tempo from then on.
+
+### Changes on a cycle
+
+A pattern changes as soon as you evaluate it. `at-next` waits for the next cycle
+which is a multiple of a number, and `at-cycle` for a cycle you name:
+
+```extempore
+(at-next 4 (d1 (sound '(bd*2 sd bd sd))))
+
+(at-cycle 32
+  (bpm 140)
+  (ctl 'bass 'reverb 0.4)
+  (d2 (note '(c2 eb2 g2 bb2)) (sound 'bass)))
+
+(current-cycle)   ; where the patterns are now
+```
+
+The code inside is evaluated straight away, so a mistake is reported straight
+away (and none of the form happens), and a new track's instrument is loaded by
+the time it is needed. What waits for the cycle is the change to the music:
+patterns, `once`, `hush`, `stop-pattern`, notes, `ctl`, `master`, `preset`,
+`solo`, `untrack` and the tempo. Each form returns the cycle it is waiting for,
+which is the next one if the cycle you asked for has gone. `(forget-changes)`
+drops whatever is waiting, and so does `(hush)`.
+
+### The patterns' clock
 
 The patterns' clock runs in Scheme, a quarter of a second ahead of the sound.
 Anything which keeps Scheme busy for longer than that (compiling a big xtlang

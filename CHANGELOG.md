@@ -22,6 +22,25 @@ instruments from outside Extempore, with the samples they play. Its
 the pack's folder. The pack's instruments are then listed by `(instruments)`,
 completed in an editor and loaded by name.
 
+Patterns can change on a cycle: `(at-next 4 (d1 ...))` waits for the next cycle
+which is a multiple of 4, and `(at-cycle 32 ...)` for the one it names. The code
+inside is evaluated at once, so a mistake is reported at once, and what it does
+to the music (patterns, parameters, notes, the tempo) waits for the cycle.
+`(current-cycle)` says where the patterns are, and `(forget-changes)` drops what
+is waiting.
+
+`bpm` and `cps` set Extempore's beat clock (`*metro*`) as well as the patterns'
+tempo, and line its beats up with the cycles, so temporal recursions and patterns
+keep time with each other. Code which gave `*metro*` a tempo of its own has to
+set it after the studio's.
+
+`(find-instruments "bell")` returns the studio's instruments which match, with a
+category and a description for each, and `(instrument-info 'harp)` the presets,
+sounds, key range and whether the samples are installed. Neither loads anything,
+and nor do `presets` and `sounds` now. `def-instrument` takes `category` and
+`keys` clauses for them. `track` no longer prints a line for everything the
+instrument's file defines.
+
 The language server knows what the code around the cursor is. It completes the
 values an argument takes where a library has said what they are, and the studio
 has: its tracks after `(ctl '`, a track's parameters after `(ctl 'bass '` (each

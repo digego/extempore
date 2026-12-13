@@ -7,6 +7,8 @@
 
 ;; (studio:start)                    start the studio's audio
 ;; (instruments)                     list the instruments you can load
+;; (find-instruments "bell")         the ones which match, as a list
+;; (instrument-info 'harp)           one instrument's range, presets and sounds
 ;; (track 'bass 'acid)               put an acid synth on a track called bass
 ;; (track 'bass 'acid 'squelchy)     ... starting from its squelchy preset
 ;; (ctl 'bass 'cutoff 900)           change a parameter
@@ -94,10 +96,39 @@
     (if (not (studio:instrument-info name))
         (begin
           (*studio:before-compiling* *studio:compile-seconds*)
-          (sys:load (studio:instrument-file name))))
+          ;; without a line for everything the file defines
+          (let-temporarily ((*xtc:globals:message:level* 'low))
+                           (sys:load (studio:instrument-file name)))))
     (if (not (studio:instrument-info name))
         (studio:error "there is no instrument called" name)
         name)))
+
+;;;;;;;;;;;;;;;;;;;;;;;
+;; changes for later ;;
+;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The functions which change the music (ctl, preset, d1, hush and so on) check
+;; their arguments, and then hand the change itself to studio:change. It is
+;; made straight away, unless the call is inside an (at-cycle ...) form
+;; (pattern.xtm), which keeps it for the pattern clock to make later.
+
+;; the changes the at-cycle form being evaluated has kept, newest first, or #f
+;; when there isn't one
+(define *studio:kept-changes* #f)
+
+;; the time in frames of the change the pattern clock is making, or #f
+(define *studio:change-time* #f)
+
+(define studio:change
+  (lambda (make-change)
+    (if *studio:kept-changes*
+        (set! *studio:kept-changes* (cons make-change *studio:kept-changes*))
+        (make-change))))
+
+;; when a change takes effect: the clock makes one a little before it is due
+(define studio:change-time
+  (lambda ()
+    (or *studio:change-time* (studio_now))))
 
 ;;;;;;;;;;;;
 ;; tracks ;;
@@ -186,10 +217,13 @@
             (loop (cdr args)))))
     (newline)))
 
-;; log an error and return #f
+;; log an error and return #f, or, inside an at-cycle form, stop it there, so
+;; that none of it happens
 (define studio:error
   (lambda args
-    (apply log:emit 'error 'studio args)
+    (if *studio:kept-changes*
+        (error 'studio (string-join (map (lambda (arg) (#_format #f "~A" arg)) args) " "))
+        (apply log:emit 'error 'studio args))
     #f))
 
 (define studio:make-instance
@@ -237,7 +271,7 @@
     (dotimes (i *studio:num-tracks*)
       (let ((slot (vector-ref *studio:tracks* i)))
         ;; (9 is STRIP_SOLO in fx.xtm)
-        (studio:send (studio_now) studio:event-track-param i 9
+        (studio:send (studio:change-time) studio:event-track-param i 9
                      (if (and slot (pair? *studio:solo*) (not (memq (car slot) *studio:solo*))) 1.0 0.0)
                      0.0)))))
 
@@ -249,8 +283,10 @@
       (if (pair? unknown)
           (studio:error "there is no track called" (car unknown))
           (begin
-            (set! *studio:solo* names)
-            (studio:apply-solo)
+            (studio:change
+             (lambda ()
+               (set! *studio:solo* names)
+               (studio:apply-solo)))
             names)))))
 
 (define unsolo
@@ -274,12 +310,13 @@
     "Remove a track and free its slot: (untrack 'bass)."
     (let ((i (studio:track-index name)))
       (if i
-          (begin
-            (studio_clear_track i)
-            ;; the next track to use this slot starts with a clean mixer strip
-            (studio_reset_strip i)
-            (vector-set! *studio:tracks* i #f)
-            (studio:publish-tracks)))
+          (studio:change
+           (lambda ()
+             (studio_clear_track i)
+             ;; the next track to use this slot starts with a clean mixer strip
+             (studio_reset_strip i)
+             (vector-set! *studio:tracks* i #f)
+             (studio:publish-tracks))))
       name)))
 
 (define tracks
@@ -349,13 +386,21 @@
           ((eq? param 'pan) (list studio:event-note-param studio:note-pan))
           (else (studio:resolve-param track-name param #t)))))
 
-(define studio:ctl-at
-  (lambda (time track-name param value)
+;; what studio:send takes to set a parameter: (event-kind track index), or #f
+;; (and a message) if there isn't one
+(define studio:ctl-target
+  (lambda (track-name param)
     (let ((where (studio:find-param track-name param))
           (i (if (eq? track-name 'master) 0 (studio:track-index track-name))))
       (cond ((not i) (studio:error "there is no track called" track-name))
             ((not where) (studio:error track-name "has no parameter called" param))
-            (else (studio:send time (car where) i (cadr where) value 0.0))))))
+            (else (list (car where) i (cadr where)))))))
+
+(define studio:ctl-at
+  (lambda (time track-name param value)
+    (let ((target (studio:ctl-target track-name param)))
+      (and target
+           (studio:send time (car target) (cadr target) (caddr target) value 0.0)))))
 
 (define ctl
   (lambda (track-name . params-and-values)
@@ -365,8 +410,13 @@
      setting again on its next note. The name master sets the master bus."
     (let loop ((lst params-and-values))
       (if (and (pair? lst) (pair? (cdr lst)))
-          (begin
-            (studio:ctl-at (studio_now) track-name (car lst) (cadr lst))
+          (let ((target (studio:ctl-target track-name (car lst)))
+                ;; (a value which isn't a number is an error here, not later)
+                (value (* 1.0 (cadr lst))))
+            (if target
+                (studio:change
+                 (lambda ()
+                   (studio:send (studio:change-time) (car target) (cadr target) (caddr target) value 0.0))))
             (loop (cddr lst)))))
     track-name))
 
@@ -378,7 +428,7 @@
     ;; a delay time in seconds stops the delay following the tempo (see
     ;; delay-beats in pattern.xtm)
     (if (and (memq 'delay-time params-and-values) (defined? '*studio:delay-beats*))
-        (set! *studio:delay-beats* #f))
+        (studio:change (lambda () (set! *studio:delay-beats* #f))))
     (apply ctl 'master params-and-values)))
 
 (define studio:param-value
@@ -413,7 +463,14 @@
   (lambda (track-name preset-name)
     "Set every parameter of a track's instrument to a preset, starting from the
      defaults: (preset 'bass 'rubber)."
-    (studio:preset-at (studio_now) track-name preset-name)))
+    (let ((instrument (studio:track-instrument track-name)))
+      (cond ((not instrument) (studio:error "there is no track called" track-name))
+            ((not (studio:preset-values instrument preset-name))
+             (studio:error instrument "has no preset called" preset-name))
+            (else
+             (studio:change
+              (lambda () (studio:preset-at (studio:change-time) track-name preset-name)))
+             preset-name)))))
 
 (define studio:print-params
   (lambda (track-name params)
@@ -448,18 +505,14 @@
     "The names of an instrument's presets, as a list: (presets 'acid) or, by track
      name, (presets 'bass)."
     (let ((instrument (or (studio:track-instrument name) name)))
-      (if (studio:load-instrument instrument)
-          (map car (studio:instrument-presets instrument))
-          '()))))
+      (map car (studio:described-clause instrument 'presets)))))
 
 (define sounds
   (lambda (name)
     "The names of the sounds of an instrument such as a drum kit, as a list: (sounds
      'kit808) or, by track name, (sounds 'drums)."
     (let ((instrument (or (studio:track-instrument name) name)))
-      (if (studio:load-instrument instrument)
-          (map car (studio:instrument-sounds instrument))
-          '()))))
+      (map car (studio:described-clause instrument 'sounds)))))
 
 (define studio:instrument-names
   (lambda ()
@@ -488,6 +541,99 @@
          (studio:say " --" (if (and (pair? found) (pair? (cdr found))) (cadr found) ""))))
      (studio:instrument-names))
     #t))
+
+;; every instrument's (def-instrument ...) form, which studio:publish-instruments
+;; reads: ((name . form) ...)
+(define *studio:descriptions* '())
+
+(define studio:description
+  (lambda (name)
+    (let ((entry (assoc name *studio:descriptions*)))
+      (if entry (cdr entry) (studio:read-description name)))))
+
+;; what follows KEY in an instrument's description, loaded or not
+(define studio:described-clause
+  (lambda (name key)
+    (let* ((loaded (studio:instrument-info name))
+           (form (and (not loaded) (studio:description name)))
+           (clause (and form (assoc key (cdddr form)))))
+      (cond ((and loaded (eq? key 'presets)) (studio:instrument-presets name))
+            ((and loaded (eq? key 'sounds)) (studio:instrument-sounds name))
+            ((and (not loaded) (not form))
+             (studio:error "there is no instrument called" name)
+             '())
+            (clause (cdr clause))
+            (else '())))))
+
+;; the kind of instrument a description says it is, such as "orchestra/strings"
+(define studio:category
+  (lambda (form)
+    (let ((clause (assoc 'category (cdddr form))))
+      (if clause (cadr clause) ""))))
+
+(define find-instruments
+  (lambda words
+    "The instruments which match every word, as a list of (name category
+     description), without loading any: (find-instruments \"bell\"). A word matches
+     part of an instrument's name, category or description, or of the name of one of
+     its sounds, so (find-instruments \"strings\" \"soft\") narrows the list. With no
+     words it lists them all. See instrument-info for more about one of them."
+    (let ((words (map (lambda (word)
+                        (string-downcase (if (symbol? word) (symbol->string word) word)))
+                      words)))
+      (let loop ((entries *studio:descriptions*) (found '()))
+        (if (null? entries)
+            (reverse found)
+            (let* ((form (cdar entries))
+                   (doc (if (string? (caddr form)) (caddr form) ""))
+                   (sounds (assoc 'sounds (cdddr form)))
+                   (text (string-downcase
+                          (string-join (append (list (symbol->string (caar entries))
+                                                     (studio:category form) doc)
+                                               (if sounds
+                                                   (map (lambda (sound) (symbol->string (car sound)))
+                                                        (cdr sounds))
+                                                   '()))
+                                       "\n"))))
+              (loop (cdr entries)
+                    (if (cl:every (lambda (word) (string-position word text)) words)
+                        (cons (list (caar entries) (studio:category form) doc) found)
+                        found))))))))
+
+;; The SFZ file which an instrument's setup names, and whether it is there:
+;; #t or #f, or () for an instrument which names none.
+(define studio:samples-there?
+  (lambda (name)
+    (let ((found (regex:matched (or (studio:instrument-text name) "")
+                                "sampler:setup-sfz\\s+inst\\s+'\\S+\\s+\"([^\"]*)\"")))
+      (if (and (pair? found) (pair? (cdr found)))
+          (let ((places (cons (string-append (sys:share-dir) "/assets/studio") *studio:packs*)))
+            (if (cl:find-if (lambda (place) (file-exists? (string-append place "/" (cadr found)))) places)
+                #t
+                #f))
+          '()))))
+
+(define instrument-info
+  (lambda (name)
+    "What there is to know about an instrument, or a track's, as an association list,
+     without loading it: (instrument-info 'harp). It has the description, category,
+     presets and parameters, the sounds of a drum kit, the lowest and highest keys of
+     a sampled one, and whether its samples are installed."
+    (let* ((instrument (or (studio:track-instrument name) name))
+           (form (studio:description instrument)))
+      (if (not form)
+          (studio:error "there is no instrument called" instrument)
+          (let ((clause (lambda (key)
+                          (let ((c (assoc key (cdddr form)))) (if c (cdr c) '()))))
+                (there (studio:samples-there? instrument)))
+            (append (list (cons 'name instrument)
+                          (cons 'description (caddr form))
+                          (cons 'category (studio:category form))
+                          (cons 'presets (map car (clause 'presets))))
+                    (if (pair? (clause 'params)) (list (cons 'params (map car (clause 'params)))) '())
+                    (if (pair? (clause 'sounds)) (list (cons 'sounds (map car (clause 'sounds)))) '())
+                    (if (pair? (clause 'keys)) (list (cons 'keys (clause 'keys))) '())
+                    (if (null? there) '() (list (cons 'samples-installed there)))))))))
 
 (define studio-pack
   (lambda (dir)
@@ -539,9 +685,11 @@
      held until (note-off 'bass 36). Give a note its own settings with
      (note-on 'bass 36 0.8 0.5 'cutoff 900). Shared controls and
      strip settings other than gain and pan change the whole track."
-    (if (and (pair? more) (number? (car more)))
-        (apply studio:note-at (studio_now) track-name pitch velocity (car more) (cdr more))
-        (apply studio:note-at (studio_now) track-name pitch velocity #f more))))
+    (studio:change
+     (lambda ()
+       (if (and (pair? more) (number? (car more)))
+           (apply studio:note-at (studio:change-time) track-name pitch velocity (car more) (cdr more))
+           (apply studio:note-at (studio:change-time) track-name pitch velocity #f more))))))
 
 (define note-off
   (lambda (track-name pitch)
@@ -549,7 +697,8 @@
      (note-off 'bass 36)."
     (let ((i (studio:track-index track-name)))
       (if i
-          (studio:send (studio_now) studio:event-note-off i 0 pitch 0.0)
+          (studio:change
+           (lambda () (studio:send (studio:change-time) studio:event-note-off i 0 pitch 0.0)))
           (studio:error "there is no track called" track-name)))))
 
 ;; The two pattern languages don't share a session well. That file (and the
@@ -578,9 +727,10 @@
 
 (define studio:all-off
   (lambda ()
-    (studio_clear_events)
+    ;; what is queued before a change which is due later still plays
+    (if (not *studio:change-time*) (studio_clear_events))
     (dotimes (i *studio:num-tracks*)
-      (studio:send (studio_now) studio:event-all-off i 0 0.0 0.0))))
+      (studio:send (studio:change-time) studio:event-all-off i 0 0.0 0.0))))
 
 (define studio:start
   (lambda ()
@@ -789,6 +939,7 @@
 (define studio:publish-instruments
   (lambda ()
     (let ((described (cl:remove-if not (map studio:read-description (studio:instrument-names)))))
+      (set! *studio:descriptions* (map (lambda (form) (cons (cadr form) form)) described))
       (index:publish "studio:instruments"
                      (map (lambda (form)
                             (list (cadr form) #f (if (string? (caddr form)) (caddr form) #f)))
@@ -879,8 +1030,9 @@
 (define-macro (def-instrument name doc . clauses)
   "Describe an instrument, in its file: (def-instrument name \"one line describing
    it\" (params (param-name default \"what it does\") ...) (presets (preset-name
-   (param-name value) ...) ...) (sounds (sound-name pitch) ...)). The presets and
-   sounds clauses are optional. Add shared after a parameter's description if it
+   (param-name value) ...) ...) (sounds (sound-name pitch) ...) (category
+   \"synth/bass\") (keys lowest highest)). All but the params are optional, and the
+   last two are for find-instruments and instrument-info. Add shared after a parameter's description if it
    affects the whole track. A sampler clause in place of params supplies the
    sampler parameters and constructor. For an instrument called acid with a parameter called
    cutoff, it defines the xtlang macro (acid_cutoff p), the value of cutoff in the
