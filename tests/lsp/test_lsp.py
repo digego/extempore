@@ -1308,10 +1308,12 @@ class Running(unittest.TestCase):
         self.assertTrue(2 <= len(starts(kick)) <= 6, seen)
         self.assertTrue(1 <= len(starts(snare)) <= 3, seen)
         self.assertTrue(1 <= len(starts(name)) <= 5, seen)
-        # the name is struck on the beat its note is on
-        for _at, running in seen:
+        # the name is struck on the beat its note is on, though this may ask
+        # between the one being lit and the other
+        for at, running in seen:
             if name in running:
-                self.assertIn(kick, running, seen)
+                soon = [r for then, r in seen if at <= then < at + 0.1]
+                self.assertTrue(any(kick in r for r in soon), seen)
         self.assertEqual(seen[-1][1], [], seen)
 
     def test_an_editor_can_ask_for_names_alone(self) -> None:
@@ -1616,6 +1618,8 @@ class Buffers(unittest.TestCase):
             ("(define tempo 1440)", '(define tempo "é")', (14, 18), '"é"'),
             ('(define tempo "é")', '(define tempo "è")', (15, 16), "è"),
         ):
+            if os.name == "nt" and not (old + new).isascii():
+                continue  # the command line there isn't UTF-8
             self.buffer("--old", old, "--new", new, edits=True)
             (edit,) = asked
             asked.clear()
