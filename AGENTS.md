@@ -127,6 +127,11 @@ instrument interface and the xtlang traps. `extras/studio/render` renders an
 `.xtm` score to a WAV offline and prints an analysis of it, which is how to
 check a sound without listening to it.
 
+The `extempore-jam` skill is how an agent plays a live set with the studio. When
+the studio's usage changes, check that the skill's examples still run. Keep it to
+how to play and how to ask the running system, and leave out lists of what the
+library has.
+
 Its `engine`, `dsp`, `fx`, `hall` and `mixer` files are AOT-compiled (target
 `aot_studio`). Unlike a core library's, a cache whose sources have changed is
 skipped (`libs/studio/aot.xtm`), so an edit to one of them takes effect without

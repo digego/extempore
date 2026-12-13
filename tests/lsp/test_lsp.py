@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from urllib.request import url2pathname
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "nrepl"))
-from harness import BIN, Extempore, _free  # noqa: E402
+from harness import BIN, REPO, Extempore, _free  # noqa: E402
 from test_telemetry import Listener
 
 URI = "file:///tmp/extempore-lsp-test/song.xtm"
@@ -1667,6 +1667,89 @@ class Buffers(unittest.TestCase):
         status, out, err = self.buffer("--old", "(define", "--new", "(definitely")
         self.assertEqual((status, out), (1, ""))
         self.assertIn("more than once: give more of it", err)
+
+    def type(self, *args: str, meanwhile=lambda text: None) -> tuple[int, str, list]:
+        """Runs the jam skill's type.py: its status, what it said, and the buffer
+        after each edit, with meanwhile called on it."""
+        script = REPO / ".claude/skills/extempore-jam/type.py"
+        environment = {
+            **os.environ,
+            "PATH": f"{BIN.parent}{os.pathsep}{os.environ['PATH']}",
+        }
+        typist = subprocess.Popen(
+            [
+                sys.executable,
+                str(script),
+                str(self.path),
+                *args,
+                "--port",
+                str(self.xtm.port),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            env=environment,
+        )
+        self.addCleanup(typist.kill)
+        seen = []
+        while typist.poll() is None:
+            try:
+                self.editor.apply_edit(self.uri, timeout=0.5)
+            except TimeoutError:
+                continue
+            seen.append(self.editor.text)
+            meanwhile(self.editor.text)
+        return typist.returncode, typist.communicate()[0], seen
+
+    def test_code_is_typed_a_word_at_a_time(self) -> None:
+        code = '(define (typed x)\n  ;; a (comment\n  (list x "a )" \'(1 2)))'
+        status, out, seen = self.type("--send", "--speed", "200", "--append", code)
+        self.assertEqual((status, out), (0, f"edited {self.path}:7-9\ntyped\n"))
+        self.assertEqual(seen[-1], SET + "\n" + code + "\n")
+        self.assertGreater(len(seen), 8)
+        # each of them can be read
+        for text in seen:
+            self.assertEqual(self.value(f"(begin '({text}\n) 'read)"), "read")
+        self.assertEqual(self.value("(typed 3)"), '(3 "a )" (1 2))')
+
+    def test_typing_replaces_only_what_differs(self) -> None:
+        status, out, seen = self.type(
+            "--send", "--old", "(* x 2)", "--new", "(* x (+ 1 2))"
+        )
+        self.assertEqual((status, out), (0, f"edited {self.path}:5\ndouble\n"))
+        self.assertEqual(seen[0], SET.replace("(* x 2)", "(* x ())"))
+        self.assertEqual(self.value("(double 2)"), "6")
+
+    def test_typing_goes_on_around_the_persons_own(self) -> None:
+        def person(text: str) -> None:
+            self.editor.change("; mine\n" + text, self.uri)
+
+        status, out, seen = self.type(
+            "--speed", "20", "--append", "(list 1 2 3)", meanwhile=person
+        )
+        self.assertEqual(status, 0, out)
+        self.assertEqual(
+            self.editor.text, "; mine\n" * len(seen) + SET + "\n(list 1 2 3)\n"
+        )
+
+    def test_typing_below_an_unfinished_form_says_why_it_wasnt_evaluated(self) -> None:
+        self.editor.change(f"(define mine (list\n\n{SET}", self.uri)
+        status, out, _ = self.type("--send", "--append", "(define below 1)")
+        self.assertEqual(status, 1)
+        self.assertIn("missing close paren", out)
+        self.assertIn("set.xtm:1", out)
+        self.assertTrue(self.editor.text.endswith("\n(define below 1)\n"))
+
+    def test_typing_stops_if_the_person_edits_it(self) -> None:
+        def person(text: str) -> None:
+            self.editor.change(text.replace("(list 1)", "(vector 1)"), self.uri)
+
+        status, out, _ = self.type(
+            "--send", "--speed", "10", "--append", "(list 1 2 3)", meanwhile=person
+        )
+        self.assertEqual(status, 1)
+        self.assertIn("has been edited", out)
+        self.assertEqual(self.editor.text, SET + "\n(vector 1)\n")
 
     def test_a_file_no_editor_has_open(self) -> None:
         other = self.path.with_name("other.xtm")
