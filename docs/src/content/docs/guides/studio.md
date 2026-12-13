@@ -39,6 +39,15 @@ anything.
 (instrument-info 'harp)   ; presets, key range, whether its samples are there
 ```
 
+`studio:help` does the same for the functions: all of them, the ones which
+mention a word, or the whole of one's docstring.
+
+```extempore
+(studio:help)
+(studio:help "reverb")
+(studio:help 'at-next)
+```
+
 The first time you use an instrument Extempore compiles it, which takes a few
 seconds. Now play a note: the track, a pitch (a MIDI note number, where 60 is
 middle C), a velocity from 0.0 to 1.0 and a length in seconds.

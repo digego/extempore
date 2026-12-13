@@ -34,6 +34,10 @@ tempo, and line its beats up with the cycles, so temporal recursions and pattern
 keep time with each other. Code which gave `*metro*` a tempo of its own has to
 set it after the studio's.
 
+`(studio:help)` lists the studio's functions with what each does,
+`(studio:help "reverb")` the ones which mention a word, and `(studio:help 'at-next)`
+prints the whole of one's docstring.
+
 `(find-instruments "bell")` returns the studio's instruments which match, with a
 category and a description for each, and `(instrument-info 'harp)` the presets,
 sounds, key range and whether the samples are installed. Neither loads anything,

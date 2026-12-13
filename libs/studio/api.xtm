@@ -9,6 +9,7 @@
 ;; (instruments)                     list the instruments you can load
 ;; (find-instruments "bell")         the ones which match, as a list
 ;; (instrument-info 'harp)           one instrument's range, presets and sounds
+;; (studio:help)                     list the studio's functions, and what they do
 ;; (track 'bass 'acid)               put an acid synth on a track called bass
 ;; (track 'bass 'acid 'squelchy)     ... starting from its squelchy preset
 ;; (ctl 'bass 'cutoff 900)           change a parameter
@@ -999,6 +1000,58 @@
                                               (studio:instrument-sounds (cadr slot))))
                                        (reverse slots)))))
       (index:publish "studio:params" (append (studio:pattern-params slots) strip)))))
+
+;; The functions a person calls: what libs/studio defines which has a docstring,
+;; but for the names with a colon, a star or an underscore in them.
+;; ((name args doc) ...), in order of name
+(define studio:documented
+  (lambda ()
+    (let ((found '()))
+      (for-each
+       (lambda (location) ;; (name file . line)
+         (let ((name (index:name (car location))))
+           (if (and (regex:match? (cadr location) "libs[/\\\\]studio[/\\\\][a-z]+[.]xtm$")
+                    (not (regex:match? name "[:*_]")))
+               (let* ((entry (index:lookup name #f))
+                      (doc (and entry (assoc 'doc entry)))
+                      (args (and entry (assoc 'args entry))))
+                 (if (and doc (not (assoc name found)))
+                     (set! found (cons (list name (if args (cdr args) '()) (cdr doc)) found)))))))
+       *index:locations*)
+      (cl:sort found (lambda (a b) (string<? (car a) (car b)))))))
+
+;; a docstring's first sentence, or what comes before its example
+(define studio:summary
+  (lambda (doc)
+    (let* ((line (string-join (cl:remove-if (lambda (word) (equal? word ""))
+                                            (regex:split doc "\\s+"))
+                              " "))
+           (ends (cl:remove-if not (map (lambda (end) (string-position end line)) '(": (" ". ")))))
+      (if (pair? ends) (substring line 0 (apply min ends)) line))))
+
+(define studio:help
+  (lambda about
+    "What the studio's functions do, from their docstrings. (studio:help) prints a
+     summary of each of them, (studio:help \"tempo\") for those which mention a
+     word, and (studio:help 'bpm) prints the whole of one."
+    (let* ((all (studio:documented))
+           (one (and (pair? about) (symbol? (car about))
+                     (assoc (symbol->string (car about)) all)))
+           (show (lambda (entry doc)
+                   (print-with-colors 'green 'default #t
+                                      (display (cons (string->symbol (car entry)) (cadr entry))))
+                   (studio:say " --" doc)))
+           (words (map (lambda (word) (string-downcase (index:name word))) about))
+           (mentions (cl:remove-if-not
+                      (lambda (entry)
+                        (let ((text (string-downcase (string-append (car entry) "\n" (caddr entry)))))
+                          (cl:every (lambda (word) (string-position word text)) words)))
+                      all)))
+      (cond (one (show one (caddr one)))
+            ((null? mentions) (apply studio:error "nothing in the studio mentions" about))
+            (else (for-each (lambda (entry) (show entry (studio:summary (caddr entry))))
+                            mentions)))
+      #t)))
 
 (index:publish "studio:master" '((master "the master bus" #f)))
 (index:publish "studio:track-params/master" (studio:param-values *studio:master-params*))

@@ -65,6 +65,20 @@
 (xtmtest-result (list (car (sounds 'kit909)) (studio:instrument-info 'kit909)) '(bd #f) "sounds-without-loading")
 (xtmtest-result (instrument-info 'no-such-instrument) #f "no-such-instrument")
 
+;;;;;;;;;;
+;; help ;;
+;;;;;;;;;;
+
+(define helped (lambda about (with-output-to-string (lambda () (apply studio:help about)))))
+
+(xtmtest-result (and (string-position "every" (helped)) (string-position "ctl" (helped)) #t) #t
+                "help-lists-patterns-and-controls")
+(xtmtest-result (string-position "studio:" (helped)) #f "and-no-internals")
+(xtmtest-result (and (string-position "bpm" (helped "tempo")) (not (string-position "untrack" (helped "tempo")))) #t
+                "help-about-a-word")
+(xtmtest-result (studio:summary "Set the tempo: (bpm 132). Extempore's\n clock follows.") "Set the tempo" "a-summary-stops-at-the-example")
+(xtmtest-result (studio:summary "Drop half of the\n     events. At random.") "Drop half of the events" "or-at-the-first-sentence")
+
 ;;;;;;;;;;;;;;;;
 ;; parameters ;;
 ;;;;;;;;;;;;;;;;
