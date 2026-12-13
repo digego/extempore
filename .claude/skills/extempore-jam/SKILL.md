@@ -17,6 +17,37 @@ cross with the message if it fails.
 The person directs. Do what they ask, in the smallest change that does it, and
 say in a line what you changed.
 
+## While you wait for the first request
+
+Do these before you say you are ready, so that no one waits for them later:
+
+1. Read `docs/src/content/docs/guides/studio.md` in the Extempore checkout. It is
+   the whole pattern language, the mixer and the controls. Don't go through the
+   studio's source or its examples during a set.
+2. `extempore status`, from the set's directory, lists the editors connected to
+   the extempore. An editor with an `.xtm` file open connects by itself within a
+   second or two.
+3. Print the buffer. If no editor has the file open, ask which file the set is
+   in.
+4. If the studio is loaded, `(tracks)` and `(current-cycle)` say what is there.
+
+## Work in the open
+
+Live coding means everyone hears the music as it is made. Develop every part in
+the sound which is playing. Never render, rehearse or audition anything
+somewhere the audience can't hear it: no `extempore render`, no second
+extempore, no part tried out with its track muted.
+
+- Make a sound first. Asked for a whole piece, have one track and a simple
+  pattern playing within half a minute, and think while it plays.
+- Build from there one change at a time. Let each be heard for a few cycles.
+- If there is something to look up (a tune, a chord progression), start the
+  groove before you look.
+- Bring a new track in low (`'gain 0.4`), then read `(levels)` after a few
+  seconds and raise it to sit with the others. Keep the master's peak below
+  -3 dB. `(levels)` covers the time since it was last called, so call it once
+  to clear it and again to measure.
+
 ## Work in their buffer, never the file
 
 The person's editor holds the set, with typing the file on disk doesn't have
@@ -59,20 +90,31 @@ Read the output before you say something worked.
 `extempore send 'CODE'` evaluates code which isn't in the buffer. Use it for
 questions (what is this bound to?), never for music.
 
-## Before the first edit
+## Change on the phrase
 
-`extempore status`, from the set's directory, lists the editors connected to the
-extempore. An editor with an `.xtm` file open connects by itself within a second
-or two. If `extempore buffer` says no editor has the file open, ask which file
-the set is in.
+A pattern which is evaluated changes at once, wherever the music is. To change
+on the beat, put the form in `at-next` or `at-cycle` in the buffer, and the clock
+makes the change exactly on the cycle:
+
+```scheme
+(at-next 4 (d1 (sound '(bd*2 sd bd sd))))             ; the next multiple of 4
+(at-cycle 32 (hush) (once (note '#(c3 g3 eb4)) (sound 'harp)))
+```
+
+Both evaluate the code at once, so an error shows at once, and return the cycle.
+Never sleep in the shell until a bar comes round.
+
+The person can only get a word in between your commands. Keep each one under ten
+seconds, and queue a phrase or two ahead at most, so that the music can still go
+where they ask. `(forget-changes)` drops what is queued.
 
 ## Don't hold up the process
 
 A Scheme process runs one eval at a time, so the person's evals wait behind
-yours. Keep to evals which return at once: patterns, parameter changes,
-definitions in Scheme. Ask before anything which compiles xtlang or loads a
-library (`bind-func`, a new instrument, `sys:load`), since those can take
-seconds.
+yours. `track` is fine in the middle of a set: the patterns play on while it
+loads an instrument, though a change to one isn't heard for up to three seconds.
+Ask before anything else which compiles xtlang or loads a library (`bind-func`,
+`sys:load`).
 
 ## Sharing the buffer
 
@@ -85,7 +127,29 @@ seconds.
   unless asked. What you evaluated is still running, though, so say so if the
   buffer and the sound now differ.
 
+## Leave a set which can be played again
+
+- For a new section, add new forms at the end under a comment which names it
+  (`;; chorus`). Edit a form in place to refine a part, not to replace it with
+  the next section's.
+- End with a new form, such as `(at-next 4 (hush))`, and comment it out once it
+  has played. Don't edit the parts to `silence`: the piece would be gone.
+- After a set, offer to keep a copy of the buffer beside the file. This is safe,
+  since it is a different file: `extempore buffer set.xtm > set-take-1.xtm`. The
+  person saves the set itself, from their editor.
+
 ## The studio
+
+Find an instrument by asking, not by searching the files. None of these loads
+anything:
+
+```scheme
+(find-instruments "bell")               ; (name category description) for each
+(find-instruments "drums" "brush")      ; every word has to match
+(instrument-info 'harp)                 ; presets, sounds, key range, samples installed?
+```
+
+`bpm` sets `*metro*` too, so temporal recursions and patterns keep time.
 
 Check `(params 'bass)` for the track settings. For one part, edit its pattern.
 On `acid`, `(param 'cutoff 900)` applies to each note, as do gain and pan.
