@@ -1618,8 +1618,6 @@ class Buffers(unittest.TestCase):
             ("(define tempo 1440)", '(define tempo "é")', (14, 18), '"é"'),
             ('(define tempo "é")', '(define tempo "è")', (15, 16), "è"),
         ):
-            if os.name == "nt" and not (old + new).isascii():
-                continue  # the command line there isn't UTF-8
             self.buffer("--old", old, "--new", new, edits=True)
             (edit,) = asked
             asked.clear()

@@ -456,6 +456,7 @@ if(UNIX)
 endif()
 
 if(WIN32)
+    target_sources(extempore PRIVATE src/extempore.manifest) # merged by the linker
     target_compile_definitions(extempore PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
     target_compile_options(extempore PRIVATE /bigobj ${EXTEMPORE_WARNING_FLAGS})
     target_link_options(extempore PRIVATE "/DEF:${CMAKE_CURRENT_SOURCE_DIR}/src/extempore.def")

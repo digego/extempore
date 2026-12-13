@@ -42,6 +42,10 @@ prints the whole of one's docstring.
 of it stays where it is. Before, text appended while someone typed at the end of
 the buffer moved their cursor into it.
 
+On Windows, `extempore` reads its command line, file names and environment as
+UTF-8, so `extempore send`, `extempore buffer` and the rest take characters such
+as `é`. This needs Windows 10 version 1903 or later.
+
 `(find-instruments "bell")` returns the studio's instruments which match, with a
 category and a description for each, and `(instrument-info 'harp)` the presets,
 sounds, key range and whether the samples are installed. Neither loads anything,
