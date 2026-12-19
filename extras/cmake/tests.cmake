@@ -196,7 +196,10 @@ set_tests_properties(install/installed-tree PROPERTIES
 # runs). This is a LOCAL tool, deliberately excluded from CI (the
 # build-and-test workflow's label-regex omits `docs`) --- run it on Linux with
 # `ctest --test-dir build -L docs` before changing the docs.
-find_package(Python3 COMPONENTS Interpreter)
+#
+# The Python scripts need 3.10. Without a minimum, CMake on macOS picks Apple's
+# 3.9 ahead of a newer one on PATH.
+find_package(Python3 3.10 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
     add_test(NAME docs/verify-examples
         COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/docs/verify-examples.py)
@@ -206,7 +209,7 @@ if(Python3_Interpreter_FOUND)
         LABELS docs
         TIMEOUT 900)
 else()
-    message(STATUS "python3 not found --- skipping docs/verify-examples test")
+    message(STATUS "Python >= 3.10 not found --- skipping the docs, nrepl, lsp and cli Python tests")
 endif()
 
 # The nREPL server and its command-line client (backlog/docs/doc-002). Each

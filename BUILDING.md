@@ -11,7 +11,7 @@ in more depth, here's some more information.
 - Git
 - CMake >= 4.0
 - Ninja (every preset uses it, on all three platforms)
-- Python >= 3.8 (for LLVM)
+- Python >= 3.10 (LLVM's build needs 3.8, the tests 3.10)
 
 `mise.toml` pins CMake, Ninja and Python; `mise install` fetches them.
 
