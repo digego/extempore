@@ -78,6 +78,11 @@ def plain_lines(frame: str) -> list[str]:
     return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", frame).split("\r\n")
 
 
+def arguments_to(address: str, got: list[tuple[str, list]]) -> list[list]:
+    """The arguments of each of the messages to ADDRESS."""
+    return [args for to, args in got if to == address]
+
+
 class Listener:
     """A UDP socket for extempore to send its telemetry to."""
 
@@ -105,6 +110,33 @@ class Listener:
                 break
             arrivals.append((time.monotonic(), data))
         return arrivals
+
+    def datagrams_until(self, enough, timeout: float = 30) -> list[bytes]:
+        """Every datagram which arrives until ENOUGH accepts the messages in
+        them all. A test which needs a number of something waits for it with
+        this: a busy machine can take any time to send it."""
+        datagrams: list[bytes] = []
+        got: list[tuple[str, list]] = []
+        deadline = time.monotonic() + timeout
+        while (left := deadline - time.monotonic()) > 0:
+            self.sock.settimeout(left)
+            try:
+                datagrams.append(self.sock.recv(65536))
+            except TimeoutError:
+                break
+            got += [osc(message) for message in messages(datagrams[-1])]
+            if enough(got):
+                return datagrams
+        raise TimeoutError(f"not enough in {got}")
+
+    def until(self, enough, timeout: float = 30) -> list[tuple[str, list]]:
+        """Every message which arrives until ENOUGH accepts them all."""
+        self.waiting = []
+        return [
+            osc(message)
+            for data in self.datagrams_until(enough, timeout)
+            for message in messages(data)
+        ]
 
     def datagrams(self, seconds: float) -> list[bytes]:
         """Every datagram which arrives in the next SECONDS."""
@@ -180,16 +212,18 @@ class Telemetry(unittest.TestCase):
 
     def test_a_frame_arrives_many_times_a_second(self) -> None:
         self.listener.receive(0.2)  # whatever was waiting
-        frames = [
-            args
-            for address, args in self.listener.receive(1.0)
-            if address == "/extempore/frame"
-        ]
-        # thirty a second, but a macOS CI runner wakes the thread so late
-        # that it sends well under ten
-        self.assertGreater(len(frames), 3)
-        self.assertLess(len(frames), 45)
+        frames = arguments_to(
+            "/extempore/frame",
+            self.listener.until(
+                lambda got: len(arguments_to("/extempore/frame", got)) >= 16
+            ),
+        )
         (rate,) = values(self.eval("*samplerate*"))
+        # thirty a second by the times they carry, but a macOS CI runner wakes
+        # the thread so late that it sends well under ten
+        seconds = (frames[-1][0] - frames[0][0]) / int(rate)
+        self.assertGreater(seconds, (len(frames) - 1) / 45)
+        self.assertLess(seconds, (len(frames) - 1) / 3)
         self.assertEqual({args[1] for args in frames}, {int(rate)})
         # the level's RMS and peak, and 64 bands, of silence
         self.assertEqual(frames[-1][2:], [-100.0] * 66)
@@ -197,8 +231,12 @@ class Telemetry(unittest.TestCase):
     def test_a_datagram_is_a_bundle_which_ends_with_a_frame(self) -> None:
         self.listener.receive(0.2)
         self.eval('(sys:telemetry-send "/test/with-a-frame" 1)')
-        datagrams = self.listener.datagrams(1.0)
-        self.assertGreater(len(datagrams), 2)
+        datagrams = self.listener.datagrams_until(
+            lambda got: (
+                arguments_to("/test/with-a-frame", got)
+                and len(arguments_to("/extempore/frame", got)) > 2
+            )
+        )
         seen = set()
         for data in datagrams:
             self.assertTrue(data.startswith(b"#bundle\0"))
@@ -216,7 +254,9 @@ class Telemetry(unittest.TestCase):
             """(dotimes (i 100)
                  (sys:telemetry-send "/test/many" i (make-string 1000 #\\a)))"""
         )
-        datagrams = self.listener.datagrams(0.5)
+        datagrams = self.listener.datagrams_until(
+            lambda got: [99] in [args[:1] for args in arguments_to("/test/many", got)]
+        )
         numbers = [
             osc(message)[1][0]
             for data in datagrams
@@ -563,15 +603,18 @@ class Events(unittest.TestCase):
         # three notes to two beats, the last held for the fourth step
         self.eval("(begin (:> telemetry-pat 2 0 (begin #t) '(60 63 67 |)) #t)")
         (beat,) = self.eval("(inexact->exact (round (*metro* 'dur 1)))")
-        events = [
-            args
-            for address, args in self.listener.receive(3.0)
-            if address == "/extempore/event"
-        ]
+        events = arguments_to(
+            "/extempore/event",
+            self.listener.until(
+                lambda got: (
+                    {args[-1] for args in arguments_to("/extempore/event", got)}
+                    >= {60, 63, 67}
+                )
+            ),
+        )
         self.eval("(begin (:| telemetry-pat 2 0 (begin #t) '(60 63 67 |)) #t)")
         # nothing but the pattern's notes: not the callbacks which run it
         self.assertEqual({name for name, *_ in events}, {"telemetry-pat"})
-        self.assertGreaterEqual(len(events), 3)
         step = int(beat) // 2
         # each note's pitch is the event's one argument
         lengths = {pitch: length for _name, _start, length, pitch in events}
@@ -612,9 +655,14 @@ class StudioEvents(unittest.TestCase):
             )
             self.assertEqual(error_messages(replies), [])
             (rate,) = values(c.request(op="eval", code="*samplerate*"))
-        messages = self.listener.receive(3.0)
-        events = [args for address, args in messages if address == "/extempore/event"]
-        times = [args[0] for address, args in messages if address == "/extempore/frame"]
+        got = self.listener.until(
+            lambda got: (
+                {args[-1] for args in arguments_to("/extempore/event", got)}
+                >= {"bd", "sd"}
+            )
+        )
+        events = arguments_to("/extempore/event", got)
+        times = [args[0] for args in arguments_to("/extempore/frame", got)]
         with self.xtm.client() as c:
             c.request(op="eval", code="(stop-pattern 'beat)")
         # nothing but the pattern's: not the clock which plays it
@@ -687,11 +735,11 @@ class Display(unittest.TestCase):
         cls.xtm.stop()
         cls.listener.close()
 
-    def screen(self, width: int, height: int, seconds: float) -> list[str]:
-        """The display's last frame after SECONDS of telemetry, as lines of
-        text."""
+    def screen(self, width: int, height: int, enough) -> list[str]:
+        """The display's last frame once ENOUGH telemetry has arrived, as lines
+        of text."""
         state = self.display.State()
-        for data in self.listener.datagrams(seconds):
+        for data in self.listener.datagrams_until(enough):
             for address, args in self.display.osc_packet(data):
                 self.display.apply(state, address, args)
                 if address == "/extempore/frame":
@@ -715,7 +763,16 @@ class Display(unittest.TestCase):
                           'drawn)""",
             )
         self.assertEqual(error_messages(replies), [])
-        lines = self.screen(100, 24, 1.0)
+        lines = self.screen(
+            100,
+            24,
+            lambda got: (
+                [args[0] for args in arguments_to("/extempore/event", got)].count(
+                    "telemetry-loop"
+                )
+                >= 5
+            ),
+        )
         lanes = [
             line for line in lines if line.startswith(("telemetry-loop", "section"))
         ]
