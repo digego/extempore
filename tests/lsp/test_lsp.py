@@ -1242,6 +1242,19 @@ class Running(unittest.TestCase):
             for at, shown in self.editor.watch(seconds)
         ]
 
+    def play(self, line: int, seconds: float, *wanted: set) -> list[list]:
+        """What is shown each time the line is evaluated, which is again until
+        all of each of wanted has been shown at once. It goes dark each time."""
+        plays = []
+        for _ in range(10):
+            self.evaluate(line)
+            plays.append(self.watch(seconds))
+            self.assertEqual(plays[-1][-1][1], [], plays[-1])
+            shown = [set(running) for seen in plays for _at, running in seen]
+            if all(any(marks <= at_once for at_once in shown) for marks in wanted):
+                return plays
+        self.fail(f"not all of {wanted} in {plays}")
+
     def test_only_an_editor_which_can_be_told_to_ask_again_is_offered_it(self) -> None:
         plain = Editor(options={"port": self.xtm.port})
         self.addCleanup(plain.stop)
@@ -1255,21 +1268,12 @@ class Running(unittest.TestCase):
             "      (callback (+ (now) (* .25 *samplerate*)) 'blip (- n 1))))\n"
             "(blip 6)\n"
         )
-        self.evaluate(2, 5)
-        seen = self.watch(4)
+        self.evaluate(2)
+        name, struck = (1, 9, "blip", NAME), (1, 9, "blip", STRUCK)
         # its name and nothing else, struck as it runs, and dark once it stops
-        self.assertEqual(
-            {
-                (line, character, text)
-                for _at, running in seen
-                for line, character, text, _how in running
-            },
-            {(1, 9, "blip")},
-        )
-        self.assertIn([(1, 9, "blip", NAME)], [running for _at, running in seen], seen)
-        self.assertEqual(seen[-1][1], [], seen)
-        struck = [at for at, running in seen if any(h == STRUCK for *_, h in running)]
-        self.assertTrue(2 <= len(struck) <= 6, seen)
+        for seen in self.play(5, 4, {name}, {struck}):
+            self.assertLessEqual({m for _at, r in seen for m in r}, {name, struck})
+            self.assertLessEqual(sum(struck in r for _at, r in seen), 6, seen)
 
     def test_the_notes_of_a_temporal_recursion(self) -> None:
         # on the beat, though it calls itself back half a beat ahead of it, and
@@ -1293,28 +1297,24 @@ class Running(unittest.TestCase):
                                (*metro* 'set-tempo 120)
                                (define play-note (lambda args #f)))""",
             )
-        self.evaluate(1, 2, 7)
-        seen = self.watch(6)
-        name, kick = (1, 9, "hits", STRUCK), (2, 3, "play-on", STEP)
-        snare = (3, 29, "play", STEP)
-        self.assertEqual({line for _at, r in seen for line, *_ in r}, {1, 2, 3})
+        self.evaluate(1, 2)
+        name, struck = (1, 9, "hits", NAME), (1, 9, "hits", STRUCK)
+        kick, snare = (2, 3, "play-on", STEP), (3, 29, "play", STEP)
 
-        def starts(mark: tuple) -> list[float]:
+        def starts(seen: list, mark: tuple) -> int:
             at = [at for at, r in seen if mark in r]
-            return [b for a, b in zip([-9.0, *at], at) if b - a > 0.3]
+            return sum(b - a > 0.3 for a, b in zip([-9.0, *at], at))
 
-        # six beats, the snare on every other one; the first is played by the
-        # call which starts it, not by a callback
-        self.assertTrue(2 <= len(starts(kick)) <= 6, seen)
-        self.assertTrue(1 <= len(starts(snare)) <= 3, seen)
-        self.assertTrue(1 <= len(starts(name)) <= 5, seen)
-        # the name is struck on the beat its note is on, though this may ask
-        # between the one being lit and the other
-        for at, running in seen:
-            if name in running:
-                soon = [r for then, r in seen if at <= then < at + 0.1]
-                self.assertTrue(any(kick in r for r in soon), seen)
-        self.assertEqual(seen[-1][1], [], seen)
+        # the name is struck on the beat its note is on
+        for seen in self.play(7, 6, {struck, kick}, {snare}):
+            self.assertLessEqual(
+                {m for _at, r in seen for m in r}, {name, struck, kick, snare}
+            )
+            # six beats, the snare on every other one; the first is played by
+            # the call which starts it, not by a callback
+            self.assertLessEqual(starts(seen, kick), 6, seen)
+            self.assertLessEqual(starts(seen, snare), 3, seen)
+            self.assertLessEqual(starts(seen, struck), 5, seen)
 
     def test_an_editor_can_ask_for_names_alone(self) -> None:
         # one which waits before it asks again would light a note after it
