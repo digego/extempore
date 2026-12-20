@@ -30,8 +30,12 @@ and read `docs/src/content/docs/guides/studio.md` in the Extempore checkout.
   keep each under ten seconds, and queue no more than a phrase or two ahead.
 - **Don't hold up their evals.** `track` is safe while music plays. Ask before
   anything else which compiles xtlang or loads a library.
-- **Leave a piece which plays again.** Add a new section as new forms at the end.
-  Finish with a form such as `(at-next 4 (hush))`, not by emptying the parts.
+- **Keep the set to one screen.** The buffer is the music as it is now. Change a
+  form where it stands before adding one, delete what has stopped, and write
+  tersely. A part plays on after its form is deleted, so stop it first. One
+  screen is 40 lines, unless you're told how many the editor shows.
+- **Leave a piece which plays again.** Finish with a form such as
+  `(at-next 4 (hush))`, not by emptying the parts.
 
 ## The buffer
 
@@ -45,11 +49,15 @@ SKILL/type.py set.xtm --send --append "$(cat <<'EOF'
 EOF
 )"
 SKILL/type.py set.xtm --send --old "'(bd sd)" --new "'(bd*2 sd)"
+SKILL/type.py set.xtm --old "(d2 (sound '(hh*8)))
+" --new ""                                      # delete a form, with its line
 ```
 
 `SKILL` is this skill's folder. `type.py` types the code in a word at a time, and
 `extempore buffer` takes the same options if it can't. `--old` is text which is
-in the buffer once. `--send` evaluates the forms which changed. Exit status 1
+in the buffer once. `--send` evaluates the forms which changed. The editor's
+cursor follows what you type, unless the person is typing; `--no-show` leaves it
+where it is. Exit status 1
 means the edit stopped or the code failed: print the buffer and work from what is
 there. Leave the person's own forms alone unless asked, and don't put back what
 they take out.
