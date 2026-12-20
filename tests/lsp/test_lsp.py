@@ -7,6 +7,7 @@ import json
 import os
 import queue
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -1713,13 +1714,16 @@ class Buffers(unittest.TestCase):
         self.assertEqual((status, out), (1, ""))
         self.assertIn("more than once: give more of it", err)
 
-    def type(self, *args: str, meanwhile=lambda text: None) -> tuple[int, str, list]:
+    def type(
+        self, *args: str, meanwhile=lambda text: None, unless: str = ""
+    ) -> tuple[int, str, list]:
         """Runs the jam skill's type.py: its status, what it said, and the buffer
         after each edit, with meanwhile called on it."""
         script = REPO / ".claude/skills/extempore-jam/type.py"
         environment = {
             **os.environ,
             "PATH": f"{BIN.parent}{os.pathsep}{os.environ['PATH']}",
+            "EXTEMPORE_SHOW_UNLESS": unless,
         }
         typist = subprocess.Popen(
             [
@@ -1769,6 +1773,17 @@ class Buffers(unittest.TestCase):
         status, out, seen = self.type("--no-show", "--append", "(list 1 2)")
         self.assertEqual(status, 0, out)
         self.assertEqual(self.shown(), [])
+
+    def test_the_cursor_follows_unless_a_command_says_not_to(self) -> None:
+        def exits(status: int) -> str:
+            return shlex.join([sys.executable, "-c", f"raise SystemExit({status})"])
+
+        status, out, seen = self.type("--append", "(list 1 2)", unless=exits(0))
+        self.assertEqual(status, 0, out)
+        self.assertEqual(self.shown(), [])
+        status, out, seen = self.type("--append", "(list 3 4)", unless=exits(1))
+        self.assertEqual(status, 0, out)
+        self.assertEqual(len(self.shown()), len(seen))
 
     def test_typing_replaces_only_what_differs(self) -> None:
         status, out, seen = self.type(

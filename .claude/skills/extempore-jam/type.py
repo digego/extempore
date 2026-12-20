@@ -11,11 +11,15 @@ person can type elsewhere in the buffer meanwhile. If they change the code which
 is being typed, it stops and leaves the rest to them (exit status 1).
 
 The editor's cursor follows the typing, which keeps it on the screen, unless the
-person has typed in the last few seconds. --no-show leaves the cursor alone.
+person has typed in the last few seconds. --no-show leaves the cursor alone, and
+so does a command in $EXTEMPORE_SHOW_UNLESS for as long as it succeeds: one which
+asks whether the person is in the editor, say.
 """
 
 import argparse
+import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -108,7 +112,9 @@ def moved(before: str, after: str, at: int, length: int) -> int:
 class Buffer:
     def __init__(self, file: str, options: list[str], show: bool) -> None:
         self.file, self.options = file, options
-        self.show = ["--show"] if show else []
+        self.show = show
+        self.unless = shlex.split(os.environ.get("EXTEMPORE_SHOW_UNLESS", ""))
+        self.asked, self.unwanted = float("-inf"), False
         self.text = self.read()
 
     def run(self, *args: str) -> subprocess.CompletedProcess[str]:
@@ -118,6 +124,13 @@ class Buffer:
             check=False,
             encoding="utf-8",
         )
+
+    def following(self) -> bool:
+        """Whether the editor's cursor is to follow the next edit."""
+        if self.show and self.unless and time.monotonic() - self.asked > 0.5:
+            asked = subprocess.run(self.unless, capture_output=True, check=False)
+            self.asked, self.unwanted = time.monotonic(), asked.returncode == 0
+        return self.show and not self.unwanted
 
     def read(self) -> str:
         result = self.run("buffer", self.file)
@@ -142,8 +155,9 @@ class Buffer:
                 )
             end = at + len(was)
             new = text[left:at] + now + text[end:right]
+            show = ["--show"] if self.following() else []
             result = self.run(
-                "buffer", self.file, "--old", text[left:right], "--new", new, *self.show
+                "buffer", self.file, "--old", text[left:right], "--new", new, *show
             )
             if result.returncode == 0:
                 self.text = text[:at] + now + text[end:]

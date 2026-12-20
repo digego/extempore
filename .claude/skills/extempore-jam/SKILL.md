@@ -56,8 +56,8 @@ SKILL/type.py set.xtm --old "(d2 (sound '(hh*8)))
 `SKILL` is this skill's folder. `type.py` types the code in a word at a time, and
 `extempore buffer` takes the same options if it can't. `--old` is text which is
 in the buffer once. `--send` evaluates the forms which changed. The editor's
-cursor follows what you type, unless the person is typing; `--no-show` leaves it
-where it is. Exit status 1
+cursor follows what you type, unless the person is working in the editor;
+`--no-show` leaves it where it is. Exit status 1
 means the edit stopped or the code failed: print the buffer and work from what is
 there. Leave the person's own forms alone unless asked, and don't put back what
 they take out.
