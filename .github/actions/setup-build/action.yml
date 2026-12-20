@@ -33,15 +33,26 @@ runs:
 
     # The pinned version lives in CMakeLists.txt; deriving it here keeps the
     # cache key from going stale (and silently useless) after a version bump.
-    # On Windows the key also carries the MSVC toolset version: cl rejects
-    # precompiled headers from another version, and Ninja doesn't rebuild them
-    # when a runner image update changes the compiler.
+    # On Windows the key also carries cl's exact version: cl rejects precompiled
+    # headers from another build of itself, and Ninja doesn't rebuild them when a
+    # runner image update changes the compiler. VCToolsVersion won't do, since an
+    # update can change cl and leave the toolset's version alone.
     - name: Resolve pinned LLVM version
       shell: bash
       run: |
         version=$(sed -n 's/^set(DEP_LLVM_VERSION "\(.*\)")/\1/p' CMakeLists.txt)
         echo "LLVM_VERSION=$version" >> "$GITHUB_ENV"
-        echo "LLVM_CACHE_VERSION=$version-v8${VCToolsVersion:+-msvc$VCToolsVersion}" >> "$GITHUB_ENV"
+        cache_version="$version-v8"
+        if [ "$RUNNER_OS" = Windows ]; then
+          banner=$(cl 2>&1 || true)
+          cl_version=$(sed -nE 's/.*Compiler Version ([0-9.]+).*/\1/p' <<< "$banner")
+          if [ -z "$cl_version" ]; then
+            echo "::error::no compiler version in cl's output: $banner"
+            exit 1
+          fi
+          cache_version+="-cl$cl_version"
+        fi
+        echo "LLVM_CACHE_VERSION=$cache_version" >> "$GITHUB_ENV"
 
     # The source tarball is ~140 MB and configure downloads it again anyway, so
     # keep it out of the cache. The cached objects stay valid because the
