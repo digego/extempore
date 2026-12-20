@@ -172,7 +172,8 @@ The language server offers the extempore the editor's buffers, and
 [`extempore buffer`](/guides/nrepl/#from-the-command-line) reads and edits them
 from outside. An edit reaches the editor as a `workspace/applyEdit` request,
 against the document's version where the editor takes versioned edits, so one
-which arrives after the buffer has changed is refused.
+which arrives after the buffer has changed is refused. For `--show` the cursor
+is moved with a `window/showDocument` request for the edit's place.
 
 An editor which can only run a shell command can use
 [`extempore send`](/guides/nrepl/#from-the-command-line): pipe the selection to

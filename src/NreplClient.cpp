@@ -460,6 +460,9 @@ int buffer(const Target& To, const BufferOptions& Options) {
         msg["old"] = Value(*Options.old);
         msg["new"] = Value(Options.replacement);
     }
+    if (Options.show) {
+        msg["show"] = Value(std::int64_t(1));
+    }
     int status = 0;
     const auto reply = askEditor(conn, std::move(msg), status);
     if (!reply) {

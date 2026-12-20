@@ -34,6 +34,7 @@ class Editor:
         utf8: bool = False,
         name: str | None = None,
         edits: bool = False,
+        shows: bool = False,
         hints: bool = False,
         running: bool = False,
     ):
@@ -56,6 +57,8 @@ class Editor:
                 "applyEdit": True,
                 "workspaceEdit": {"documentChanges": True},
             }
+        if shows:
+            capabilities["window"] = {"showDocument": {"support": True}}
         if hints:
             capabilities.setdefault("workspace", {})["inlayHint"] = {
                 "refreshSupport": True
@@ -1546,7 +1549,9 @@ class Buffers(unittest.TestCase):
 
     def editing(self, path: Path, name: str, edits: bool) -> Editor:
         """An editor with SET open as path, which the extempore knows of."""
-        editor = Editor(options={"port": self.xtm.port}, name=name, edits=edits)
+        editor = Editor(
+            options={"port": self.xtm.port}, name=name, edits=edits, shows=edits
+        )
         self.addCleanup(editor.stop)
         before = self.editors().count(name)
         editor.open(SET, path.as_uri())
@@ -1591,6 +1596,27 @@ class Buffers(unittest.TestCase):
             ]
         return value
 
+    def shown(self) -> list[tuple[int, int]]:
+        """Where the editor has been asked to put its cursor since the last
+        call: line and character."""
+        # its answer comes after everything the server has sent so far
+        self.editor.marks(self.uri)
+        asked = [
+            m for m in self.editor.kept if m.get("method") == "window/showDocument"
+        ]
+        self.editor.kept = [m for m in self.editor.kept if m not in asked]
+        for message in asked:
+            self.assertEqual(message["params"]["uri"], self.uri)
+            selection = message["params"]["selection"]
+            self.assertEqual(selection["start"], selection["end"])
+        return [
+            (
+                m["params"]["selection"]["start"]["line"],
+                m["params"]["selection"]["start"]["character"],
+            )
+            for m in asked
+        ]
+
     def test_it_prints_the_buffer_and_not_the_file(self) -> None:
         self.assertEqual(self.buffer(), (0, SET, ""))
         self.editor.change(SET + "(unsaved)\n", self.uri)
@@ -1625,6 +1651,23 @@ class Buffers(unittest.TestCase):
             self.assertEqual(ends, [{"line": 1, "character": c} for c in at], new)
             self.assertEqual(edit["newText"], text)
             self.assertIn(new, self.editor.text)
+
+    def test_show_moves_the_cursor_to_the_end_of_what_differs(self) -> None:
+        self.buffer("--old", "tempo 120", "--new", "tempo 120", edits=True)
+        self.assertEqual(self.shown(), [])
+        self.buffer("--old", "tempo 120", "--new", "tempo 140", "--show", edits=True)
+        self.assertEqual(self.shown(), [(1, 16)])
+        self.buffer("--old", "\n  (* x 2)", "--new", " x", "--show", edits=True)
+        self.assertEqual(self.shown(), [(3, 20)])
+        # the end of the text itself, and not of the blank line after it
+        self.buffer("--append", "(define added\n  1)", "--show", edits=True)
+        self.assertEqual(self.shown(), [(6, 4)])
+
+    def test_show_leaves_the_cursor_of_someone_who_is_typing(self) -> None:
+        self.editor.change(SET + "(define mine", self.uri)
+        self.buffer("--old", "tempo 120", "--new", "tempo 140", "--show", edits=True)
+        self.assertIn("(define tempo 140)", self.editor.text)
+        self.assertEqual(self.shown(), [])
 
     def test_text_is_appended_after_a_blank_line(self) -> None:
         done = self.buffer("--append", "(define added\n  1)", edits=True)
@@ -1714,6 +1757,19 @@ class Buffers(unittest.TestCase):
             self.assertEqual(self.value(f"(begin '({text}\n) 'read)"), "read")
         self.assertEqual(self.value("(typed 3)"), '(3 "a )" (1 2))')
 
+    def test_the_cursor_follows_the_typing(self) -> None:
+        code = "(define (typed x)\n  (list x 1 2))"
+        status, out, seen = self.type("--speed", "200", "--append", code)
+        self.assertEqual(status, 0, out)
+        shown = self.shown()
+        self.assertEqual(len(shown), len(seen))
+        self.assertEqual(shown, sorted(shown))
+        # after the bracket which opens it, and then the last word typed
+        self.assertEqual((shown[0], shown[-1]), ((6, 2), (7, 13)))
+        status, out, seen = self.type("--no-show", "--append", "(list 1 2)")
+        self.assertEqual(status, 0, out)
+        self.assertEqual(self.shown(), [])
+
     def test_typing_replaces_only_what_differs(self) -> None:
         status, out, seen = self.type(
             "--send", "--old", "(* x 2)", "--new", "(* x (+ 1 2))"
@@ -1721,6 +1777,13 @@ class Buffers(unittest.TestCase):
         self.assertEqual((status, out), (0, f"edited {self.path}:5\ndouble\n"))
         self.assertEqual(seen[0], SET.replace("(* x 2)", "(* x ())"))
         self.assertEqual(self.value("(double 2)"), "6")
+
+    def test_typing_deletes_a_form(self) -> None:
+        status, out, _ = self.type(
+            "--send", "--old", "(define tempo 120)\n\n", "--new", ""
+        )
+        self.assertEqual((status, out), (0, f"edited {self.path}:2\n"))
+        self.assertEqual(self.editor.text, SET.replace("(define tempo 120)\n\n", ""))
 
     def test_typing_goes_on_around_the_persons_own(self) -> None:
         def person(text: str) -> None:

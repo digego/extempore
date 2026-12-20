@@ -302,10 +302,16 @@ struct Query {
 struct Edit {
     std::shared_ptr<struct Link> link;
     std::int64_t number = 0;  // the request's
-    std::string text;         // the buffer with the edit made
-    std::size_t begin = 0;    // where the new text is in it
+    std::string uri;
+    std::string text;       // the buffer with the edit made
+    std::size_t begin = 0;  // where the new text is in it
     std::size_t end = 0;
+    // where what differs ends, if the editor is to move its cursor there
+    std::optional<std::size_t> show;
 };
+
+// How long after a change of its user's own a buffer's cursor is left alone.
+constexpr std::chrono::seconds TYPING_PAUSE{5};
 
 // The connection to an extempore, and the thread reading from it.
 struct Link {
@@ -502,6 +508,13 @@ class Server {
                 found->second.text = std::string(change->getString("text").value_or(""));
             }
             found->second.version = document->getInteger("version");
+            // any change but an edit of ours is the editor's user typing
+            const std::string& text = found->second.text;
+            if (text != m_edited && std::ranges::none_of(m_edits, [&](const auto& Entry) {
+                    return Entry.second.text == text;
+                })) {
+                m_typed = std::chrono::steady_clock::now();
+            }
             changed(uri, found->second, false);
         } else if (Method == "textDocument/didSave") {
             const auto found = m_documents.find(uri);
@@ -556,6 +569,10 @@ class Server {
                 m_refreshHints = hints && hints->getBoolean("refreshSupport").value_or(false);
                 const json::Object* tokens = workspace->getObject("semanticTokens");
                 m_showsRunning = tokens && tokens->getBoolean("refreshSupport").value_or(false);
+            }
+            if (const json::Object* window = capabilities->getObject("window")) {
+                const json::Object* show = window->getObject("showDocument");
+                m_showDocument = show && show->getBoolean("support").value_or(false);
             }
             if (const json::Object* general = capabilities->getObject("general")) {
                 if (const json::Array* encodings = general->getArray("positionEncodings")) {
@@ -1949,8 +1966,16 @@ class Server {
         const std::string id = "extempore/edit/" + std::to_string(++m_editsAsked);
         std::string text = doc.text;
         text.replace(begin, end - begin, replacement);
-        m_edits.emplace(
-            id, Edit{Link_, number->integer, std::move(text), begin, begin + replacement.size()});
+        const std::size_t newEnd = begin + replacement.size();
+        std::optional<std::size_t> show;
+        if (bencode::find(Message, "show")) {
+            // the end of what differs, before any space it ends with
+            const std::string_view differs = now.substr(same, now.size() - same - skip);
+            const std::size_t last = differs.find_last_not_of(" \t\r\n");
+            show = begin + same + (last == std::string_view::npos ? 0 : last + 1);
+        }
+        m_edits.emplace(id,
+                        Edit{Link_, number->integer, uri, std::move(text), begin, newEnd, show});
         write(json::Object{
             {"id", id},
             {"method", "workspace/applyEdit"},
@@ -1970,6 +1995,20 @@ class Server {
                             {"extempore/buffer", bencode::Value(edit.number)}};
         const json::Object* result = Response.getObject("result");
         if (result && result->getBoolean("applied").value_or(false)) {
+            // The cursor goes to the edit, which scrolls it into view. A user
+            // who is typing keeps the cursor, or their next key would land in
+            // the edit.
+            const bool typing =
+                m_typed && std::chrono::steady_clock::now() - *m_typed < TYPING_PAUSE;
+            if (edit.show && m_showDocument && !typing) {
+                write(json::Object{
+                    {"id", "extempore/show/" + std::to_string(++m_editsAsked)},
+                    {"method", "window/showDocument"},
+                    {"params",
+                     json::Object{{"uri", edit.uri},
+                                  {"selection", rangeIn(edit.text, *edit.show, *edit.show)}}}});
+            }
+            m_edited = edit.text;
             reply["text"] = bencode::Value(edit.text);
             reply["begin"] = bencode::Value(std::int64_t(edit.begin));
             reply["end"] = bencode::Value(std::int64_t(edit.end));
@@ -2070,6 +2109,7 @@ class Server {
     bool m_utf8 = false;
     bool m_applyEdit = false;       // the editor makes edits we ask for,
     bool m_versionedEdits = false;  // and ones against a version of a document
+    bool m_showDocument = false;    // and moves its cursor where we ask
     bool m_refreshHints = false;    // and asks again for its hints if told to
     bool m_evalResults = false;
     bool m_shutdown = false;
@@ -2085,6 +2125,9 @@ class Server {
     std::condition_variable m_wake;  // a file was opened
     std::map<std::string, Edit, std::less<>> m_edits;  // by the id of our request
     std::int64_t m_editsAsked = 0;
+    std::optional<std::string> m_edited;  // a buffer as our last edit left it
+    // when the editor's user last changed a buffer
+    std::optional<std::chrono::steady_clock::time_point> m_typed;
     std::int64_t m_refreshes = 0;
 
     // --- what is running

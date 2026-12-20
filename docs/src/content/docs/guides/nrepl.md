@@ -77,7 +77,9 @@ It asks the editor, through the editor's
 the buffer itself: beside whatever is being typed there, as a step of the
 editor's undo history, and saved when the editor next saves. `--old` is text
 which is in the buffer once, and `--append` adds a form after a blank line at
-the end. `--send` then evaluates the top-level forms the new text is in.
+the end. `--show` moves the editor's cursor to the edit, which scrolls it into
+view, unless the editor's user has typed in the last few seconds. `--send` then
+evaluates the top-level forms the new text is in.
 `buffer` prints `edited FILE:LINES` for an edit; its exit status is 0, 1 if the
 edit wasn't made (the text isn't there once, or the buffer changed as the edit
 arrived: read it again) or what it sent failed, or 2 if no editor connected to
@@ -125,7 +127,8 @@ editors, as below.
 A client which holds buffers (an editor's language server) offers them with
 `extempore/editor` and a `name`. That request is never done: each
 `extempore/buffer` request another client sends (`file`, an absolute path;
-`action` `read`, or `edit` with `old` and `new`, or with `append`) comes to it
+`action` `read`, or `edit` with `old` and `new`, or with `append`, and `show` to
+have the cursor moved there) comes to it
 as a response to it, numbered in `extempore/buffer`. It answers with
 `extempore/buffer-reply` and that number: `not-open` if it hasn't the file, else
 whatever is to go back to the asker (`text`, and for an edit the `begin` and

@@ -174,6 +174,8 @@ const std::vector<Subcommand>& subcommands() {
              {"old", Kind::Text, "TEXT", "replace TEXT, which must be in the buffer once,"},
              {"new", Kind::Text, "TEXT", "with TEXT"},
              {"append", Kind::Text, "TEXT", "add TEXT at the end"},
+             {"show", Kind::Flag, "",
+              "move the editor's cursor to the edit, unless its user is typing"},
              {"send", Kind::Flag, "", "then evaluate the forms the new text is in"},
              {"process", Kind::Text, "NAME", "with --send: the Scheme process [primary]"},
              {"as", Kind::Text, "NAME",
@@ -627,6 +629,9 @@ Invocation parseCurrent(std::span<const std::string_view> Args) {
         }
         if (inv.has("send") && !inv.has("append") && !inv.has("old")) {
             return fail("--send needs an edit: --old and --new, or --append");
+        }
+        if (inv.has("show") && !inv.has("append") && !inv.has("old")) {
+            return fail("--show needs an edit: --old and --new, or --append");
         }
         break;
     case Command::Session:

@@ -9,6 +9,9 @@ small steps: a bracket is closed as it is opened, so the buffer can be read and
 evaluated at every one. --send evaluates the code once it is all there. The
 person can type elsewhere in the buffer meanwhile. If they change the code which
 is being typed, it stops and leaves the rest to them (exit status 1).
+
+The editor's cursor follows the typing, which keeps it on the screen, unless the
+person has typed in the last few seconds. --no-show leaves the cursor alone.
 """
 
 import argparse
@@ -103,8 +106,9 @@ def moved(before: str, after: str, at: int, length: int) -> int:
 
 
 class Buffer:
-    def __init__(self, file: str, options: list[str]) -> None:
+    def __init__(self, file: str, options: list[str], show: bool) -> None:
         self.file, self.options = file, options
+        self.show = ["--show"] if show else []
         self.text = self.read()
 
     def run(self, *args: str) -> subprocess.CompletedProcess[str]:
@@ -139,7 +143,7 @@ class Buffer:
             end = at + len(was)
             new = text[left:at] + now + text[end:right]
             result = self.run(
-                "buffer", self.file, "--old", text[left:right], "--new", new
+                "buffer", self.file, "--old", text[left:right], "--new", new, *self.show
             )
             if result.returncode == 0:
                 self.text = text[:at] + now + text[end:]
@@ -159,6 +163,12 @@ def main() -> int:
     parser.add_argument("--new", metavar="CODE", help="with this")
     parser.add_argument("--send", action="store_true", help="then evaluate it")
     parser.add_argument(
+        "--no-show",
+        dest="show",
+        action="store_false",
+        help="leave the editor's cursor where it is",
+    )
+    parser.add_argument(
         "--as", dest="name", default="claude", help="who the eval is from [%(default)s]"
     )
     parser.add_argument("--port", help="the extempore's nREPL port")
@@ -177,7 +187,7 @@ def main() -> int:
     ):
         parser.error("give --append, or --old and --new")
 
-    buffer = Buffer(args.file, ["--port", args.port] if args.port else [])
+    buffer = Buffer(args.file, ["--port", args.port] if args.port else [], args.show)
     if args.append is not None:
         new = args.append.strip()
         gap = (

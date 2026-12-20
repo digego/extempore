@@ -405,6 +405,7 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
             options.old = Inv.get("old");
             options.replacement = std::string(Inv.get("new").value_or(""));
             options.append = Inv.get("append");
+            options.show = Inv.has("show");
             options.send = Inv.has("send");
             status = nrepl::client::buffer(target, options);
         } else {

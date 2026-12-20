@@ -79,6 +79,7 @@ struct BufferOptions {
     std::optional<std::string> old;     // text to replace, which is there once,
     std::string replacement;            // and what with
     std::optional<std::string> append;  // text to add at the end
+    bool show = false;                  // move the editor's cursor to the edit
     bool send = false;                  // then evaluate the forms the new text is in
 };
 
