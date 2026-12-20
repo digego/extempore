@@ -595,6 +595,57 @@ class Events(unittest.TestCase):
             time.sleep(0.05)
         self.fail("the callback never ran")
 
+    def test_a_phrase_is_all_its_callbacks_and_notes_on_their_beats(self) -> None:
+        # what an editor lights as it plays: the language server is tested with
+        # such a phrase too, live (tests/lsp/test_lsp.py) and with a clock of
+        # the test's own (tests/cpp-unit/runningcode_test.cpp). A note is for
+        # editors alone, so it is sent here as an event. A callback is known to
+        # be ahead of its beat unless it runs late, here by 3/4 of a second.
+        (start,) = self.eval(
+            """(begin
+                 (sys:load "libs/core/instruments-scm.xtm")
+                 (*metro* 'set-tempo 60)
+                 (define kit 'a-drumkit)
+                 (define play-note (lambda args #f))
+                 (define telemetry-note-kept telemetry:note)
+                 (set! telemetry:note
+                       (lambda (form time lasts) (telemetry:event 'note time lasts form)))
+                 (define (hits beat dur n)
+                   (play kit 36 80 1/4)
+                   (if (= (modulo beat 2) 1) (play kit 38 80 (* .5 dur)))
+                   (if (> n 0)
+                       (callback (*metro* (+ beat (* .75 dur))) 'hits (+ beat dur) dur (- n 1))
+                       (telemetry:event 'end (*metro* beat) 0)))
+                 (let ((beat (+ 2 (*metro* 'get-beat 2))))
+                   (hits beat 1 5)
+                   (inexact->exact (round (*metro* beat)))))"""
+        )
+        got = self.listener.until(
+            lambda got: (
+                "end" in [args[0] for args in arguments_to("/extempore/event", got)]
+            )
+        )
+        self.eval(
+            "(begin (set! telemetry:note telemetry-note-kept) (*metro* 'set-tempo 120) #t)"
+        )
+        heard = [
+            (
+                arguments[0] if name == "note" else name,
+                round((at - int(start)) / self.rate, 3),
+                round(lasts / self.rate, 3),
+            )
+            for name, at, lasts, *arguments in arguments_to("/extempore/event", got)
+        ]
+        kick, snare = "(play kit 36 80 1/4)", "(play kit 38 80 (* 0.5 dur))"
+        expected = []
+        for n in range(6):
+            expected.append((kick, n, 0.25))
+            if n % 2 == 1:
+                expected.append((snare, n, 0.5))
+            # each call is heard of from the one before it
+            expected.append(("hits", n + 1, 0) if n < 5 else ("end", n, 0))
+        self.assertEqual(heard, expected)
+
     def test_the_pattern_language_sends_each_note_under_its_patterns_name(
         self,
     ) -> None:

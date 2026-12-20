@@ -120,6 +120,76 @@ TEST(RunningCode, ANoteLightsTheCallWhichPlaysIt) {
     EXPECT_FALSE(code.advance(START + 3s));
 }
 
+TEST(RunningCode, APhraseIsLitFromItsFirstNoteUntilItIsOver) {
+    const std::string text =
+        "(define (hits beat dur n)\n"
+        "  (play-on 'drums 36 80 1/4)\n"
+        "  (if (= (modulo beat 2) 1) (play kit 38 80 (* .5 dur)))\n"
+        "  (if (> n 0)\n"
+        "      (callback (*metro* (+ beat (* .5 dur))) 'hits (+ beat dur) dur (- n 1))))";
+    RunningCode code;
+    code.buffer(SET, text);
+    // each change to what is lit: when, and all that is
+    std::string changes;
+    const auto advance = [&](RunningCode::Time To) {
+        if (!code.advance(To)) {
+            return;
+        }
+        changes += std::to_string((To - START) / 1ms);
+        const std::string now = drawn(code, text);
+        for (const char* mark : {"[hits]", "{hits}", "<play-on>", "<play>"}) {
+            if (now.contains(mark)) {
+                changes += std::string(" ") + mark;
+            }
+        }
+        changes += "\n";
+    };
+    const auto playUntil = [&](RunningCode::Time Until) {
+        for (auto next = code.next(); next && *next < Until; next = code.next()) {
+            advance(*next);
+        }
+    };
+    // six beats of half a second, the snare on every other one; each is heard of
+    // half a beat ahead, with the call which is to play the next
+    for (int n = 0; n < 6; ++n) {
+        const auto beat = START + n * 500ms;
+        playUntil(beat - 250ms);
+        code.hear("", beat, 125ms, {{"play-on drums 36 80 1/4", 0}});
+        if (n % 2 == 1) {
+            code.hear("", beat, 250ms, {{"play kit 38 80 * 0.5 dur", 0}});
+        }
+        if (n < 5) {
+            code.hear("hits", beat + 500ms, 0s, {});
+        }
+        advance(beat - 250ms);
+    }
+    playUntil(START + 1h);
+    // the first beat is played by the call which starts it, so isn't struck
+    EXPECT_EQ(changes, "-250 [hits]\n"
+                       "0 [hits] <play-on>\n"
+                       "100 [hits]\n"
+                       "500 {hits} <play-on> <play>\n"
+                       "590 [hits] <play-on> <play>\n"
+                       "600 [hits] <play>\n"
+                       "700 [hits]\n"
+                       "1000 {hits} <play-on>\n"
+                       "1090 [hits] <play-on>\n"
+                       "1100 [hits]\n"
+                       "1500 {hits} <play-on> <play>\n"
+                       "1590 [hits] <play-on> <play>\n"
+                       "1600 [hits] <play>\n"
+                       "1700 [hits]\n"
+                       "2000 {hits} <play-on>\n"
+                       "2090 [hits] <play-on>\n"
+                       "2100 [hits]\n"
+                       "2500 {hits} <play-on> <play>\n"
+                       "2590 [hits] <play-on> <play>\n"
+                       "2600 [hits] <play>\n"
+                       "2700 [hits]\n"
+                       "3500\n");
+    EXPECT_EQ(drawn(code, text), text);
+}
+
 TEST(RunningCode, ASlowLoopIsStillRunningBetweenTimes) {
     const std::string text = "(define (pad beat) beat)";
     RunningCode code;
