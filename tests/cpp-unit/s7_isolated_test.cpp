@@ -1,0 +1,289 @@
+#include <gtest/gtest.h>
+
+#include <cstring>
+#include <string>
+
+#include "s7.h"
+
+// s7_run_isolated (src/s7.c), which runs one evaluation in the middle of
+// another. It is how a callback runs while the xtlang compiler is busy.
+
+namespace {
+
+s7_pointer sEmptyPort = nullptr;
+bool sStop = false;
+
+// (isolated thunk): call thunk through s7_run_isolated. The input port is an
+// empty one, as it is for Extempore's callbacks.
+s7_pointer isolated(s7_scheme* sc, s7_pointer args) {
+    struct Call {
+        s7_scheme* sc;
+        s7_pointer thunk;
+    } call{sc, s7_car(args)};
+    s7_run_isolated(
+        sc,
+        [](void* Context) {
+            const auto* c = static_cast<const Call*>(Context);
+            s7_set_current_input_port(c->sc, sEmptyPort);
+            s7_call(c->sc, c->thunk, s7_nil(c->sc));
+        },
+        &call);
+    return s7_unspecified(sc);
+}
+
+// (stop): end the current evaluation, as the time limit and an interrupt do.
+s7_pointer stop(s7_scheme* sc, s7_pointer) {
+    sStop = true;
+    return s7_unspecified(sc);
+}
+
+void stopHook(s7_scheme*, bool* Quit) {
+    *Quit = sStop;
+    sStop = false;
+}
+
+class Isolated : public ::testing::Test {
+  protected:
+    s7_scheme* sc = s7_init();
+    s7_pointer errors = s7_open_output_string(sc);
+
+    void SetUp() override {
+        sEmptyPort = s7_open_input_string(sc, "");
+        s7_gc_protect(sc, sEmptyPort);
+        s7_gc_protect(sc, errors);
+        s7_set_current_input_port(sc, sEmptyPort);
+        s7_set_current_error_port(sc, errors);
+        s7_define_variable(sc, "isolated",
+                           s7_make_function(sc, "isolated", isolated, 1, 0, false, ""));
+        s7_define_variable(sc, "stop", s7_make_function(sc, "stop", stop, 0, 0, false, ""));
+        load("(define notes ())"
+             "(define (note x) (set! notes (cons x notes)))"
+             "(define k #f)"
+             "(define seen #f)"
+             "(define x 1)"
+             "(define y 'y)");
+    }
+    void TearDown() override {
+        s7_set_begin_hook(sc, nullptr);
+        s7_free(sc);
+    }
+
+    // What Code's value is written as.
+    std::string eval(const char* Code) {
+        s7_pointer value = s7_eval_c_string(sc, Code);
+        return s7_string(s7_object_to_string(sc, value, true));
+    }
+    // Evaluate Code's forms one at a time, each read when the one before it has
+    // finished, as for a file.
+    void load(const char* Code) {
+        s7_load_c_string(sc, Code, s7_int(std::strlen(Code)));
+    }
+    std::string errorText() {
+        return s7_get_output_string(sc, errors);
+    }
+};
+
+}  // namespace
+
+TEST_F(Isolated, TheEvaluationAroundItCarriesOn) {
+    EXPECT_EQ(eval("(let ((a 1) (b (list 1 2 3)))"
+                   "  (isolated (lambda ()"
+                   "    (do ((i 0 (+ i 1))) ((= i 100)) (set! x (+ x 1)))))"
+                   "  (list a b x))"),
+              "(1 (1 2 3) 101)");
+}
+
+TEST_F(Isolated, OneInsideAnother) {
+    EXPECT_EQ(eval("(begin (isolated (lambda ()"
+                   "         (note 1) (isolated (lambda () (note 2))) (note 3)))"
+                   "       (note 4)"
+                   "       (reverse notes))"),
+              "(1 2 3 4)");
+}
+
+TEST_F(Isolated, AnUncaughtErrorEndsOnlyIt) {
+    EXPECT_EQ(eval("(begin (catch #t"
+                   "         (lambda ()"
+                   "           (isolated (lambda () (error 'oops \"in the middle\") (note 'no)))"
+                   "           (note 'after))"
+                   "         (lambda args (note 'caught)))"
+                   "       notes)"),
+              "(after)");
+    EXPECT_NE(errorText().find("in the middle"), std::string::npos) << errorText();
+}
+
+TEST_F(Isolated, AnErrorAfterItIsCaughtAsUsual) {
+    EXPECT_EQ(
+        eval(
+            "(catch 'oops"
+            "  (lambda ()"
+            "    (isolated (lambda () (catch #t (lambda () (error 'inner)) (lambda a (note 'in)))))"
+            "    (error 'oops 1 2))"
+            "  (lambda (type info) (list type info notes)))"),
+        "(oops (1 2) (in))");
+}
+
+TEST_F(Isolated, AContinuationFromBeforeItEndsOnlyIt) {
+    load("(call/cc (lambda (c) (set! k c)))");
+    EXPECT_EQ(eval("(begin (isolated (lambda () (note 'in) (k 1) (note 'no)))"
+                   "       (note 'after)"
+                   "       notes)"),
+              "(after in)");
+}
+
+TEST_F(Isolated, AContinuationFromInsideItCanBeResumedInAnother) {
+    EXPECT_EQ(eval("(begin (isolated (lambda ()"
+                   "         (note (call/cc (lambda (c) (set! k c) 'first)))))"
+                   "       (isolated (lambda () (k 'second) (note 'no)))"
+                   "       (note 'after)"
+                   "       (reverse notes))"),
+              "(first second after)");
+}
+
+// The dynamic-wind around it isn't left, so its last function doesn't run.
+TEST_F(Isolated, LeavingItDoesNotUnwindTheEvaluationAroundIt) {
+    load("(call/cc (lambda (c) (set! k c)))");
+    EXPECT_EQ(eval("(begin (dynamic-wind"
+                   "         (lambda () (note 'before))"
+                   "         (lambda () (isolated (lambda () (k 1))) (note 'during))"
+                   "         (lambda () (note 'last)))"
+                   "       (reverse notes))"),
+              "(before during last)");
+}
+
+TEST_F(Isolated, EitherStackCanGrow) {
+    load("(define (deep n thunk)"
+         "  (if (= n 0) (begin (thunk) 0) (+ 1 (deep (- n 1) thunk))))");
+    EXPECT_EQ(eval("(let ((outer (deep 50000 (lambda ()"
+                   "               (isolated (lambda ()"
+                   "                 (set! seen (deep 60000 (lambda () #f)))))))))"
+                   "  (list outer seen))"),
+              "(50000 60000)");
+}
+
+// It has to make room for the continuation's stack, which is deeper than its own.
+TEST_F(Isolated, AContinuationFromADeeperStack) {
+    load("(define result #f)"
+         "(define (deep n)"
+         "  (if (= n 0) (call/cc (lambda (c) (set! k c) 0)) (+ 1 (deep (- n 1)))))"
+         "(set! result (deep 50000))");
+    EXPECT_EQ(eval("(let ((first result))"
+                   "  (isolated (lambda () (k 7)))"
+                   "  (list first result))"),
+              "(50000 50007)");
+}
+
+// The operators of calls whose arguments are being evaluated are on a stack of
+// their own, which calling a continuation overwrites.
+TEST_F(Isolated, OperatorsWaitingForTheirArgumentsAreKept) {
+    load("(define (pick f) f)"
+         "((pick +) 1 (call/cc (lambda (c) (set! k c) 1)) 1)");
+    EXPECT_EQ(eval("((pick *) 2 (begin (isolated (lambda () (k 1))) 3)"
+                   "  ((pick -) 10 (begin (isolated (lambda () (k 1))) 4)))"),
+              "36");
+}
+
+// A continuation from the top level of a load goes on to read the next form,
+// which must not come from the file around the isolated evaluation.
+TEST_F(Isolated, TheFileBeingLoadedIsNotRead) {
+    load("(call/cc (lambda (c) (set! k c)))");
+    load("(define returned #f)"
+         "(begin (isolated (lambda () (note 'in) (k 1) (note 'no))) (set! returned #t))"
+         "(note returned)"
+         "(note 'end)");
+    EXPECT_EQ(eval("(reverse notes)"), "(in #t end)");
+    EXPECT_EQ(s7_current_input_port(sc), sEmptyPort);
+}
+
+TEST_F(Isolated, ThePortsArePutBack) {
+    EXPECT_EQ(eval("(call-with-output-string (lambda (port)"
+                   "  (let-temporarily (((current-output-port) port))"
+                   "    (display 'a)"
+                   "    (isolated (lambda ()"
+                   "      (set-current-output-port #f) (set-current-error-port #f) (display 'b)))"
+                   "    (display 'c))))"),
+              "\"ac\"");
+    EXPECT_EQ(s7_current_error_port(sc), errors);
+}
+
+// It sees the values from outside a let-temporarily, and its own changes to
+// them are there afterwards.
+TEST_F(Isolated, LetTemporarilyIsUndone) {
+    // one binding inside another: s7 has different operations for constant
+    // values and for ones it has to evaluate
+    EXPECT_EQ(eval("(let-temporarily ((x 2) (y (begin (note 'evaluated) 'z)))"
+                   "  (let-temporarily ((x 3))"
+                   "    (isolated (lambda () (set! seen (list x y)) (set! x 10)))"
+                   "    (list x y)))"),
+              "(3 z)");
+    EXPECT_EQ(eval("(list seen x y)"), "((1 y) 10 y)");
+}
+
+TEST_F(Isolated, LetTemporarilyOfALocalVariable) {
+    EXPECT_EQ(eval("(let ((v 1))"
+                   "  (let-temporarily ((v (begin (note 'evaluated) 2)))"
+                   "    (isolated (lambda () (set! seen v) (set! v 7)))"
+                   "    (note v))"
+                   "  (list seen v notes))"),
+              "(1 7 (2 evaluated))");
+}
+
+// Partway through setting a let-temporarily's variables, whichever of them s7
+// sets first.
+TEST_F(Isolated, WhileLetTemporarilyIsSettingItsVariables) {
+    const char* const both[] = {
+        "(let-temporarily ((x (begin (isolated look) 2)) (y (begin 'z))) (list x y))",
+        "(let-temporarily ((y (begin 'z)) (x (begin (isolated look) 2))) (list x y))",
+        "(let-temporarily ((x (begin 2)) (y (begin (isolated look) 'z))) (list x y))",
+        "(let-temporarily ((y (begin (isolated look) 'z)) (x (begin 2))) (list x y))"};
+    load("(define (look) (set! seen (list x y)) (set! x 10))");
+    for (const char* code : both) {
+        load("(set! x 1)");
+        EXPECT_EQ(eval(code), "(2 z)") << code;
+        EXPECT_EQ(eval("(list seen x y)"), "((1 y) 10 y)") << code;
+    }
+}
+
+TEST_F(Isolated, LetTemporarilyLeftByAnError) {
+    EXPECT_EQ(eval("(catch #t"
+                   "  (lambda ()"
+                   "    (let-temporarily ((x 2) (y (begin 'z)))"
+                   "      (isolated (lambda () (set! x 10)))"
+                   "      (error 'oops)))"
+                   "  (lambda args (list x y)))"),
+              "(10 y)");
+}
+
+TEST_F(Isolated, NothingInUseIsCollected) {
+    EXPECT_EQ(
+        eval("(let loop ((i 0) (made ()))"
+             "  (if (= i 20)"
+             "      (list (length made) (apply + made))"
+             "      (loop (+ i 1)"
+             "            (append (list (string-length (string-append \"abc\" (number->string i))))"
+             "                    (begin"
+             "                      (isolated (lambda ()"
+             "                        (set! seen (make-list 10000 (make-string 10 #\\b)))"
+             "                        (gc)))"
+             "                      ())"
+             "                    made))))"),
+        "(20 90)");
+}
+
+// The time limit and an interrupt end the evaluation which is running, through
+// s7's begin hook.
+TEST_F(Isolated, StoppingItLeavesTheRest) {
+    s7_set_begin_hook(sc, stopHook);
+    load("(define (forever) (forever))"
+         "(note (let ((v 5)) (isolated (lambda () (stop) (forever))) v))"
+         "(note 'end)");
+    EXPECT_EQ(eval("(reverse notes)"), "(5 end)");
+    EXPECT_EQ(s7_current_input_port(sc), sEmptyPort);
+}
+
+TEST_F(Isolated, ManyInARow) {
+    EXPECT_EQ(eval("(begin (do ((i 0 (+ i 1))) ((= i 20000))"
+                   "         (isolated (lambda () (set! x (+ x 1)))))"
+                   "       x)"),
+              "20001");
+}

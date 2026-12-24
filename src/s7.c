@@ -1212,6 +1212,7 @@ struct s7_scheme {
   s7_pointer stack;                   /* stack is a vector */
   uint32_t stack_size;
   s7_pointer *stack_start, *stack_end, *stack_resize_trigger;
+  s7_pointer spare_stack;             /* for the next s7_run_isolated, or NULL [extempore-local] */
 
   s7_pointer *op_stack, *op_stack_now, *op_stack_end;
   uint32_t op_stack_size, max_stack_size;
@@ -7961,6 +7962,7 @@ static s7_int gc(s7_scheme *sc)
   gc_mark(sc->value);
 
   mark_stack_1(sc->stack, stack_top(sc));
+  if (sc->spare_stack) set_mark(sc->spare_stack); /* it holds nothing [extempore-local, see s7_run_isolated] */
   set_mark(current_input_port(sc));
   mark_input_port_stack(sc);
   set_mark(current_output_port(sc));
@@ -12895,6 +12897,11 @@ static void call_with_current_continuation(s7_scheme *sc)
 
   if (check_for_dynamic_winds(sc, cont))
     {
+      /* The continuation may be from a deeper stack than this one has room for,
+	 which can't happen while there is only one.
+	 [extempore-local change vs upstream s7; re-apply on s7 upgrade -- see
+	 s7_run_isolated] */
+      while (continuation_stack_top(cont) + Stack_Resize_Trigger > (s7_int)(sc->stack_size)) resize_stack(sc);
       /* make_room_for_cc_stack(sc); */ /* 28-May-21 */
       /* we push_stack sc->code before calling an embedded eval above, so sc->code should still be cont here, etc */
       if ((stack_has_pairs(continuation_stack(cont))) ||
@@ -56412,6 +56419,109 @@ s7_pointer s7_call_with_location(s7_scheme *sc, s7_pointer func, s7_pointer args
       sc->s7_call_line = -1;
     }
   return(result);
+}
+
+/* s7_run_isolated [extempore-local addition to s7; re-apply on s7 upgrade -- see
+ *   tests/nrepl/test_interleave.py]
+ */
+static void swap_let_temporarily(s7_scheme *sc, s7_int op_loc)
+{
+  /* if the frame at op_loc is a let-temporarily's, exchange each variable's value with the one the frame will restore */
+  const opcode_t op = stack_op(sc->stack, op_loc);
+  if (op == OP_LET_TEMP_UNWIND)                /* code: the slot, args: its old value */
+    {
+      const s7_pointer slot = stack_code(sc->stack, op_loc);
+      const s7_pointer value = slot_value(slot);
+      slot_set_value(slot, stack_args(sc->stack, op_loc));
+      stack_args(sc->stack, op_loc) = value;
+    }
+  else
+    if ((op == OP_LET_TEMP_DONE) || (op == OP_LET_TEMP_DONE1) || (op == OP_LET_TEMP_INIT2))
+      {
+	/* args: (settees-to-do all-settees old-values new-values), and a variable INIT2 hasn't reached has its old value still */
+	const s7_pointer args = stack_args(sc->stack, op_loc), let = stack_let(sc->stack, op_loc);
+	s7_pointer settees = (op == OP_LET_TEMP_INIT2) ? cadr(args) : car(args);
+	for (s7_pointer values = caddr(args); (is_pair(settees)) && (is_pair(values)); settees = cdr(settees), values = cdr(values))
+	  if (is_symbol(car(settees)))
+	    {
+	      const s7_pointer slot = lookup_slot_from(car(settees), let);
+	      if (is_slot(slot))
+		{
+		  const s7_pointer value = slot_value(slot);
+		  slot_set_value(slot, car(values));
+		  set_car(values, value);
+		}}}
+}
+
+void s7_run_isolated(s7_scheme *sc, void (*body)(void *context), void *context)
+{
+  const bool old_longjmp = sc->longjmp_ok;
+  const opcode_t old_op = sc->cur_op;
+  const int32_t op_stack_top = (int32_t)(sc->op_stack_now - sc->op_stack);
+  const uint32_t old_ports = sc->input_port_stack_loc;
+  const uint32_t old_size = sc->stack_size;
+  s7_pointer old_stack, op_stack;
+  s7_int old_stack_gc_loc;
+
+  check_stack_size(sc);
+  push_stack_direct(sc, OP_GC_PROTECT);        /* this sets cur_op */
+  push_stack(sc, OP_GC_PROTECT, current_error_port(sc), sc->cur_code);
+  push_stack(sc, OP_GC_PROTECT, current_output_port(sc), current_input_port(sc));
+  op_stack = copy_op_stack(sc);                /* a continuation called in body will overwrite it */
+  push_stack_no_code(sc, OP_GC_PROTECT, op_stack);
+  if (!sc->spare_stack)
+    {
+      sc->spare_stack = s7_make_vector(sc, Initial_Stack_Size);
+      set_full_type(sc->spare_stack, T_STACK);
+    }
+  for (s7_int op_loc = stack_top(sc) - 1; op_loc > 0; op_loc -= 4) /* the innermost first */
+    swap_let_temporarily(sc, op_loc);
+
+  old_stack = sc->stack;
+  temp_stack_top(old_stack) = stack_top(sc);   /* how much of it the GC marks */
+  old_stack_gc_loc = s7_gc_protect(sc, old_stack);
+  sc->stack = sc->spare_stack;
+  sc->spare_stack = NULL;
+  stack_clear_flags(sc->stack);
+  sc->stack_size = (uint32_t)vector_length(sc->stack);
+  sc->stack_start = stack_elements(sc->stack);
+  sc->stack_end = sc->stack_start;
+  sc->stack_resize_trigger = (s7_pointer *)(sc->stack_start + (sc->stack_size - Stack_Resize_Trigger));
+  sc->op_stack_now = sc->op_stack;
+  sc->longjmp_ok = false;                      /* s7_call passes an uncaught error on to its caller only if this is set */
+  set_curlet(sc, sc->rootlet);
+
+  body(context);
+
+  sc->longjmp_ok = old_longjmp;
+  sc->input_port_stack_loc = old_ports;
+  temp_stack_top(sc->stack) = 0;
+  sc->spare_stack = sc->stack;
+  sc->stack = old_stack;
+  s7_gc_unprotect_at(sc, old_stack_gc_loc);
+  sc->stack_size = old_size;
+  sc->stack_start = stack_elements(old_stack);
+  sc->stack_end = (s7_pointer *)(sc->stack_start + temp_stack_top(old_stack));
+  sc->stack_resize_trigger = (s7_pointer *)(sc->stack_start + (old_size - Stack_Resize_Trigger));
+  for (s7_int op_loc = 3; op_loc < stack_top(sc); op_loc += 4)
+    swap_let_temporarily(sc, op_loc);
+
+  unstack_gc_protect(sc);
+  op_stack = stack_end_args(sc);
+  while (op_stack_top >= (int32_t)(sc->op_stack_size)) resize_op_stack(sc); /* calling a continuation can shrink it */
+  for (int32_t i = 0; i < op_stack_top; i++) sc->op_stack[i] = vector_element(op_stack, i);
+  sc->op_stack_now = (s7_pointer *)(sc->op_stack + op_stack_top);
+  unstack_gc_protect(sc);
+  set_current_input_port(sc, stack_end_code(sc));
+  set_current_output_port(sc, stack_end_args(sc));
+  unstack_gc_protect(sc);
+  sc->cur_code = stack_end_code(sc);
+  set_current_error_port(sc, stack_end_args(sc));
+  unstack_gc_protect(sc);
+  sc->code = stack_end_code(sc);
+  set_curlet(sc, stack_end_let(sc));
+  sc->args = stack_end_args(sc);
+  sc->cur_op = old_op;
 }
 
 

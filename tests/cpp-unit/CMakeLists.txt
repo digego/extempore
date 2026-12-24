@@ -15,6 +15,7 @@ add_executable(extempore_cpp_unit
     formfinder_test.cpp
     runningcode_test.cpp
     formatter_test.cpp
+    s7_isolated_test.cpp
     ${CMAKE_SOURCE_DIR}/src/Bencode.cpp
     ${CMAKE_SOURCE_DIR}/src/CommandLine.cpp
     ${CMAKE_SOURCE_DIR}/src/FormFinder.cpp
@@ -25,7 +26,8 @@ add_executable(extempore_cpp_unit
     ${CMAKE_SOURCE_DIR}/src/RunningCode.cpp)
 
 target_link_libraries(extempore_cpp_unit PRIVATE
-    gtest_main)
+    gtest_main
+    s7_lib)
 
 if(WIN32)
     target_link_libraries(extempore_cpp_unit PRIVATE ws2_32)

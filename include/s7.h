@@ -668,6 +668,19 @@ s7_pointer s7_call_with_catch(s7_scheme *sc, s7_pointer tag, s7_pointer body, s7
    *   s7_call_with_catch(sc, tag, body, err) is equivalent to (catch tag body err).
    */
 
+void s7_run_isolated(s7_scheme *sc, void (*body)(void *context), void *context);
+
+  /* s7_run_isolated calls body(context), whose s7_calls can then run in the middle of the evaluation which called it
+   *   as they would between two evaluations.  They have a stack of their own, so an uncaught error, a continuation or
+   *   s7_quit ends body's evaluation and not the one around it.  They see the values that let-temporarily will restore
+   *   (a set! changes those), and the ports and the rest of the evaluator's state are put back afterwards.
+   *   body can change the current ports: s7 reads a continuation's next top-level form from the input port.
+   *
+   * The caller has to be a function s7 takes to be unsafe (made by s7_make_function, not s7_make_safe_function).
+   *   s7 keeps values it doesn't save here while it calls a safe one.
+   *   [extempore-local addition to s7]
+   */
+
 bool s7_is_dilambda(s7_pointer obj);
 s7_pointer s7_dilambda(s7_scheme *sc,
 		       const char *name,
