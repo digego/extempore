@@ -248,6 +248,25 @@ class Interleaving(Session):
             "(#f #t #t)",
         )
 
+    def test_a_callback_runs_where_xtlang_yields(self) -> None:
+        self.value("""
+            (bind-val il_raised i64 0)
+            (bind-func il_raise
+              (lambda ()
+                (let ((own:i64* (zalloc 100)) (i:i64 0))
+                  (dotimes (i 100) (pset! own i 7))
+                  (set! il_raised (pref own 50))
+                  void)))
+            (bind-func il_waits
+              (lambda (x:i64)
+                (let ((own:i64* (zalloc 100)) (end:double (+ (clock_clock) 20.0)))
+                  (pset! own 50 x)
+                  (while (and (= il_raised 0) (< (clock_clock) end))
+                    (sys_yield))
+                  (+ (* 100 il_raised) (pref own 50)))))""")
+        self.assertEqual(self.value("(begin (callback (now) (lambda () (il_raise))) (il_waits 5))"),
+                         "705")
+
     def test_an_interrupt_is_for_the_eval(self) -> None:
         session = self.client.request(op="clone")[0]["new-session"]
         self.value("""

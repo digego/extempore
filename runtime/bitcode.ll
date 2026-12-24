@@ -72,6 +72,7 @@ declare ptr @list_ref(ptr, i32, ptr)
 ; System functions
 declare ptr @sys_sharedir() nounwind
 declare ptr @sys_slurp_file(ptr) nounwind
+declare void @sys_yield() nounwind
 
 ; Standard C library functions
 declare ptr @malloc(i64) nounwind

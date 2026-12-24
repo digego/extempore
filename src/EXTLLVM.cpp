@@ -1160,6 +1160,14 @@ EXPORT int64_t thread_sleep(int64_t Secs, int64_t Nanosecs) {
     return 0;
 }
 
+// (sys:yield) for xtlang. Only a Scheme process's own thread has callbacks to
+// run: on any other this does nothing.
+EXPORT void sys_yield() {
+    if (auto* process = extemp::SchemeProcess::I()) {
+        process->yield();
+    }
+}
+
 namespace {
 
 // Runtime entry points generated code calls by name. They are defined in the
