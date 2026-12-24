@@ -227,6 +227,20 @@ class Exec(Scratch):
                         (lambda args (println 'caught)))""")
         self.assertEqual((p.returncode, p.stdout), (0, "caught\n"))
 
+    def test_a_sleep_in_a_loaded_file_holds_up_the_rest_of_it(self) -> None:
+        file = self.write(
+            "sleeps.xtm",
+            """(define start (now))
+(sys:sleep 4410)
+(println 'slept (> (- (now) start) 2205))
+""",
+        )
+        for load in ("load", "sys:load"):
+            with self.subTest(load):
+                p = run("exec", "--no-base", "-e", f"""
+                    (begin ({load} "{file}") (println 'after))""")
+                self.assertEqual(p.stdout, "slept #t\nafter\n")
+
     def test_quit_sets_the_status(self) -> None:
         self.assertEqual(run("exec", "--no-base", "-e", "(quit 7)").returncode, 7)
 

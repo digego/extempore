@@ -31,6 +31,12 @@
  (ipc:call "test-process" 'times-5 2)
  10)
 
+;; the results are in the order they arrived
+
+(define system-test-results (ipc:map '("test-process" "primary") 'times-5 '(2 3)))
+
+(xtmtest-result (sort! system-test-results <) '(10 15))
+
 ;; async version - should return true, mostly in here just to check
 ;; that it doesn't crash
 

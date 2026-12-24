@@ -802,39 +802,45 @@
 (define *sys:toplevel-continuation* '())
 (call/cc (lambda (k) (set! *sys:toplevel-continuation* k)))
 
+;; Put the calling code aside. It carries on from here when somebody calls the
+;; function which resume-later is given, with the value which that is called with
+;; (or #t). s7 goes on to read its next form from the current input port, which in
+;; a loaded file is the rest of the file: that waits as well.
+(define *sys:no-input* (open-input-string ""))
+
+(define (sys:suspend resume-later)
+  (let ((input (current-input-port)))
+    (call/cc (lambda (cont)
+               (resume-later (lambda value
+                               (set-current-input-port input)
+                               (cont (if (pair? value) (car value) #t))))
+               (set-current-input-port *sys:no-input*)
+               (*sys:toplevel-continuation* 0)))))
+
 (define sys:wait
   (lambda (until-time)
     "Suspend the calling code until until-time, in samples as (now) gives them, and then
      carry on from there, returning #t. Other evaluation continues meanwhile: (sys:wait
      (+ (now) (* 2 *second*)))."
-    (call/cc (lambda (cont)
-               (callback until-time cont #t)
-               (*sys:toplevel-continuation* 0)
-               #t))))
+    (sys:suspend (lambda (resume) (callback until-time resume)))))
 
 (define sys:sleep
   (lambda (duration)
     "Suspend the calling code for duration samples, and then carry on from there,
      returning #t. Other evaluation continues meanwhile: (sys:sleep (* 2 *second*))."
-    (call/cc (lambda (cont)
-               (callback (+ (now) duration) cont #t)
-               (*sys:toplevel-continuation* 0)
-               #t))))
-
+    (sys:suspend (lambda (resume) (callback (+ (now) duration) resume)))))
 
 ;; The xtlang compiler can take a while, so it lets callbacks run in the middle
 ;; of what it is doing (sys:yield). It does one thing at a time, though: a
 ;; callback which needs it has to wait until the task which was compiling has
-;; ended, and so do the evals which were queued before the callback.
+;; ended, and so have the evals which were queued before the callback.
 ;;
-;; Code which compiles or loads calls this first, before it changes anything.
-;; Like sys:wait, it puts the caller aside and carries on later from here, so
-;; it doesn't belong inside a let-temporarily or a dynamic-wind.
+;; Code which compiles, or which changes what the compiler knows, calls this
+;; first, before it has changed anything. As with sys:wait, the caller carries
+;; on later from here, so it can't be inside a let-temporarily.
 (define (sys:wait-turn)
   (if (sys:interrupting-task?)
-      (call/cc (lambda (cont)
-                 (sys:call-in-turn (lambda () (cont #t)))
-                 (*sys:toplevel-continuation* 0)))))
+      (sys:suspend sys:call-in-turn)))
 
 
 ;; synchronous IPC
@@ -849,6 +855,15 @@
 (define *ipc:active-label-buffer-size* 1000)
 (define *ipc:active-labels* (make-vector *ipc:active-label-buffer-size* '()))
 (define *ipc:active-label-cnt* 0)
+
+;; The id by which ipc:run-active-label will call func, once.
+(define (ipc:active-label func)
+  (let loop ((i *ipc:active-label-cnt*))
+    (cond ((null? (vector-ref *ipc:active-labels* i))
+           (set! *ipc:active-label-cnt* i)
+           (vector-set! *ipc:active-labels* i func)
+           i)
+          (else (loop (modulo (+ i 1) *ipc:active-label-buffer-size*))))))
 
 (define ipc:run-active-label
   (lambda (id . args)
@@ -865,20 +880,6 @@
       (ipc:call-async process 'ipc:run-active-label id result))))
 
 
-;; (define ipc:call
-;;   (lambda (process func . args)
-;;     (let loop ((i *ipc:active-label-cnt*))
-;;       (if (not (null? (vector-ref *ipc:active-labels* i)))
-;;           (loop (modulo (+ i 1) *ipc:active-label-buffer-size*))
-;;           (set! *ipc:active-label-cnt* i)))
-;;     (apply ipc:call-async process 'ipc:sync-receive (ipc:proc-name-with-mapping)
-;;            *ipc:active-label-cnt* func args)
-;;     (let ((return-val (call/cc (lambda (k)
-;;                                  (vector-set! *ipc:active-labels* *ipc:active-label-cnt* k)
-;;                                  (*sys:toplevel-continuation* 0)))))
-;;       return-val)))
-
-
 (define ipc:call
   (lambda (process . args)
     (let* ((callback-proc (ipc:get-process-name))
@@ -887,40 +888,28 @@
                             (set! args (cdr args))
                             (car args))
                      (car args))))
-      (let loop ((i *ipc:active-label-cnt*))
-        (if (not (null? (vector-ref *ipc:active-labels* i)))
-            (loop (modulo (+ i 1) *ipc:active-label-buffer-size*))
-            (set! *ipc:active-label-cnt* i)))
-      (apply ipc:call-async process 'ipc:sync-receive callback-proc
-             *ipc:active-label-cnt* func (cdr args))
-      (let ((return-val (call/cc (lambda (k)
-                                   (vector-set! *ipc:active-labels* *ipc:active-label-cnt* k)
-                                   (*sys:toplevel-continuation* 0)))))
-        return-val))))
+      (sys:suspend (lambda (resume)
+                     (apply ipc:call-async process 'ipc:sync-receive callback-proc
+                            (ipc:active-label resume) func (cdr args)))))))
 
 (define ipc:map
   (lambda (process-lst func . args-list)
-    (let* ((callback-proc (ipc:get-process-name))
-           (results '())
-           (loopK '()))
-      (let ((pos (call/cc (lambda (kk) (set! loopK kk) 0))))
-        (if (< pos (length process-lst))
-            (let ((z (list-ref process-lst pos))
-                  (ags (if (null? args-list) #f (list (list-ref (car args-list) pos)))))
-              (let loop ((i *ipc:active-label-cnt*))
-                (if (not (null? (vector-ref *ipc:active-labels* i)))
-                    (loop (modulo (+ i 1) *ipc:active-label-buffer-size*))
-                    (set! *ipc:active-label-cnt* i)))
-              (apply ipc:call-async z 'ipc:sync-receive callback-proc
-                     *ipc:active-label-cnt* func (if (null? args-list) '() ags))
-              (let ((return-val (call/cc (lambda (k)
-                                           (vector-set! *ipc:active-labels* *ipc:active-label-cnt* k)
-                                           (loopK (+ pos 1))))))
-                (set! results (cons return-val results))
-                (if (< (length results) (length process-lst))
-                    (*sys:toplevel-continuation* 0)
-                    results)))
-            (*sys:toplevel-continuation*))))))
+    (let ((callback-proc (ipc:get-process-name))
+          (waiting (length process-lst))
+          (results '()))
+      (sys:suspend
+       (lambda (resume)
+         (for-each (lambda (process args)
+                     (apply ipc:call-async process 'ipc:sync-receive callback-proc
+                            (ipc:active-label (lambda (result)
+                                                (set! results (cons result results))
+                                                (set! waiting (- waiting 1))
+                                                (if (= waiting 0) (resume results))))
+                            func args))
+                   process-lst
+                   (if (null? args-list)
+                       (map (lambda (process) '()) process-lst)
+                       (map list (car args-list)))))))))
 
 ;; comptibility alias (deprecated)
 (define ipc:mapcall ipc:map)
