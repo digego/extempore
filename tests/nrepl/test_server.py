@@ -786,6 +786,19 @@ class Protocol(unittest.TestCase):
                 values(c.request(op="eval", code="(+ 1 1)", session=session)), ["2"]
             )
 
+    def test_an_interrupt_leaves_the_input_port_alone(self) -> None:
+        # s7 puts stdin in its place, and a callback which sleeps goes on to
+        # read from it: with a terminal there, that hung the session
+        with self.xtm.client() as c:
+            session = c.request(op="clone")[0]["new-session"]
+            c.request(op="eval", code="(define nrepl-spin 0)", session=session)
+            eval_id = c.send(op="eval", code=self.LONG_LOOP, session=session)
+            time.sleep(0.5)
+            c.request(op="interrupt", session=session, **{"interrupt-id": eval_id})
+            self.assertIn("interrupted", statuses(list(c.responses(eval_id))))
+            code = "(eq? (current-input-port) *stdin*)"
+            self.assertEqual(values(c.request(op="eval", code=code)), ["#f"])
+
     def test_interrupt_without_an_id_stops_the_sessions_eval(self) -> None:
         with self.xtm.client() as c:
             session = c.request(op="clone")[0]["new-session"]

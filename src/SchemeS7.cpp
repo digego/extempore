@@ -377,15 +377,21 @@ s7_pointer apply_source(s7_scheme* s7, s7_pointer func, s7_pointer args) {
     return s7_call(s7, func, args);
 }
 
-void eval_with_error_trap(scheme* sc, const char* str) {
+// Call Eval, which evaluates something and returns its value, and log an error
+// it reports. s7 writes one to the current error port. The input port is put
+// back too: s7 leaves stdin in its place when it stops an evaluation (at the
+// time limit, or for an interrupt), and the next sys:sleep would read from it
+// (see scheme_init_new).
+template <class Fn> void eval_with_error_trap(scheme* sc, Fn Eval) {
     sc->retcode = 0;
 
+    s7_pointer input_port = s7_current_input_port(sc->sc);
     s7_pointer old_port = s7_current_error_port(sc->sc);
     s7_pointer err_port = s7_open_output_string(sc->sc);
     const s7_int gc_loc = s7_gc_protect(sc->sc, err_port);
     s7_set_current_error_port(sc->sc, err_port);
 
-    s7_pointer result = eval_source(sc->sc, str, strlen(str));
+    s7_pointer result = Eval();
 
     const char* errmsg = s7_get_output_string(sc->sc, err_port);
     if (errmsg && errmsg[0] != '\0') {
@@ -394,9 +400,14 @@ void eval_with_error_trap(scheme* sc, const char* str) {
     }
 
     s7_set_current_error_port(sc->sc, old_port);
+    s7_set_current_input_port(sc->sc, input_port);
     s7_gc_unprotect_at(sc->sc, gc_loc);
 
     sc->value = result ? result : sc->NIL;
+}
+
+void eval_with_error_trap(scheme* sc, const char* str) {
+    eval_with_error_trap(sc, [&] { return eval_source(sc->sc, str, s7_int(strlen(str))); });
 }
 
 }  // namespace
@@ -416,29 +427,13 @@ void scheme_load_file(scheme* sc, FILE* fin) {
     const uint64_t now = extemp::univ::TIME;
     set_call_times(sc, now, now + sc->call_default_time * 10);
 
-    sc->retcode = 0;
-    s7_pointer old_port = s7_current_error_port(sc->sc);
-    s7_pointer err_port = s7_open_output_string(sc->sc);
-    const s7_int gc_loc = s7_gc_protect(sc->sc, err_port);
-    s7_set_current_error_port(sc->sc, err_port);
-
     // File loads stay on s7_load_c_string: it interleaves read and eval with
     // the file as the current input port, so error reports carry the line
     // number within the file, and a load aborts at the first error. (The
     // stacktrace-accumulation bug that eval_source avoids is invisible here
     // anyway --- sys:report-error, used for editor evals, prints no stacktrace.)
-    s7_pointer result = s7_load_c_string(sc->sc, content.c_str(), content.size());
-
-    const char* errmsg = s7_get_output_string(sc->sc, err_port);
-    if (errmsg && errmsg[0] != '\0') {
-        sc->retcode = 1;
-        report_uncaught_error(errmsg);
-    }
-
-    s7_set_current_error_port(sc->sc, old_port);
-    s7_gc_unprotect_at(sc->sc, gc_loc);
-
-    sc->value = result ? result : sc->NIL;
+    eval_with_error_trap(
+        sc, [&] { return s7_load_c_string(sc->sc, content.c_str(), s7_int(content.size())); });
 }
 
 void scheme_load_string(scheme* sc, const char* cmd, uint64_t start_time, uint64_t end_time) {
@@ -455,25 +450,7 @@ void scheme_apply0(scheme* sc, const char* name) {
 void scheme_call(scheme* sc, pointer func, pointer args, uint64_t start_time,
                  uint64_t call_duration) {
     set_call_times(sc, start_time, start_time + call_duration);
-    sc->retcode = 0;
-
-    s7_pointer old_port = s7_current_error_port(sc->sc);
-    s7_pointer err_port = s7_open_output_string(sc->sc);
-    const s7_int gc_loc = s7_gc_protect(sc->sc, err_port);
-    s7_set_current_error_port(sc->sc, err_port);
-
-    s7_pointer result = apply_source(sc->sc, func, args);
-
-    const char* errmsg = s7_get_output_string(sc->sc, err_port);
-    if (errmsg && errmsg[0] != '\0') {
-        sc->retcode = 1;
-        report_uncaught_error(errmsg);
-    }
-
-    s7_set_current_error_port(sc->sc, old_port);
-    s7_gc_unprotect_at(sc->sc, gc_loc);
-
-    sc->value = result ? result : sc->NIL;
+    eval_with_error_trap(sc, [&] { return apply_source(sc->sc, func, args); });
 }
 
 void scheme_call_without_stack_reset(scheme* sc, pointer func, pointer args) {
