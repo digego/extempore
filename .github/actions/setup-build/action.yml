@@ -1,26 +1,14 @@
 name: Set up Extempore build
-description: >-
-  Resolve the pinned LLVM version, restore (or build and save) the LLVM cache,
-  install the platform build dependencies and configure the CMake build.
+description: Install the platform build dependencies and configure the CMake build.
 
 inputs:
   preset:
     description: CMake configure preset to use (see CMakePresets.json).
     required: true
-  cache-key-os:
-    description: >-
-      Runner label used in the LLVM cache key. It has to distinguish
-      architectures (ubuntu-24.04 vs ubuntu-24.04-arm), so pass matrix.os
-      rather than runner.os.
-    required: true
   extra-cmake-args:
     description: Extra arguments appended to the configure command.
     required: false
     default: ""
-  save-llvm-cache:
-    description: Save the LLVM build to the cache when this run had to compile any of it.
-    required: false
-    default: "true"
 
 runs:
   using: composite
@@ -30,46 +18,6 @@ runs:
       uses: TheMrMilchmann/setup-msvc-dev@368ef7d1ee4d1171b31d4a7f67f4d954f903f5a9 # v4.1.0
       with:
         arch: x64
-
-    # The pinned version lives in CMakeLists.txt; deriving it here keeps the
-    # cache key from going stale (and silently useless) after a version bump.
-    # On Windows the key also carries cl's exact version: cl rejects precompiled
-    # headers from another build of itself, and Ninja doesn't rebuild them when a
-    # runner image update changes the compiler. VCToolsVersion won't do, since an
-    # update can change cl and leave the toolset's version alone.
-    - name: Resolve pinned LLVM version
-      shell: bash
-      run: |
-        version=$(sed -n 's/^set(DEP_LLVM_VERSION "\(.*\)")/\1/p' CMakeLists.txt)
-        echo "LLVM_VERSION=$version" >> "$GITHUB_ENV"
-        cache_version="$version-v8"
-        if [ "$RUNNER_OS" = Windows ]; then
-          banner=$(cl 2>&1 || true)
-          cl_version=$(sed -nE 's/.*Compiler Version ([0-9.]+).*/\1/p' <<< "$banner")
-          if [ -z "$cl_version" ]; then
-            echo "::error::no compiler version in cl's output: $banner"
-            exit 1
-          fi
-          cache_version+="-cl$cl_version"
-        fi
-        echo "LLVM_CACHE_VERSION=$cache_version" >> "$GITHUB_ENV"
-
-    # The source tarball is ~140 MB and configure downloads it again anyway, so
-    # keep it out of the cache. The cached objects stay valid because the
-    # sources are extracted with the archive's timestamps (CMakeLists.txt).
-    #
-    # The key is a prefix: saves append the run id (below), and the restore
-    # takes the newest match.
-    - name: Restore LLVM cache
-      uses: actions/cache/restore@v6
-      with:
-        path: |
-          build/_deps
-          !build/_deps/**/llvm-project-*.src.tar.xz
-          build/.ninja_log
-          build/.ninja_deps
-        key: ${{ inputs.cache-key-os }}-llvm-${{ env.LLVM_CACHE_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: ${{ inputs.cache-key-os }}-llvm-${{ env.LLVM_CACHE_VERSION }}-
 
     - name: Install dependencies (Linux)
       if: runner.os == 'Linux'
@@ -85,7 +33,7 @@ runs:
       with:
         install_args: cmake ninja python
 
-    # Configure downloads the LLVM, PCRE2 and googletest archives, and GitHub
+    # Configure downloads LLVM, PCRE2, PortAudio and googletest, and GitHub
     # serves those with an occasional 504. A failed download leaves no stamp,
     # so re-running configure retries it.
     - name: Configure
@@ -99,31 +47,3 @@ runs:
           sleep 30
         done
         exit 1
-
-    # Always run: with a current cache this is a no-op. A restored cache can go
-    # stale (a compiler-flag change, a runner image update), and Ninja then
-    # recompiles LLVM here; `rebuilt` records that so the fresh build is saved
-    # and the next run restores it, instead of every run paying for the rebuild.
-    - name: Build LLVM
-      id: build-llvm
-      shell: bash
-      run: |
-        cmake --build build --target llvm-libs 2>&1 | tee llvm-build.log
-        # Every run recompiles the two files that include VCSRevision.h, which
-        # a fresh configure regenerates; only a real rebuild is worth a save.
-        compiled=$(grep -cE 'Building (C|CXX) object _deps.llvm-build' llvm-build.log || true)
-        if [ "$compiled" -gt 20 ]; then
-          echo "rebuilt=true" >> "$GITHUB_OUTPUT"
-        fi
-        rm llvm-build.log
-
-    - name: Save LLVM cache
-      if: inputs.save-llvm-cache == 'true' && steps.build-llvm.outputs.rebuilt == 'true'
-      uses: actions/cache/save@v6
-      with:
-        path: |
-          build/_deps
-          !build/_deps/**/llvm-project-*.src.tar.xz
-          build/.ninja_log
-          build/.ninja_deps
-        key: ${{ inputs.cache-key-os }}-llvm-${{ env.LLVM_CACHE_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}

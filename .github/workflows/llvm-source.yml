@@ -1,0 +1,26 @@
+name: LLVM from source
+
+# The fallback for a machine the prebuilt LLVM doesn't suit
+# (extras/cmake/llvm.cmake), which no other workflow uses.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 8 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-build
+        with:
+          preset: ci
+          extra-cmake-args: -DEXTEMPORE_LLVM_FROM_SOURCE=ON
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build -L "libs-core|cpp-unit" -j6 --output-on-failure

@@ -21,7 +21,7 @@ concurrency:
 jobs:
   build:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -30,8 +30,7 @@ jobs:
             name: Linux x86_64
           - os: ubuntu-24.04-arm
             name: Linux aarch64
-          # The two newest macOS images, by name: the LLVM cache key comes
-          # from the label, and macos-latest moves to a new compiler under it.
+          # The two newest macOS images
           - os: macos-15
             name: macOS 15 aarch64
           - os: macos-26
@@ -47,7 +46,6 @@ jobs:
       - uses: ./.github/actions/setup-build
         with:
           preset: ci
-          cache-key-os: ${{ matrix.os }}
 
       # Parallelism is Ninja's default; the AOT compile has its own limit, the
       # `aot` job pool declared in CMakeLists.txt.
@@ -69,8 +67,6 @@ jobs:
       - uses: ./.github/actions/setup-build
         with:
           preset: ci
-          cache-key-os: ubuntu-24.04
-          save-llvm-cache: "false"
 
       # The PyPI wheel, pinned in mise.toml to LLVM's major version.
       - name: Install clang-tidy

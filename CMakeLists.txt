@@ -12,6 +12,8 @@ if(APPLE)
 endif()
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+# No C++ modules here, and clang-tidy rejects the flags GCC takes to scan for them
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 # Version --- the git tag is the single source of truth. CI passes the tag
 # explicitly (-DEXTEMPORE_VERSION=${github.ref_name}) since its checkout is
@@ -136,8 +138,15 @@ endforeach()
 # Every archive is pinned by SHA256 so a re-tagged or tampered-with download is
 # rejected rather than built. Hashes come from the upstream release assets /
 # GitHub source archives at the pinned version.
-set(DEP_LLVM_VERSION "23.1.6")
-set(DEP_LLVM_SHA256 "d3b86ab29cfb4445a6652e5c2642ccc75e04e38084dde3701d323320f35a31da")
+# Extempore's own build of LLVM (extras/cmake/llvm.cmake). The tag is LLVM's
+# version and a revision; the hashes are in the release's SHA256SUMS.
+set(DEP_LLVM_PREBUILT_TAG "v23.1.6-3")
+set(DEP_LLVM_PREBUILT_SHA256_linux-x86_64 "2f3b1338369e95d3f7f95eb0fbf930e0c989848d62a03604cd7cd667474f9800")
+set(DEP_LLVM_PREBUILT_SHA256_linux-aarch64 "56eb5c2876f8f19958b19b577602d2793da4f9570018abb073a0b6436e7e2337")
+set(DEP_LLVM_PREBUILT_SHA256_macos-aarch64 "405ac2568a503b5574d2c42cbbf9b11bbf56140187d4f797090fda4047b920f7")
+set(DEP_LLVM_PREBUILT_SHA256_windows-x86_64 "f58701c773fcf7aa5e308699dae623dcfb5a20fe2d4f44246d5275540a435d87")
+# the tag's source archive, for a build from source
+set(DEP_LLVM_PREBUILT_SOURCE_SHA256 "e616a283f00eb0ff8e1f565eacf8194a229293c6f939ae7a2a901188c078a984")
 # PortAudio tags releases rarely (v19.7.0 is from 2021), so pin master by commit
 # SHA for its modern CMake and five years of platform fixes.
 set(DEP_PORTAUDIO_VERSION "b0fe9de7ec86ebe5a26086f1d662ab74d7ebfae4")
@@ -206,61 +215,7 @@ FetchContent_MakeAvailable(portaudio)
 # LLVM #
 ########
 
-# CMAKE_OSX_ARCHITECTURES names the target when it's set (cross-compiling, or
-# an arm64 build under Rosetta); otherwise the processor CMake detected does.
-if(CMAKE_OSX_ARCHITECTURES)
-    set(_target_processor ${CMAKE_OSX_ARCHITECTURES})
-else()
-    set(_target_processor ${CMAKE_SYSTEM_PROCESSOR})
-endif()
-if(_target_processor MATCHES "^(aarch64|arm64|ARM64)$")
-    set(LLVM_TARGET_ARCH "AArch64")
-elseif(_target_processor MATCHES "^(x86_64|AMD64|amd64)$")
-    set(LLVM_TARGET_ARCH "X86")
-else()
-    message(FATAL_ERROR "Unsupported target processor: ${_target_processor}")
-endif()
-
-message(STATUS "LLVM target architecture: ${LLVM_TARGET_ARCH}")
-
-set(LLVM_TARGETS_TO_BUILD ${LLVM_TARGET_ARCH} CACHE STRING "" FORCE)
-set(LLVM_ENABLE_ZLIB OFF CACHE BOOL "" FORCE)
-set(LLVM_ENABLE_ZSTD OFF CACHE BOOL "" FORCE)
-set(LLVM_ENABLE_LIBXML2 OFF CACHE BOOL "" FORCE)
-set(LLVM_INCLUDE_TOOLS OFF CACHE BOOL "" FORCE)
-set(LLVM_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
-set(LLVM_INCLUDE_UTILS OFF CACHE BOOL "" FORCE)
-set(LLVM_BUILD_RUNTIME OFF CACHE BOOL "" FORCE)
-set(LLVM_INCLUDE_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(LLVM_INCLUDE_TESTS OFF CACHE BOOL "" FORCE)
-set(LLVM_INCLUDE_BENCHMARKS OFF CACHE BOOL "" FORCE)
-set(LLVM_INCLUDE_DOCS OFF CACHE BOOL "" FORCE)
-set(LLVM_ENABLE_BINDINGS OFF CACHE BOOL "" FORCE)
-set(LLVM_ENABLE_OCAMLDOC OFF CACHE BOOL "" FORCE)
-# A Debug build would otherwise run a Debug tablegen, which is very slow.
-set(LLVM_OPTIMIZED_TABLEGEN ON CACHE BOOL "" FORCE)
-
-# DOWNLOAD_EXTRACT_TIMESTAMP keeps the archive's mtimes on the extracted
-# sources. CI restores a cached LLVM build into a fresh checkout, where
-# configure extracts the sources again; stamped with the extraction time they
-# would be newer than every cached object and Ninja would rebuild all of LLVM.
-FetchContent_Declare(LLVM
-    URL https://github.com/llvm/llvm-project/releases/download/llvmorg-${DEP_LLVM_VERSION}/llvm-project-${DEP_LLVM_VERSION}.src.tar.xz
-    URL_HASH SHA256=${DEP_LLVM_SHA256}
-    SOURCE_SUBDIR llvm
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-    EXCLUDE_FROM_ALL)
-
-# LLVM's cmake_minimum_required predates CMP0219 (CMake 4.4), which warns
-# about its backslash-carrying macro calls. Keep the old behaviour it was
-# written for, without the warning.
-set(CMAKE_POLICY_DEFAULT_CMP0219 OLD)
-FetchContent_MakeAvailable(LLVM)
-unset(CMAKE_POLICY_DEFAULT_CMP0219)
-
-set(LLVM_INCLUDE_DIRS
-    ${llvm_SOURCE_DIR}/llvm/include
-    ${llvm_BINARY_DIR}/include)
+include(${CMAKE_CURRENT_SOURCE_DIR}/extras/cmake/llvm.cmake)
 
 # GoogleTest for C++ unit tests.
 if(BUILD_TESTS)
@@ -303,21 +258,6 @@ block()
     set(BUILD_STATIC_LIBS ON)
     FetchContent_MakeAvailable(pcre2)
 endblock()
-
-set(EXTEMPORE_LLVM_COMPONENTS
-    OrcJIT
-    ${LLVM_TARGET_ARCH}
-    AsmParser
-    Passes
-    MCDisassembler
-    IRPrinter
-    Linker)
-
-llvm_map_components_to_libnames(LLVM_LIBRARIES ${EXTEMPORE_LLVM_COMPONENTS})
-message(STATUS "LLVM libraries: ${LLVM_LIBRARIES}")
-
-# Target for building just LLVM (useful for CI caching)
-add_custom_target(llvm-libs DEPENDS ${LLVM_LIBRARIES})
 
 #############
 # extempore #
@@ -367,8 +307,8 @@ add_dependencies(extempore extempore_version)
 # expression stops multi-config generators adding a per-config subdirectory.
 set_target_properties(extempore PROPERTIES RUNTIME_OUTPUT_DIRECTORY $<1:${CMAKE_BINARY_DIR}>)
 
-# Set per target, not with CMAKE_CXX_STANDARD, so LLVM builds at the standard it
-# chooses for itself.
+# Set per target, not with CMAKE_CXX_STANDARD, so the dependencies build at the
+# standards they choose for themselves.
 set_target_properties(extempore PROPERTIES
     CXX_STANDARD 23
     CXX_STANDARD_REQUIRED ON)
@@ -378,11 +318,9 @@ target_include_directories(extempore PRIVATE
     include
     ${CMAKE_BINARY_DIR}/generated)
 
-target_include_directories(extempore SYSTEM PRIVATE
-    src/oscpp/include
-    ${LLVM_INCLUDE_DIRS})
+target_include_directories(extempore SYSTEM PRIVATE src/oscpp/include)
 
-target_link_libraries(extempore PRIVATE s7_lib pcre2-8 portaudio ${LLVM_LIBRARIES})
+target_link_libraries(extempore PRIVATE s7_lib pcre2-8 portaudio llvm-prebuilt::llvm)
 
 # Compile definitions
 if(EXT_SHARE_DIR)

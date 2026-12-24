@@ -103,9 +103,9 @@ On **Linux/macOS** (and on **Windows** from a Visual Studio developer prompt):
 `--preset default` is a Ninja + Release build with the tests enabled; see
 `CMakePresets.json` (and [BUILDING.md](./BUILDING.md)) for the others.
 
-_Note on build time_: the first build takes ~10-30 minutes because LLVM is
-compiled from source. Subsequent builds reuse the cached LLVM artifacts under
-`build/_deps/`.
+_Note on build time_: the build downloads LLVM prebuilt where it can. On a
+platform without a prebuilt one, the first build compiles LLVM from source,
+which takes ~10-30 minutes (see [BUILDING.md](./BUILDING.md#llvm)).
 
 _Note on ASSETS_: the `ASSETS` build-time option (boolean, default `OFF`) is set
 to `ON` above. This will download the Extempore binary assets --- required for

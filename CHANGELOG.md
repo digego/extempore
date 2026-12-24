@@ -175,6 +175,13 @@ With `--no-audio`, the clock keeps to the wall clock. It used to run slow
 wherever the scheduler's sleeps ran long: at well under half speed on Windows,
 whose timer ticks every 15.6 ms.
 
+Building from source takes a few minutes, where it used to take up to half an
+hour: CMake downloads the LLVM libraries prebuilt on Linux, Apple silicon and
+Windows, and compiles them only where the prebuilt ones don't fit.
+
+`extempore compile` fails, and writes no cache, when the library loads a file
+which can't be found. It used to report the file and exit 0.
+
 ## v0.13.0
 
 Extempore installs with one command, into a conventional layout. On macOS or

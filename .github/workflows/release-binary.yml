@@ -80,7 +80,6 @@ jobs:
       - uses: ./.github/actions/setup-build
         with:
           preset: release
-          cache-key-os: ${{ matrix.os }}
           extra-cmake-args: -DEXTEMPORE_VERSION=${{ env.VERSION }}
 
       # Parallelism is Ninja's default; the AOT compile is throttled by the

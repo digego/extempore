@@ -7,9 +7,8 @@ name: Sanitizers
 # can be promoted into the main build-and-test matrix (.github/workflows/
 # build-and-test.yml).
 #
-# Everything runs on Linux x86_64 and reuses the LLVM cache built by the main
-# build job (the EXTEMPORE_SANITIZE flag only instruments Extempore's own
-# objects, not the cached LLVM libraries), so these jobs never save that cache.
+# Everything runs on Linux x86_64. EXTEMPORE_SANITIZE only instruments
+# Extempore's own objects, so these link the same prebuilt LLVM as any build.
 
 on:
   workflow_dispatch:
@@ -40,14 +39,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # -B build: the restored LLVM cache's Ninja state names paths under
-      # build/, so the sanitizer presets' own directories would rebuild LLVM.
       - uses: ./.github/actions/setup-build
         with:
           preset: ${{ matrix.preset }}
-          cache-key-os: ubuntu-24.04
-          save-llvm-cache: "false"
-          extra-cmake-args: -B build
 
       - name: Build
         # setarch -R disables ASLR for the AOT-compile step: ThreadSanitizer
@@ -64,15 +58,15 @@ jobs:
         env:
           TSAN_OPTIONS: "exitcode=0"
           # detect_container_overflow=0: Extempore's instrumented std::vector/
-          # std::string buffers cross into the uninstrumented cached LLVM libs,
+          # std::string buffers cross into the uninstrumented LLVM libs,
           # which ASan can't see, producing false-positive container-overflow
           # reports. Disable that one check; all other ASan checks stay on.
           ASAN_OPTIONS: "exitcode=0:detect_leaks=0:detect_container_overflow=0"
           UBSAN_OPTIONS: "exitcode=0"
-        run: setarch -R cmake --build build
+        run: setarch -R cmake --build --preset ${{ matrix.preset }}
 
       # The test presets (CMakePresets.json) choose the suites and set the
       # sanitizer options.
       - name: Test
         timeout-minutes: 90
-        run: setarch -R ctest --preset ${{ matrix.preset }} --test-dir build
+        run: setarch -R ctest --preset ${{ matrix.preset }}

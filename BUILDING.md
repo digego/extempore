@@ -53,8 +53,10 @@ users will care about:
 - `JACK` (default `OFF`) --- use the Jack PortAudio backend on Linux instead of
   ALSA.
 - `EXTEMPORE_CCACHE` (default `ON`) --- route compilation through `ccache` when
-  it's installed. The sub-builds (LLVM, portaudio, ...) inherit it, so a second
-  build directory costs minutes rather than half an hour.
+  it's installed. The dependencies inherit it, so where LLVM is compiled from
+  source, a second build directory reuses the first one's objects.
+- `EXTEMPORE_LLVM_FROM_SOURCE` (default `OFF`) --- compile LLVM rather than
+  download it (see [LLVM](#llvm)).
 - `EXTEMPORE_SANITIZE` (default empty) --- build Extempore's own objects with a
   sanitizer: `asan`, `ubsan`, `tsan` or `asan+ubsan`. Anything else is a
   configure error. Unix only.
@@ -67,17 +69,17 @@ users will care about:
 
 ## LLVM
 
-Extempore links against a specific version of LLVM (currently 23.1.6, pinned in
-`CMakeLists.txt`). LLVM is fetched and built in-tree via CMake's
-`FetchContent` --- no system LLVM required.
+Extempore links against a specific version of LLVM, built with only the
+components it needs. There's no need for a system LLVM: CMake downloads static
+libraries for your platform from
+[llvm-prebuilt](https://github.com/extemporelang/llvm-prebuilt/releases) (the
+release is pinned in `CMakeLists.txt`).
 
-The first build takes ~10-30 min because LLVM is compiled from source.
-Subsequent builds reuse the cached artifacts under `build/_deps/llvm-*`. Only
-the components Extempore needs are built (OrcJIT, target codegen, AsmParser,
-Passes, MCDisassembler, IRPrinter).
-
-CI caches `build/_deps/` across runs --- see
-`.github/workflows/build-and-test.yml`.
+There are archives for Linux (x86_64 and aarch64, glibc 2.39 or newer), macOS
+(Apple silicon) and Windows (x86_64). At configure time CMake checks that the
+archive links with your compiler. If it doesn't, or there isn't one for your
+platform, CMake says so and compiles the same LLVM from source, which takes
+10-30 minutes the first time. `-DEXTEMPORE_LLVM_FROM_SOURCE=ON` asks for that.
 
 ## PCRE2
 
