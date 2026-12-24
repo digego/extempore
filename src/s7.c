@@ -12883,6 +12883,42 @@ static bool check_for_dynamic_winds(s7_scheme *sc, s7_pointer cont)
 
 static s7_pointer splice_in_values(s7_scheme *sc, s7_pointer args);
 
+/* An error jumps to the C frame which was running the evaluator when the catch was made (catch_cstack).  A continuation can bring
+ *   back a catch whose frame has returned since; the frame which called the continuation runs its code now, so the jump has to be
+ *   to that one.  Such a catch is copied, because the evaluation it came from may still be using it (see s7_run_isolated).
+ *   [extempore-local change vs upstream s7; re-apply on s7 upgrade -- see tests/cpp-unit/s7_isolated_test.cpp]
+ */
+static bool is_catch_op(opcode_t op)
+{
+  return((op == OP_CATCH) || (op == OP_CATCH_1) || (op == OP_CATCH_2) || (op == OP_CATCH_ALL));
+}
+
+static s7_int last_shared_catch(s7_scheme *sc, s7_pointer cont)
+{
+  /* the innermost catch which the continuation's stack and the current one share, or 0; the ones outside it are shared too */
+  const s7_pointer cc_stack = continuation_stack(cont);
+  const s7_int cc_top = continuation_stack_top(cont), top = stack_top(sc);
+  for (s7_int op_loc = ((cc_top < top) ? cc_top : top) - 1; op_loc > 0; op_loc -= 4)
+    if ((is_catch_op(stack_op(cc_stack, op_loc))) &&
+	(stack_op(cc_stack, op_loc) == stack_op(sc->stack, op_loc)) &&
+	(stack_code(cc_stack, op_loc) == stack_code(sc->stack, op_loc)))
+      return(op_loc);
+  return(0);
+}
+
+static void adopt_catches(s7_scheme *sc, s7_int shared)
+{
+  for (s7_int op_loc = stack_top(sc) - 1; op_loc > shared; op_loc -= 4)
+    if (is_catch_op(stack_op(sc->stack, op_loc)))
+      {
+	s7_pointer new_catch;
+	new_cell(sc, new_catch, T_CATCH);
+	new_catch->object.rcatch = T_Cat(stack_code(sc->stack, op_loc))->object.rcatch;
+	catch_cstack(new_catch) = sc->Goto_Start;
+	stack_code(sc->stack, op_loc) = new_catch;
+      }
+}
+
 static void call_with_current_continuation(s7_scheme *sc)
 {
   s7_pointer cont = sc->code;  /* sc->args are the returned values */
@@ -12897,6 +12933,7 @@ static void call_with_current_continuation(s7_scheme *sc)
 
   if (check_for_dynamic_winds(sc, cont))
     {
+      const s7_int shared = last_shared_catch(sc, cont);
       /* The continuation may be from a deeper stack than this one has room for,
 	 which can't happen while there is only one.
 	 [extempore-local change vs upstream s7; re-apply on s7 upgrade -- see
@@ -12918,6 +12955,7 @@ static void call_with_current_continuation(s7_scheme *sc)
 	}
       /* copy_stack(sc, sc->stack, continuation_stack(cont), continuation_stack_top(cont)); */
       sc->stack_end = (s7_pointer *)(sc->stack_start + continuation_stack_top(cont));
+      adopt_catches(sc, shared);
 
       {
 	const int32_t top = continuation_op_loc(cont);

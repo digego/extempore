@@ -216,6 +216,17 @@ class Exec(Scratch):
                 p.kill()
                 p.wait()
 
+    def test_an_error_after_a_sleep(self) -> None:
+        # by then the call which was to catch it has returned
+        p = run("exec", "--no-base", "-e", "(begin (sys:sleep 4410) (car 5))")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("car argument, 5", p.stderr)
+        p = run("exec", "--no-base", "-e", """
+            (*s7-catch* #t
+                        (lambda () (sys:sleep 4410) (car 5))
+                        (lambda args (println 'caught)))""")
+        self.assertEqual((p.returncode, p.stdout), (0, "caught\n"))
+
     def test_quit_sets_the_status(self) -> None:
         self.assertEqual(run("exec", "--no-base", "-e", "(quit 7)").returncode, 7)
 

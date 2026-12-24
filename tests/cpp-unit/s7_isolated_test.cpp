@@ -2,11 +2,14 @@
 
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include "s7.h"
 
 // s7_run_isolated (src/s7.c), which runs one evaluation in the middle of
-// another. It is how a callback runs while the xtlang compiler is busy.
+// another. It is how a callback runs while the xtlang compiler is busy. And
+// continuations resumed after the call they come from has returned, which is
+// how sys:sleep works.
 
 namespace {
 
@@ -29,6 +32,24 @@ s7_pointer isolated(s7_scheme* sc, s7_pointer args) {
         },
         &call);
     return s7_unspecified(sc);
+}
+
+int sReturns = 0;
+
+// (call-deeper n thunk): call thunk with s7_call, n more C frames down. sReturns
+// counts the calls which return, instead of being left by an error.
+s7_pointer callFrom(s7_scheme* sc, s7_int Frames, s7_pointer Thunk) {
+    volatile char frame[1024];
+    frame[0] = 0;
+    s7_pointer value =
+        Frames > 0 ? callFrom(sc, Frames - 1, Thunk) : s7_call(sc, Thunk, s7_nil(sc));
+    frame[1] = frame[0];
+    return value;
+}
+s7_pointer callDeeper(s7_scheme* sc, s7_pointer args) {
+    s7_pointer value = callFrom(sc, s7_integer(s7_car(args)), s7_cadr(args));
+    ++sReturns;
+    return value;
 }
 
 // (stop): end the current evaluation, as the time limit and an interrupt do.
@@ -55,6 +76,8 @@ class Isolated : public ::testing::Test {
         s7_set_current_error_port(sc, errors);
         s7_define_variable(sc, "isolated",
                            s7_make_function(sc, "isolated", isolated, 1, 0, false, ""));
+        s7_define_variable(sc, "call-deeper",
+                           s7_make_function(sc, "call-deeper", callDeeper, 2, 0, false, ""));
         s7_define_variable(sc, "stop", s7_make_function(sc, "stop", stop, 0, 0, false, ""));
         load("(define notes ())"
              "(define (note x) (set! notes (cons x notes)))"
@@ -286,4 +309,81 @@ TEST_F(Isolated, ManyInARow) {
                    "         (isolated (lambda () (set! x (+ x 1)))))"
                    "       x)"),
               "20001");
+}
+
+// A continuation resumed from another C frame than the one it was made in, which
+// has returned: an error has to find its way to the catches it brings back. Each
+// form s7 has an operation of its own for, resumed from further down and up.
+TEST_F(Isolated, AContinuationsCatchesWorkWhereItIsResumed) {
+    const char* const catches[] = {
+        "(catch #t body (lambda args (note 'caught) 'handled))",
+        "(catch 'oops body (lambda (type info) (note 'caught) 'handled))",
+        "(catch #t (lambda () (body)) (lambda args (note 'caught) 'handled))",
+        "(catch #t (lambda () (body)) (lambda args 'handled))",
+        "(catch 'oops (lambda () (body)) (let ((h (lambda args (note 'caught) 'handled))) h))",
+        "(catch #t (lambda () (catch 'other body (lambda args 'no))) (lambda args 'handled))",
+        "(catch #t body (macro args ''handled))"};
+    load("(define (body)"
+         "  (if (eq? (call/cc (lambda (c) (set! k c) 'first)) 'again)"
+         "      (error 'oops \"later\")"
+         "      'first))");
+    for (const char* code : catches) {
+        for (const auto& [made, resumed] :
+             {std::pair{0, 50}, std::pair{50, 0}, std::pair{20, 20}}) {
+            const std::string run = std::string("(lambda () (set! seen ") + code + "))";
+            EXPECT_EQ(eval(("(begin (call-deeper " + std::to_string(made) + " " + run + ") seen)")
+                               .c_str()),
+                      "first")
+                << code;
+            EXPECT_EQ(eval(("(begin (call-deeper " + std::to_string(resumed) +
+                            " (lambda () (k 'again))) seen)")
+                               .c_str()),
+                      "handled")
+                << code << " made at " << made << ", resumed at " << resumed;
+        }
+    }
+    EXPECT_EQ(errorText(), "");
+}
+
+TEST_F(Isolated, AContinuationCanBeResumedAgainAndAgain) {
+    load("(define count 0)"
+         "(define (start)"
+         "  (catch #t"
+         "    (lambda ()"
+         "      (call/cc (lambda (c) (set! k c)))"
+         "      (set! count (+ count 1))"
+         "      (if (> count 1) (error 'oops)))"
+         "    (lambda args (note count))))"
+         "(call-deeper 30 start)");
+    for (int frames = 0; frames < 50; frames += 10) {
+        load(("(call-deeper " + std::to_string(frames) + " (lambda () (k #f)))").c_str());
+    }
+    EXPECT_EQ(eval("(reverse notes)"), "(2 3 4 5 6)");
+}
+
+// The evaluation around it has not finished with the catch.
+TEST_F(Isolated, AContinuationOfTheEvaluationAroundItLeavesItsCatchAlone) {
+    EXPECT_EQ(eval("(catch 'oops"
+                   "  (lambda ()"
+                   "    (let ((inside (call/cc (lambda (c) (set! k c) #f))))"
+                   "      (if (not inside)"
+                   "          (isolated (lambda () (k 'inside))))"
+                   "      (error 'oops inside)))"
+                   "  (lambda (type info) (note (car info)) (reverse notes)))"),
+              "(inside #f)");
+    EXPECT_EQ(errorText(), "");
+}
+
+// A catch which the evaluation is still in is reached as before, by leaving the
+// C frames between.
+TEST_F(Isolated, AContinuationInsideACatchLeavesItWhereItWas) {
+    sReturns = 0;
+    EXPECT_EQ(eval("(catch 'oops"
+                   "  (lambda ()"
+                   "    (call-deeper 20 (lambda ()"
+                   "      (if (call/cc (lambda (c) (set! k c) #t)) (k #f))"
+                   "      (error 'oops \"further down\"))))"
+                   "  (lambda (type info) (car info)))"),
+              "\"further down\"");
+    EXPECT_EQ(sReturns, 0);
 }
