@@ -31,6 +31,7 @@ class Clients(unittest.TestCase):
         if port:
             cmd += ["--port", str(self.xtm.port)]
         environment = {k: v for k, v in os.environ.items() if k != "EXTEMPORE_NREPL_PORT"}
+        environment["HOME"] = str(self.xtm.cwd)  # where the REPL keeps its history
         environment.update(env or {})
         return subprocess.run(
             cmd, input=stdin, stdin=None if stdin is not None else subprocess.DEVNULL,
@@ -142,6 +143,7 @@ class Repl(Clients):
     def test_piped_input_runs_form_by_form(self) -> None:
         p = self.run_client("repl", stdin="(+ 1 2)\n(define (sq x)\n  (* x x))\n(sq 9)\n")
         self.assertEqual((p.returncode, p.stdout), (0, "3\nsq\n81\n"))
+        self.assertIn("(sq 9)\n", (self.xtm.cwd / ".extempore_history").read_text())
         p = self.run_client("repl", stdin="(car 1)\n(+ 1 2)\n")
         self.assertEqual(p.returncode, 1)
         self.assertEqual(p.stdout, "3\n")
@@ -160,6 +162,7 @@ class Repl(Clients):
             [str(BIN), "repl", "--port", str(self.xtm.port)],
             stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
             preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),
+            env={**os.environ, "HOME": str(self.xtm.cwd)},
         )
         os.close(slave)
         seen = b""
