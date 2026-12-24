@@ -26,7 +26,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
+          # One of each Ubuntu: 24.04 is what the releases are built on
+          # (release-binary.yml), so its GCC and glibc have to keep working.
+          - os: ubuntu-26.04
             name: Linux x86_64
           - os: ubuntu-24.04-arm
             name: Linux aarch64
@@ -58,7 +60,7 @@ jobs:
 
   # .clang-tidy sets WarningsAsErrors, so a finding fails the job.
   clang-tidy:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
 
     steps:

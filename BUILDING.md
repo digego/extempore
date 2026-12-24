@@ -165,7 +165,7 @@ If that doesn't help, reach out on the
 
 ### Linux
 
-Extempore is built & tested on Ubuntu 24.04 (x86_64 and aarch64) in CI.
+Extempore is built & tested on Ubuntu 26.04 (x86_64) and 24.04 (aarch64) in CI.
 
 You'll need the ALSA dev headers for PortAudio. On Ubuntu:
 

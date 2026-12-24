@@ -54,6 +54,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The older Ubuntu: a binary built on 26.04 needs its glibc
           - os: ubuntu-24.04
             name: Linux x86_64
             artifact: extempore-linux-x86_64
