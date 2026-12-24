@@ -16,7 +16,8 @@
 
 ;; Abort an AOT compile with a non-zero exit. The cache file was opened
 ;; before the library started loading, so remove the partial one --- a
-;; later sys:load of the library would otherwise preload it.
+;; later sys:load of the library would otherwise preload it. The .ll file
+;; is written last, once nothing has failed.
 (define xtc:aot:abort-compilation
   (lambda ()
     (if (output-port? *xtc:aot:current-output-port*)
@@ -400,6 +401,12 @@
                         ;; (xtc:aot:insert-header libname-no-extension)
                         (log:emit 'info 'compiler "Started compiling" lib-path)
                         (sys:load lib-path)
+                        ;; an error which was logged and not raised (a file
+                        ;; sys:load can't find) fails the compile too
+                        (if (sys:failed?)
+                            (begin
+                              (log:emit 'error 'compiler "AOT compilation failed:" lib-path)
+                              (xtc:aot:abort-compilation)))
                         (log:emit 'info 'compiler "Finished compiling" lib-path)
                         (log:emit 'info 'compiler "JIT-compiling IR")
                         (sys:dump-string-to-file ll-path (xtc:emit:buffer->string *xtc:codegen:queued-llvm-ir-string*))

@@ -95,6 +95,10 @@ pointer extemporeVersion(scheme* Scheme, pointer Args) {
 
 // (sys:note-failure): the run didn't do what it was asked, so extempore exec
 // and extempore render exit with status 1 when they finish.
+pointer runFailed(scheme* Scheme, pointer) {
+    return univ::failed() ? Scheme->T : Scheme->F;
+}
+
 pointer noteFailure(scheme* Scheme, pointer Args) {
     univ::FAILED.store(true);
     return Scheme->T;
@@ -367,6 +371,7 @@ std::span<const FFIEntry> sysDefs() {
         FFI_DEF("sys:extempore-version", extemporeVersion, 0, 0, false),
         FFI_DEF("sys:cmdarg", cmdarg, 1, 0, false),
         FFI_DEF("sys:note-failure", noteFailure, 0, 0, false),
+        FFI_DEF("sys:failed?", runFailed, 0, 0, false),
         FFI_DEF("sys:log-uncaught-error", logUncaughtError, 1, 0, false),
         FFI_DEF("sys:open-dylib", openDynamicLib, 1, 1, false),
         FFI_DEF("sys:close-dylib", closeDynamicLib, 1, 0, false),

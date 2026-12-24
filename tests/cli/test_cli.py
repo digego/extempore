@@ -423,6 +423,23 @@ class Test(Scratch):
         self.assertEqual(len(list(junit.glob("*.xml"))), 4)
 
 
+class Compile(Scratch):
+    def test_a_file_it_cannot_load_fails_the_compile(self) -> None:
+        file = self.write(
+            "incomplete.xtm",
+            '(xtc:aot:suppress-aot-do (sys:load "libs/base/base.xtm"))\n'
+            '(sys:load "libs/core/no-such-file.xtm")\n'
+            "(bind-func incomplete_f (lambda (x:i64) (* x 2)))\n",
+        )
+        cache = self.dir / "cache"
+        p = run(
+            "compile", file, env={**os.environ, "EXTEMPORE_CACHE_DIR": str(cache)}
+        )
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("can't find libs/core/no-such-file.xtm", p.stderr)
+        self.assertEqual([f for f in cache.rglob("*") if f.is_file()], [])
+
+
 class Fmt(Scratch):
     """extempore fmt: whitespace only, files in place or stdin to stdout."""
 
