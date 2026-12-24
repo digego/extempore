@@ -267,6 +267,23 @@ class Interleaving(Session):
         self.assertEqual(self.value("(begin (callback (now) (lambda () (il_raise))) (il_waits 5))"),
                          "705")
 
+    def test_callbacks_run_between_forms_which_compile_nothing(self) -> None:
+        # a precompiled library is hundreds of forms like the first, and loads
+        # others like the second
+        self.value("(bind-func il_mono #f (lambda (x:i64) (* x 2)))")
+        (self.xtm.cwd / "il-empty.xtm").write_text("")
+        for form in ("(bind-poly il_poly il_mono)", '(sys:load "il-empty.xtm")'):
+            with self.subTest(form):
+                self.value(f"""
+                    (set! seen '())
+                    (begin (callback (now) 'note 'callback)
+                           (let loop ((end (+ (clock:clock) 20)))
+                             (spin 0.002)
+                             (eval '{form})
+                             (if (and (null? seen) (< (clock:clock) end)) (loop end)))
+                           (note 'eval))""")
+                self.assertEqual(self.value("(reverse seen)"), "(callback eval)")
+
     def test_an_interrupt_is_for_the_eval(self) -> None:
         session = self.client.request(op="clone")[0]["new-session"]
         self.value("""

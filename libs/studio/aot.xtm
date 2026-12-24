@@ -48,6 +48,7 @@
           (let* ((text (or (studio:aot:slurp path) ""))
                  (n (string-length text))
                  (sum (let loop ((i 0) (h 5381))
+                        (sys:yield) ;; the music plays on meanwhile
                         (if (>= i n)
                             h
                             (loop (+ i 1)

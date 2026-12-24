@@ -9,12 +9,12 @@ The music plays on while xtlang compiles. In a session LLVM compiles on a thread
 of its own, and the rest of the compiler lets callbacks run as it goes: temporal
 recursions, the studio's patterns and OSC messages. Loading an instrument used
 to hold them all up for anything from a fifth of a second to two seconds, and
-now the longest they wait is about twenty milliseconds (on a desktop machine).
-Evals still run one at a time and in order, and each waits for what it compiles.
-Two things to know: a callback can now run partway through an eval, so define
-what it uses before you schedule it; and a callback which itself compiles
-something, or loads a file, waits until the eval in progress has finished.
-`exec`, `test`, `render` and `compile` work as before.
+now they rarely wait more than twenty milliseconds. Evals still run one at a
+time and in order, and each waits for what it compiles. Two things to know: a
+callback can now run partway through an eval, so define what it uses before you
+schedule it; and a callback which itself compiles something, or loads a file,
+waits until the eval in progress has finished. `exec`, `test`, `render` and
+`compile` work as before.
 
 The music also plays on while an instrument reads its samples or works out its
 tables. `(track 'keys 'piano)` held it up for a quarter of a second, and some of

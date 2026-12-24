@@ -842,11 +842,13 @@
 ;; ended, and so have the evals which were queued before the callback.
 ;;
 ;; Code which compiles, or which changes what the compiler knows, calls this
-;; first, before it has changed anything. As with sys:wait, the caller carries
-;; on later from here.
+;; first, before it has changed anything. As with sys:wait, a callback carries on
+;; later from here. For the task itself this is one more place where callbacks can
+;; run, which they need while a precompiled library registers its functions.
 (define (sys:wait-turn)
   (if (sys:interrupting-task?)
-      (sys:suspend sys:call-in-turn)))
+      (sys:suspend sys:call-in-turn)
+      (sys:yield)))
 
 
 ;; synchronous IPC

@@ -151,8 +151,9 @@ plays on. Evals still run one at a time and in order, and each waits for what it
 compiles.
 
 A callback can therefore run partway through an eval or a `sys:load`, wherever
-something compiles, so define what a callback uses before you schedule it. It
-can also be ten or twenty milliseconds late, which is one more reason to
+something compiles or a file is loaded, so define what a callback uses before
+you schedule it. It can also be ten or twenty milliseconds late, which is one
+more reason to
 [schedule notes ahead of time](/overview/time/#temporal-recursion). A callback
 which compiles something itself, or loads a file, waits until the eval it
 interrupted has finished.
