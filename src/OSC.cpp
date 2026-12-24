@@ -238,8 +238,7 @@ void osc_emit_scheme_message(SchemeProcess* proc, const char* fname, double t, c
     }
     form += ')';
     if (proc != nullptr) {
-        proc->createSchemeTask(new std::string(std::move(form)), "OSC TASK",
-                               SchemeTask::Type::LOCAL_PROCESS_STRING);
+        proc->createSchemeTask(new std::string(std::move(form)), "osc", SchemeTask::Type::OSC);
     }
 }
 

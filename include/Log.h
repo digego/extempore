@@ -112,6 +112,9 @@ class ScopedForward {
     Fn mPrevious;
     void* mPreviousContext;
 };
+// Hand a line to this thread's ScopedForward, if it has one: a line which
+// another thread logged while it worked for this one.
+void forward(Level L, std::string_view Line);
 
 // The longest message a realtime thread can queue; the rest is cut off.
 inline constexpr std::size_t kRealtimeMessage = 240;

@@ -7,6 +7,8 @@
 // the session's process, where runRequest hands them to nrepl:handle
 // (runtime/nrepl.xtm) and sends the request's final done.
 
+#include "Log.h"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -56,5 +58,20 @@ void tellEditors(const Event& Of);
 // Run Request on the calling task thread (the process Scheme belongs to), then
 // delete it. Every request gets exactly one done, sent from here.
 void runRequest(scheme* Scheme, Request* Req, std::uint64_t MaxDuration);
+
+// While one is alive, the calling task thread isn't working on a request: what
+// a callback in the middle of one prints or logs goes to the console, and not
+// to the request's client.
+class RequestSetAside {
+  public:
+    RequestSetAside();
+    ~RequestSetAside();
+    RequestSetAside(const RequestSetAside&) = delete;
+    RequestSetAside& operator=(const RequestSetAside&) = delete;
+
+  private:
+    Request* m_request;
+    log::ScopedForward m_forward{nullptr, nullptr};
+};
 
 }  // namespace extemp::nrepl

@@ -318,4 +318,24 @@ EXPORT llvm_zone_t* llvm_zone_callback_setup() {
     return llvm_zone_reset(zone);
 }
 
+SetAside::SetAside(llvm_zone_stack*& Base) : mBase(Base), mTop(llvm_threads_get_zone_stack()) {
+    for (llvm_zone_stack* zone = mTop; zone != mBase; zone = zone->tail) {
+        if (!zone) {  // Base has been popped, so none of these were pushed since
+            mLowest = nullptr;
+            mBase = mTop;
+            break;
+        }
+        mLowest = zone;
+    }
+    llvm_threads_set_zone_stack(mBase);
+}
+
+SetAside::~SetAside() {
+    mBase = llvm_threads_get_zone_stack();
+    if (mLowest) {
+        mLowest->tail = mBase;
+        llvm_threads_set_zone_stack(mTop);
+    }
+}
+
 }  // namespace extemp::zones

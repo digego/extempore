@@ -99,6 +99,18 @@ pointer runFailed(scheme* Scheme, pointer) {
     return univ::failed() ? Scheme->T : Scheme->F;
 }
 
+// Whether the calling code is a callback which is running in the middle of
+// something else (see SchemeProcess::yield), and a function to call once it
+// isn't. sys:wait-turn (runtime/scheme.xtm) is for using them.
+pointer interruptingTask(scheme* Scheme, pointer) {
+    return Scheme->m_process->inTask() ? Scheme->T : Scheme->F;
+}
+
+pointer callInTurn(scheme* Scheme, pointer Args) {
+    Scheme->m_process->callInTurn(argAt(Scheme, Args, 1));
+    return Scheme->T;
+}
+
 pointer noteFailure(scheme* Scheme, pointer Args) {
     univ::FAILED.store(true);
     return Scheme->T;
@@ -370,6 +382,8 @@ std::span<const FFIEntry> sysDefs() {
         FFI_DEF("sys:cache-dir", getCacheDir, 0, 0, false),
         FFI_DEF("sys:extempore-version", extemporeVersion, 0, 0, false),
         FFI_DEF("sys:cmdarg", cmdarg, 1, 0, false),
+        FFI_DEF("sys:interrupting-task?", interruptingTask, 0, 0, false),
+        FFI_DEF("sys:call-in-turn", callInTurn, 1, 0, false),
         FFI_DEF("sys:note-failure", noteFailure, 0, 0, false),
         FFI_DEF("sys:failed?", runFailed, 0, 0, false),
         FFI_DEF("sys:log-uncaught-error", logUncaughtError, 1, 0, false),

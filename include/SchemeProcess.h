@@ -42,9 +42,10 @@
 #include "EXTThread.h"
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <mutex>
-#include <queue>
 #include <vector>
 #include <map>
 #include <sstream>
@@ -53,6 +54,7 @@
 #include "ext/NetCompat.h"
 
 struct llvm_zone_t;
+struct llvm_zone_stack;
 
 namespace extemp {
 
@@ -65,8 +67,10 @@ class SchemeTask {
         SCHEME_CALLBACK,
         LOCAL_PROCESS_STRING,
         EXTEMPORE_CALLBACK,
-        NREPL,   // an nREPL request (nrepl::Request), see NreplServer.h
-        RELEASE  // a SchemeObj another thread has finished with
+        OSC,      // an OSC message, as a call to the Scheme which handles it
+        NREPL,    // an nREPL request (nrepl::Request), see NreplServer.h
+        RELEASE,  // a SchemeObj another thread has finished with
+        RESUMED   // the rest of a callback which had to wait its turn
     };
 
   private:
@@ -74,6 +78,7 @@ class SchemeTask {
     void* m_ptr;
     std::string m_label;
     Type m_type;
+    uint64_t m_serial = 0;  // its place in the queue
 
   public:
     SchemeTask(uint64_t MaxDuration, void* Ptr, const std::string& Label, Type TaskType)
@@ -91,12 +96,24 @@ class SchemeTask {
     Type getType() const {
         return m_type;
     }
+    uint64_t getSerial() const {
+        return m_serial;
+    }
+    void setSerial(uint64_t Serial) {
+        m_serial = Serial;
+    }
+    // Something which has its own time to happen, so it can run in the middle
+    // of a task which is compiling (see SchemeProcess::yield).
+    bool isCallback() const {
+        return m_type == Type::SCHEME_CALLBACK || m_type == Type::EXTEMPORE_CALLBACK ||
+               m_type == Type::OSC;
+    }
 };
 
 class SchemeProcess {
   private:
-    using task_queue_type = std::queue<SchemeTask>;
-    static const unsigned SCHEME_OUTPORT_STRING_LENGTH = 256;
+    using task_queue_type = std::deque<SchemeTask>;
+    using clock = std::chrono::steady_clock;
 
   private:
     std::string m_loadPath;
@@ -116,15 +133,24 @@ class SchemeProcess {
     scheme* m_scheme;
     uint64_t m_maxDuration;
     SOCKET m_serverSocket;
-    task_queue_type m_taskQueue;
+    task_queue_type m_taskQueue;  // in order of serial number
+    uint64_t m_lastSerial = 0;
+    std::atomic<int> m_callbacksQueued{0};
     llvm_zone_t* m_defaultZone;
     extemp::CM* m_extemporeCallback;
-    char m_schemeOutportString[SCHEME_OUTPORT_STRING_LENGTH];
 
     // The task being evaluated, for the hang report: the TIME it started (0
     // while idle) and its type.
     std::atomic<uint64_t> m_taskStart{0};
     std::atomic<int> m_taskType{0};
+    // What the task thread is running: nothing which callbacks can interrupt,
+    // a task which they can, or one of those callbacks. The rest is for that
+    // thread too.
+    enum class Current : uint8_t { Other, Task, CallbackInTask };
+    Current m_current = Current::Other;
+    uint64_t m_currentSerial = 0;
+    clock::time_point m_nextCallbacks;      // the task has the thread until then
+    llvm_zone_stack* m_zoneBase = nullptr;  // the zones there were as the task began
     // False only while the task thread is waiting on an empty queue; true from
     // construction, so a process still loading its runtime counts as busy.
     // Guarded by m_guardMutex.
@@ -161,6 +187,11 @@ class SchemeProcess {
     static bool waitAll(const std::atomic<bool>& Cancel, bool SchedulerToo);
     void* serverImpl();
     void* taskImpl();
+    void runTask(const SchemeTask& Task);
+    void runCallback(const SchemeTask& Task);
+    void evalForClient(const SchemeTask& Task);
+    void runDueCallbacks();
+    void runInTask(const SchemeTask& Callback);
     // The task thread is the sole consumer of m_taskQueue, but producers (the
     // server thread and the scheduler/REPL callbacks) push under m_guardMutex --
     // so the consumer's emptiness checks must take the same lock too, or they
@@ -168,12 +199,6 @@ class SchemeProcess {
     bool taskQueueEmpty() {
         const std::lock_guard<std::recursive_mutex> lock(m_guardMutex);
         return m_taskQueue.empty();
-    }
-    void resetOutportString() {
-        // m_schemeOutportString is the s7 output port's backing buffer (wired up
-        // with scheme_set_output_port_string in the constructor); callers read it
-        // after an eval, then call this to clear it ready for the next one.
-        memset(m_schemeOutportString, 0, sizeof(m_schemeOutportString));
     }
     bool loadFile(const std::string& File, const std::string& Path = std::string());
 
@@ -242,6 +267,36 @@ class SchemeProcess {
     void createSchemeTask(void* Arg, const std::string& label, SchemeTask::Type TaskType);
     // Delete Obj on this process's task thread. Any thread can call it.
     void release(SchemeObj* Obj);
+
+    // The xtlang compiler can keep the task thread for seconds, and callbacks
+    // have their times to keep. So in a session they run in the middle of a
+    // task which is compiling, in places the compiler chooses; other tasks
+    // (evals above all) still wait for it to end. These are for the task
+    // thread.
+    //
+    // Let the callbacks which are due run, if they can and it is their turn.
+    void yield() {
+        if (m_callbacksQueued.load(std::memory_order_relaxed) > 0 && canInterleave() &&
+            clock::now() >= m_nextCallbacks) {
+            runDueCallbacks();
+        }
+    }
+    // Whether the running task is one which callbacks can run in the middle of.
+    bool canInterleave() const {
+        return m_current == Current::Task;
+    }
+    // Run callbacks as they come due, until Done: another thread sets it, and
+    // then calls wake.
+    void serveUntil(const std::atomic<bool>& Done);
+    void wake();
+    // Whether a callback is running in the middle of a task. It can't compile
+    // there, since the compiler does one thing at a time.
+    bool inTask() const {
+        return m_current == Current::CallbackInTask;
+    }
+    // Call Func, with no arguments, when the running callback would have had
+    // its turn if it had waited for one.
+    void callInTurn(pointer Func);
     void stop();  // asks both threads to exit; they are joined by the destructor
     bool start(bool subsume = false);
 

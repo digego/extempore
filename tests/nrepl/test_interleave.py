@@ -1,0 +1,373 @@
+"""Callbacks in the middle of an eval (SchemeProcess::yield): where they run,
+and that what the eval has under way is as it was once they have finished.
+
+Nothing here checks how long something took. The code which waits does so for
+something to happen, and gives up long after it should have.
+"""
+
+from __future__ import annotations
+
+import random
+import socket
+import time
+import unittest
+
+from harness import Extempore, out, statuses, values
+
+# `seen` is what happened, latest first. An eval waits for callbacks with
+# yield-until, which lets them run; `spin` keeps the thread to itself.
+HELPERS = """
+(define seen '())
+(define (note x) (set! seen (cons x seen)))
+(define (yield-until done?)
+  (let loop ((end (+ (clock:clock) 20)))
+    (cond ((done?) #t)
+          ((> (clock:clock) end) #f)
+          (else (sys:yield) (loop end)))))
+(define (yield-until-seen n) (yield-until (lambda () (= (length seen) n))))
+(define (yield-for seconds)
+  (let ((end (+ (clock:clock) seconds)))
+    (yield-until (lambda () (> (clock:clock) end)))))
+(define (spin seconds)
+  (let ((end (+ (clock:clock) seconds)))
+    (let loop () (if (< (clock:clock) end) (loop)))))
+"""
+
+
+def free_udp_port() -> int:
+    """Below 32768, where no OS hands out ports of its own accord."""
+    for _ in range(100):
+        port = random.randrange(20000, 32768)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.bind(("", port))
+                return port
+            except OSError:
+                continue
+    raise RuntimeError("no free UDP port")
+
+
+class Interleaving(unittest.TestCase):
+    """One extempore for the lot, and a fresh `seen` for each test."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.xtm = Extempore()
+        with cls.xtm.client() as c:
+            c.request(op="eval", code=HELPERS)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.xtm.stop()
+
+    def setUp(self) -> None:
+        self.client = self.xtm.client()
+        self.addCleanup(self.client.close)
+        self.eval("(set! seen '())")
+
+    def eval(self, code: str) -> list[dict]:
+        return self.client.request(op="eval", code=code)
+
+    def value(self, code: str) -> str:
+        """The value of the last form, of an eval which should have no errors."""
+        responses = self.eval(code)
+        self.assertEqual(statuses(responses), ["done"], responses)
+        return values(responses)[-1]
+
+    def queued(self) -> None:
+        """Wait until the server has queued every request sent before now: it
+        answers this one itself, once it has got to it."""
+        self.client.request(op="describe")
+
+    # --- where they run --------------------------------------------------
+
+    def test_a_callback_runs_where_an_eval_yields(self) -> None:
+        self.assertEqual(
+            self.value("""(begin (callback (now) 'note 'callback)
+                                 (list (yield-until-seen 1) seen))"""),
+            "(#t (callback))",
+        )
+
+    def test_an_eval_which_does_not_yield_has_the_thread_to_itself(self) -> None:
+        self.assertEqual(
+            self.value("""(begin (callback (now) 'note 'callback)
+                                 (spin 0.3)
+                                 (note 'eval)
+                                 seen)"""),
+            "(eval)",
+        )
+        self.assertEqual(self.value("(yield-until-seen 2) seen"), "(callback eval)")
+
+    def test_an_xtlang_callback_runs_too(self) -> None:
+        self.value("""
+            (bind-val il_ticks i64 0)
+            (bind-func il_ticks_so_far (lambda () il_ticks))
+            (bind-func il_tick
+              (lambda (time:i64)
+                (set! il_ticks (+ il_ticks 1))
+                (if (< il_ticks 5)
+                    (callback (+ time 441) il_tick (+ time 441)))
+                void))""")
+        self.assertEqual(
+            self.value("""(begin (il_tick (now))
+                                 (yield-until (lambda () (= (il_ticks_so_far) 5))))"""),
+            "#t",
+        )
+
+    def test_an_osc_message_is_handled_too(self) -> None:
+        port = free_udp_port()
+        self.value(f"""
+            (define (il:osc-receive time address . args) (note (cons address args)))
+            (io:osc:start-server {port} "il:osc-receive")""")
+        self.assertEqual(
+            self.value(f"""(begin (io:osc:send (now) (cons "127.0.0.1" {port}) "/il" 42)
+                                  (list (yield-until-seen 1) seen))"""),
+            '(#t (("/il" 42)))',
+        )
+
+    def test_evals_wait_for_the_one_before(self) -> None:
+        first = self.client.send(op="eval", code="(begin (yield-for 0.5) (note 'first))")
+        second = self.client.send(op="eval", code="(note 'second)")
+        self.assertEqual(statuses(list(self.client.responses(first))), ["done"])
+        self.assertEqual(statuses(list(self.client.responses(second))), ["done"])
+        self.assertEqual(self.value("(reverse seen)"), "(first second)")
+
+    def test_callbacks_wait_for_the_one_before(self) -> None:
+        self.assertEqual(
+            self.value("""
+                (define (il:slow)
+                  (note 'slow-starts)
+                  (callback (now) 'note 'next)
+                  (yield-for 0.3)
+                  (note 'slow-ends))
+                (begin (callback (now) 'il:slow)
+                       (yield-until-seen 3)
+                       (reverse seen))"""),
+            "(slow-starts slow-ends next)",
+        )
+
+    # --- that neither notices the other ------------------------------------
+
+    def test_a_callback_can_sleep_there(self) -> None:
+        self.value("""(define (il:sleeper)
+                        (note 'sleeps)
+                        (sys:sleep 4410)
+                        (note 'wakes))""")
+        code = "(callback (now) 'il:sleeper) (yield-until-seen 2) (note 'eval)"
+        (self.xtm.cwd / "il-sleeps.xtm").write_text(code)
+        for where in (
+            f"(begin {code})",
+            f"(eval '(begin {code}))",
+            f'(eval-string "(begin {code})")',
+            '(load "il-sleeps.xtm")',
+            '(sys:load "il-sleeps.xtm")',
+        ):
+            with self.subTest(where):
+                self.value("(set! seen '())")
+                self.value(where)
+                # only once, and the eval carried on after it
+                self.assertEqual(self.value("(yield-for 0.2) (reverse seen)"),
+                                 "(sleeps wakes eval)")
+
+    def test_an_error_in_a_callback_is_its_own(self) -> None:
+        responses = self.eval("""
+            (define (il:broken) (note 'broken) (error 'il:oops "from the callback"))
+            (begin (callback (now) 'il:broken)
+                   (yield-until-seen 1)
+                   'unharmed)""")
+        self.assertEqual(statuses(responses), ["done"])
+        self.assertEqual(values(responses)[-1], "unharmed")
+        self.assertEqual([r["err"] for r in responses if "err" in r], [])
+        self.xtm.wait_for("error: .*from the callback")
+
+    def test_an_error_in_the_eval_is_still_its_own_afterwards(self) -> None:
+        responses = self.eval("""
+            (begin (callback (now) 'note 'callback)
+                   (*s7-catch* #t
+                     (lambda () (yield-until-seen 1) (error 'il:oops "caught"))
+                     (lambda args (note 'handler)))
+                   (car seen))
+            (begin (set! seen '())
+                   (callback (now) 'note 'callback)
+                   (yield-until-seen 1)
+                   (error 'il:oops "from the eval"))""")
+        self.assertEqual(values(responses)[-1], "handler")
+        self.assertEqual(statuses(responses), ["eval-error", "done"])
+        self.assertIn("from the eval", "".join(r.get("err", "") for r in responses))
+
+    def test_output_goes_to_its_own_side(self) -> None:
+        responses = self.eval("""
+            (define (il:printer) (println 'from-the-callback) (note 'printed))
+            (begin (callback (now) 'il:printer)
+                   (println 'before)
+                   (yield-until-seen 1)
+                   (println 'after))""")
+        self.assertEqual(out(responses), "before\nafter\n")
+        self.xtm.wait_for("from-the-callback\n")
+
+    def test_output_into_a_string_too(self) -> None:
+        self.assertEqual(
+            self.value("""
+                (define (il:printer) (println 'from-the-callback) (note 'printed))
+                (with-output-to-string
+                  (lambda ()
+                    (callback (now) 'il:printer)
+                    (display "before,")
+                    (yield-until-seen 1)
+                    (display "after")))"""),
+            '"before,after"',
+        )
+
+    def test_a_let_temporarily_is_the_evals_alone(self) -> None:
+        self.assertEqual(
+            self.value("""
+                (define il:binding 'outside)
+                (define (il:looks) (note il:binding) (set! il:binding 'changed))
+                (begin (callback (now) 'il:looks)
+                       (let-temporarily ((il:binding 'inside))
+                         (yield-until-seen 1)
+                         (note il:binding))
+                       (note il:binding)
+                       (reverse seen))"""),
+            "(outside inside changed)",
+        )
+
+    def test_an_xtlang_zone_is_the_evals_alone(self) -> None:
+        self.assertEqual(
+            self.value("""
+                (define (il:zone) (sexpr->string (sys:peek-memzone)))
+                (define (il:looks) (note (il:zone)))
+                (let ((outside (il:zone)))
+                  (sys:push-memzone (sys:create-mzone 1024))
+                  (callback (now) 'il:looks)
+                  (yield-until-seen 1)
+                  (let ((inside (il:zone)))
+                    (sys:destroy-mzone (sys:pop-memzone))
+                    (map (lambda (zone) (equal? zone outside))
+                         (list inside (car seen) (il:zone)))))"""),
+            "(#f #t #t)",
+        )
+
+    def test_an_interrupt_is_for_the_eval(self) -> None:
+        session = self.client.request(op="clone")[0]["new-session"]
+        self.value("""
+            (define (il:busy)
+              (println 'il:callback-is-busy)
+              (let loop () (if (not (sys:slurp-file "il-interrupted")) (loop)))
+              (note 'callback-ended))""")
+        running = self.client.send(op="eval", session=session, code="""
+            (begin (callback (now) 'il:busy)
+                   (let loop () (sys:yield) (loop)))""")
+        self.xtm.wait_for("il:callback-is-busy")
+        self.client.request(op="interrupt", session=session, **{"interrupt-id": running})
+        time.sleep(0.1)  # for longer than an interrupt takes
+        (self.xtm.cwd / "il-interrupted").write_text("")
+        self.assertEqual(statuses(list(self.client.responses(running))),
+                         ["interrupted", "done"])
+        self.assertEqual(self.value("seen"), "(callback-ended)")
+
+    def eval_for_a_second(self, code: str) -> list[dict]:
+        self.eval("(sys:set-default-timeout 44100)")
+        try:
+            return self.eval(code)
+        finally:
+            self.eval("(sys:set-default-timeout (* 44100 60))")
+
+    def test_a_time_limit_does_not_count_callbacks(self) -> None:
+        self.value("(define (il:busy) (spin 0.5) (note 'busy))")
+        responses = self.eval_for_a_second("""
+            (begin (do ((i 0 (+ i 1))) ((= i 4)) (callback (now) 'il:busy))
+                   (yield-until-seen 4))""")
+        self.assertEqual(statuses(responses), ["done"], responses)
+        self.assertEqual(values(responses), ["#t"])
+
+    def test_a_time_limit_still_stops_the_eval(self) -> None:
+        self.value("""
+            (define il:ticking #t)
+            (define (il:tick) (if il:ticking (callback (+ (now) 441) 'il:tick)))
+            (il:tick)""")
+        responses = self.eval_for_a_second("(let loop () (sys:yield) (loop))")
+        self.value("(set! il:ticking #f)")
+        self.assertEqual(statuses(responses), ["eval-error", "done"])
+        self.assertIn("time limit", "".join(r.get("err", "") for r in responses))
+
+    # --- taking turns ------------------------------------------------------
+
+    def test_a_callback_can_wait_its_turn(self) -> None:
+        # which is when it would have run had the eval not yielded: after the
+        # eval, and before or after the next one, whichever was queued first
+        self.value("""
+            (define (il:waiter)
+              (note 'callback)
+              (sys:wait-turn)
+              (note 'its-turn))
+            (define (il:wait-for-file name)
+              (yield-until (lambda () (sys:slurp-file name))))""")
+
+        first = self.client.send(op="eval", code="""
+            (begin (il:wait-for-file "il-go-1")
+                   (callback (now) 'il:waiter)
+                   (yield-until-seen 1)
+                   (yield-for 0.1)
+                   (note 'eval))""")
+        second = self.client.send(op="eval", code="(note 'next-eval)")
+        self.queued()
+        (self.xtm.cwd / "il-go-1").write_text("go")
+        for request in (first, second):
+            self.assertEqual(statuses(list(self.client.responses(request))), ["done"])
+        self.assertEqual(self.value("(reverse seen)"), "(callback eval next-eval its-turn)")
+
+        first = self.client.send(op="eval", code="""
+            (begin (set! seen '())
+                   (callback (now) 'il:waiter)
+                   (println 'il:callback-asked-for)
+                   (let loop () (if (not (sys:slurp-file "il-go-2")) (loop)))
+                   (yield-until-seen 1)
+                   (note 'eval))""")
+        self.xtm.wait_for("il:callback-asked-for")
+        time.sleep(0.5)  # for longer than it takes to be queued
+        second = self.client.send(op="eval", code="(note 'next-eval)")
+        self.queued()
+        (self.xtm.cwd / "il-go-2").write_text("go")
+        for request in (first, second):
+            self.assertEqual(statuses(list(self.client.responses(request))), ["done"])
+        self.assertEqual(self.value("(reverse seen)"), "(callback eval its-turn next-eval)")
+
+    def test_a_callback_which_is_not_in_the_middle_has_its_turn(self) -> None:
+        self.value("""(callback (now) (lambda () (note 'before) (sys:wait-turn) (note 'after)))
+                      (sys:wait-turn)""")
+        deadline = time.monotonic() + 20
+        while self.value("(length seen)") != "2" and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(self.value("(reverse seen)"), "(before after)")
+
+    def test_callbacks_which_are_always_due_leave_time_for_the_eval(self) -> None:
+        ran = self.value("""
+            (define il:hogs 0)
+            (define il:hogging #t)
+            (define (il:hog)
+              (spin 0.02)
+              (set! il:hogs (+ il:hogs 1))
+              (if il:hogging (callback (now) 'il:hog) (note 'stopped)))
+            (begin (do ((i 0 (+ i 1))) ((= i 3)) (callback (now) 'il:hog))
+                   (yield-until (lambda () (> il:hogs 3)))
+                   (set! il:hogs 0)
+                   (do ((i 0 (+ i 1))) ((= i 100)) (spin 0.001) (sys:yield))
+                   (set! il:hogging #f)
+                   (let ((ran il:hogs))
+                     (yield-until-seen 3)
+                     ran))""")
+        self.assertLess(int(ran), 50)  # and without a limit, over a hundred
+
+
+class Quitting(unittest.TestCase):
+    def test_a_callback_can_quit_there(self) -> None:
+        with Extempore() as xtm, xtm.client() as c:
+            c.send(op="eval", code="""
+                (begin (callback (+ (now) 4410) (lambda () (quit 3)))
+                       (let loop () (sys:yield) (loop)))""")
+            self.assertEqual(xtm.proc.wait(timeout=30), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

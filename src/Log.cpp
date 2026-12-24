@@ -474,6 +474,12 @@ ScopedForward::~ScopedForward() {
     tForwardContext = mPreviousContext;
 }
 
+void forward(Level L, std::string_view Line) {
+    if (tForward) {
+        tForward(tForwardContext, L, Line);
+    }
+}
+
 std::string colour_code(std::FILE* Stream, bool Bold, unsigned Foreground, unsigned Background) {
     if (!coloured(Stream)) {
         return {};

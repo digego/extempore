@@ -23,7 +23,8 @@ void scheme_deinit(scheme* sc);
 void scheme_set_input_port_file(scheme* sc, FILE* fin);
 void scheme_set_input_port_string(scheme* sc, char* start, char* past_the_end);
 void scheme_set_output_port_file(scheme* sc, FILE* fout);
-void scheme_set_output_port_string(scheme* sc, char* start, char* past_the_end);
+void scheme_note_ports(scheme* sc);       // as a task begins
+void scheme_use_noted_ports(scheme* sc);  // for a callback in the middle of it
 void scheme_load_file(scheme* sc, FILE* fin);
 void scheme_load_string(scheme* sc, const char* cmd, uint64_t start_time, uint64_t end_time);
 void scheme_apply0(scheme* sc, const char* procname);

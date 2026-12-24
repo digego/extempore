@@ -201,9 +201,11 @@ scheme* scheme_init_new() {
     // current input port. From stdin that returns at once when stdin is at its
     // end and blocks for ever when it is a terminal or an idle pipe.
     // (*stdin* itself is still there for code which asks for it by name.)
-    s7_pointer no_input = s7_open_input_string(sc->sc, "");
-    s7_gc_protect(sc->sc, no_input);
-    s7_set_current_input_port(sc->sc, no_input);
+    sc->no_input = s7_open_input_string(sc->sc, "");
+    s7_gc_protect(sc->sc, sc->no_input);
+    s7_set_current_input_port(sc->sc, sc->no_input);
+    sc->task_output = s7_current_output_port(sc->sc);
+    sc->task_output_loc = s7_gc_protect(sc->sc, sc->task_output);
 
     if (extemp::univ::SEEDED) {
         // s7's own generator (Scheme's random is xtlang's, see EXTLLVM.cpp),
@@ -213,9 +215,10 @@ scheme* scheme_init_new() {
                                     1675393560);
     }
 
-    sc->output_port = s7_open_output_string(sc->sc);
-    s7_gc_protect(sc->sc, sc->output_port);
-    sc->outport = sc->output_port;
+    // every evaluation sets a port of its own (eval_with_error_trap)
+    s7_pointer no_errors = s7_open_output_string(sc->sc);
+    s7_gc_protect(sc->sc, no_errors);
+    s7_set_current_error_port(sc->sc, no_errors);
 
     // TinyScheme compatibility shims
 
@@ -334,11 +337,17 @@ void scheme_set_output_port_file(scheme* sc, FILE* fout) {
     }
 }
 
-void scheme_set_output_port_string(scheme* sc, char* start, char* past_the_end) {
-    sc->output_port = s7_open_output_string(sc->sc);
-    s7_gc_protect(sc->sc, sc->output_port);
-    s7_set_current_error_port(sc->sc, sc->output_port);
-    sc->outport = sc->output_port;
+void scheme_note_ports(scheme* sc) {
+    s7_pointer output = s7_current_output_port(sc->sc);
+    if (output != sc->task_output) {
+        sc->task_output = output;
+        s7_gc_protect_via_location(sc->sc, output, sc->task_output_loc);
+    }
+}
+
+void scheme_use_noted_ports(scheme* sc) {
+    s7_set_current_input_port(sc->sc, sc->no_input);
+    s7_set_current_output_port(sc->sc, sc->task_output);
 }
 
 namespace {

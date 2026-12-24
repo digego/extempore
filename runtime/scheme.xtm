@@ -822,6 +822,21 @@
                #t))))
 
 
+;; The xtlang compiler can take a while, so it lets callbacks run in the middle
+;; of what it is doing (sys:yield). It does one thing at a time, though: a
+;; callback which needs it has to wait until the task which was compiling has
+;; ended, and so do the evals which were queued before the callback.
+;;
+;; Code which compiles or loads calls this first, before it changes anything.
+;; Like sys:wait, it puts the caller aside and carries on later from here, so
+;; it doesn't belong inside a let-temporarily or a dynamic-wind.
+(define (sys:wait-turn)
+  (if (sys:interrupting-task?)
+      (call/cc (lambda (cont)
+                 (sys:call-in-turn (lambda () (cont #t)))
+                 (*sys:toplevel-continuation* 0)))))
+
+
 ;; synchronous IPC
 
 (define ipc:proc-name-with-mapping

@@ -99,6 +99,35 @@ TEST(Log, AForwardSeesThisThreadsMessagesWithoutColour) {
     EXPECT_EQ(seen.lines[0].second, "warning: audio: late by 3 ms");
 }
 
+TEST(Log, AForwardIsGivenWhatAnotherThreadLogged) {
+    extemp::log::set_level(Level::Info);
+    extemp::log::forward(Level::Error, "nobody is listening");
+    Forwarded seen;
+    testing::internal::CaptureStderr();
+    {
+        const extemp::log::ScopedForward forward(collect, &seen);
+        Forwarded worker;
+        std::thread([&worker] {
+            const extemp::log::ScopedForward collected(collect, &worker);
+            extemp::log::warn("from the worker");
+        }).join();
+        EXPECT_TRUE(seen.lines.empty());
+        for (const auto& [level, line] : worker.lines) {
+            extemp::log::forward(level, line);
+        }
+        // set aside, and then back again
+        {
+            const extemp::log::ScopedForward aside(nullptr, nullptr);
+            extemp::log::warn("not forwarded");
+        }
+        extemp::log::warn("forwarded");
+    }
+    testing::internal::GetCapturedStderr();
+    const std::vector<std::pair<Level, std::string>> expected = {
+        {Level::Warning, "warning: from the worker"}, {Level::Warning, "warning: forwarded"}};
+    EXPECT_EQ(seen.lines, expected);
+}
+
 TEST(Log, ARealtimeThreadQueuesAndDropsWhatDoesntFit) {
     extemp::log::set_level(Level::Info);
     extemp::log::set_level("unit-rt", Level::Info);

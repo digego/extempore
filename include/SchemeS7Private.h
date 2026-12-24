@@ -27,7 +27,6 @@ struct scheme {
     pointer F;
     pointer EOF_OBJ;
     pointer global_env;
-    pointer outport;
 
     char name[256];
 
@@ -44,7 +43,11 @@ struct scheme {
 
     void* ext_data;
 
-    s7_pointer output_port;
+    // What a callback in the middle of a task has as its current ports: an
+    // empty input port, and the output port there was when the task began.
+    s7_pointer no_input;
+    s7_pointer task_output;
+    s7_int task_output_loc;  // where s7 protects it
 
     // Stopping an nREPL eval. The task thread numbers the request it runs in
     // running_serial (0 when none); another thread asks for a stop by storing

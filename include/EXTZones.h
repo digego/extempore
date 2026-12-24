@@ -66,4 +66,22 @@ EXPORT llvm_zone_t* llvm_peek_zone_stack_extern();
 EXPORT void llvm_push_zone_stack_extern(llvm_zone_t* Zone);
 EXPORT llvm_zone_t* llvm_zone_create_extern(uint64_t Size);
 EXPORT llvm_zone_t* llvm_zone_callback_setup();
+
+// While one is alive, this thread has only the zones which it had when its
+// stack was Base: the ones pushed since are out of the way of code which runs
+// in the middle of what pushed them (a callback, while the xtlang compiler is
+// busy). If that code leaves zones on the stack, as one which sleeps can, they
+// end up beneath those, and Base includes them.
+class SetAside {
+  public:
+    explicit SetAside(llvm_zone_stack*& Base);
+    ~SetAside();
+    SetAside(const SetAside&) = delete;
+    SetAside& operator=(const SetAside&) = delete;
+
+  private:
+    llvm_zone_stack*& mBase;
+    llvm_zone_stack* mTop;
+    llvm_zone_stack* mLowest = nullptr;  // of the zones set aside
+};
 }  // namespace extemp::zones

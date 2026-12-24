@@ -56,6 +56,9 @@
 #include <chrono>
 #include <cstdlib>
 #include <format>
+#include <functional>
+#include <memory>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -123,9 +126,6 @@ SchemeProcess::SchemeProcess(const std::string& LoadPath, const std::string& Nam
                                                     1024);  // allocate default zone of 50M
     strcpy(m_scheme->name, m_name.c_str());
     m_maxDuration = m_scheme->call_default_time;
-    memset(m_schemeOutportString, 0, SCHEME_OUTPORT_STRING_LENGTH);
-    scheme_set_output_port_string(m_scheme, m_schemeOutportString,
-                                  m_schemeOutportString + SCHEME_OUTPORT_STRING_LENGTH - 1);
     FILE* initscm = fopen((m_loadPath + "runtime/init.xtm").c_str(), "r");
     if (!initscm) {
         log::error("could not open {}runtime/init.xtm, exiting", m_loadPath);
@@ -150,6 +150,17 @@ SchemeProcess::SchemeProcess(const std::string& LoadPath, const std::string& Nam
                   mk_cptr(m_scheme, mk_cb(this, SchemeProcess, schemeCallback)));
     m_extemporeCallback = mk_cb(this, SchemeProcess, extemporeCallback);
     ffi::initSchemeFFI(m_scheme);
+    // Straight from s7, not through the foreign function table: the compiler
+    // calls it at every step. It has to be a function s7 takes to be unsafe
+    // (see s7_run_isolated).
+    s7_define_function(
+        m_scheme->sc, "sys:yield",
+        [](s7_scheme* sc, s7_pointer) {
+            sm_current->yield();
+            return s7_unspecified(sc);
+        },
+        0, 0, false,
+        "(sys:yield) lets the callbacks which are due run, in the middle of the current code");
     for (auto& slot : sm_live) {
         SchemeProcess* empty = nullptr;
         if (slot.compare_exchange_strong(empty, this)) {
@@ -266,7 +277,16 @@ SchemeProcess::~SchemeProcess() {
 
 void SchemeProcess::pushTask(SchemeTask Task) {
     const std::lock_guard<std::recursive_mutex> lock(m_guardMutex);
-    m_taskQueue.push(std::move(Task));
+    if (Task.getSerial() == 0) {
+        Task.setSerial(++m_lastSerial);
+    }
+    if (Task.isCallback()) {
+        m_callbacksQueued.fetch_add(1);
+    }
+    // at the end, unless it is going back to a place it had before
+    const auto place =
+        std::ranges::upper_bound(m_taskQueue, Task.getSerial(), {}, &SchemeTask::getSerial);
+    m_taskQueue.insert(place, std::move(Task));
     sm_pushes.fetch_add(1);
     m_guardCond.notify_one();
 }
@@ -363,6 +383,206 @@ bool SchemeProcess::loadFile(const std::string& File, const std::string& Path) {
     return true;
 }
 
+void SchemeProcess::runTask(const SchemeTask& Task) {
+    switch (Task.getType()) {
+    case SchemeTask::Type::SCHEME_CALLBACK:
+    case SchemeTask::Type::EXTEMPORE_CALLBACK:
+    case SchemeTask::Type::OSC:
+    case SchemeTask::Type::RESUMED:
+        runCallback(Task);
+        break;
+    case SchemeTask::Type::RELEASE:
+        delete static_cast<SchemeObj*>(Task.getPtr());
+        break;
+    case SchemeTask::Type::LOCAL_PROCESS_STRING: {
+        const std::unique_ptr<std::string> code(static_cast<std::string*>(Task.getPtr()));
+        const uint64_t now(univ::TIME);
+        scheme_load_string(m_scheme, code->c_str(), now, now + Task.getMaxDuration());
+        // Nothing else will ever end a run whose startup expression failed
+        // before reaching its (quit). A session carries on, and so does a
+        // render, which ends at its duration.
+        if (m_scheme->retcode && univ::MODE != univ::Mode::Session &&
+            univ::MODE != univ::Mode::Render && Task.getLabel() == "file_init") [[unlikely]] {
+            log::debug("the startup expression failed, so exiting");
+            ffi::exitExtempore(1);
+        }
+    } break;
+    case SchemeTask::Type::REPL:
+        evalForClient(Task);
+        break;
+    case SchemeTask::Type::NREPL:
+        nrepl::runRequest(m_scheme, static_cast<nrepl::Request*>(Task.getPtr()),
+                          Task.getMaxDuration());
+        break;
+    }
+}
+
+void SchemeProcess::runCallback(const SchemeTask& Task) {
+    const uint64_t now(univ::TIME);
+    switch (Task.getType()) {
+    case SchemeTask::Type::EXTEMPORE_CALLBACK: {
+        auto s(static_cast<llvm_callback_struct_*>(Task.getPtr()));
+        s->fptr(s->dat, s->zone);
+    } break;
+    case SchemeTask::Type::OSC: {
+        const std::unique_ptr<std::string> code(static_cast<std::string*>(Task.getPtr()));
+        scheme_load_string(m_scheme, code->c_str(), now, now + Task.getMaxDuration());
+    } break;
+    default: {  // a Scheme function and its arguments
+        const std::unique_ptr<SchemeObj> call(static_cast<SchemeObj*>(Task.getPtr()));
+        pointer func = pair_car(call->getValue());
+        if (is_closure(func) || is_macro(func) || is_continuation(func) || is_proc(func) ||
+            is_foreign(func)) {
+            scheme_call(m_scheme, func, pair_cdr(call->getValue()), now, Task.getMaxDuration());
+        } else {
+            std::stringstream ss;
+            univ::printSchemeCell(m_scheme, ss, call->getValue());
+            log::error(log::scheme, "ignoring a callback request: {} is not callable", ss.str());
+        }
+    }
+    }
+}
+
+// An expression from the legacy TCP server, whose client gets its value.
+void SchemeProcess::evalForClient(const SchemeTask& Task) {
+    const std::unique_ptr<std::string> code(static_cast<std::string*>(Task.getPtr()));
+    if (code->length() <= 1) {
+        return;
+    }
+    const std::string& label = Task.getLabel();
+    int client = 0;
+    std::from_chars(label.data(), label.data() + label.size(), client);
+    const bool reply = !code->starts_with("(ipc");
+    if (code->back() == TERMINATION_CHAR) {
+        code->pop_back();
+    }
+    const uint64_t now(univ::TIME);
+    scheme_load_string(m_scheme, code->c_str(), now, now + Task.getMaxDuration());
+    if (!reply) {
+        return;
+    }
+    std::string answer = "error";
+    if (!m_scheme->retcode) [[likely]] {
+        std::stringstream ss;
+        if (m_banner) {
+            uint64_t time(univ::TIME);
+            const auto hours(time / univ::HOUR());
+            time -= hours * univ::HOUR();
+            const auto minutes(time / univ::MINUTE());
+            time -= minutes * univ::MINUTE();
+            const auto seconds(time / univ::SECOND());
+            ss << std::format("\n[extempore {:02}:{:02}:{:02}]: ", hours % 100, minutes % 60,
+                              seconds % 60);
+        }
+        univ::printSchemeCell(m_scheme, ss, m_scheme->value);
+        answer = ss.str();
+    }
+    send(client, answer.c_str(), int(answer.length() + 1), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Callbacks in the middle of a task
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// How long a task can have the thread to itself after callbacks have.
+constexpr auto kTaskShare = std::chrono::milliseconds(20);
+
+}  // namespace
+
+void SchemeProcess::runDueCallbacks() {
+    const auto start = clock::now();
+    // Only the ones which are waiting now, and then the task has the thread for
+    // as long as they took (up to a limit): a callback which is always due,
+    // because it schedules itself for now or takes longer than its period,
+    // would otherwise leave no time for the task.
+    for (int waiting = m_callbacksQueued.load(); waiting > 0; --waiting) {
+        std::optional<SchemeTask> callback;
+        {
+            const std::lock_guard<std::recursive_mutex> lock(m_guardMutex);
+            const auto it = std::ranges::find_if(m_taskQueue, &SchemeTask::isCallback);
+            if (it == m_taskQueue.end()) {
+                break;
+            }
+            callback = std::move(*it);
+            m_taskQueue.erase(it);
+            m_callbacksQueued.fetch_sub(1);
+        }
+        runInTask(*callback);
+    }
+    const auto end = clock::now();
+    m_nextCallbacks = end + std::min<clock::duration>(end - start, kTaskShare);
+}
+
+// Run Callback in the middle of the running task, which carries on afterwards
+// as if nothing had happened. What the interpreter keeps for the task is
+// s7_run_isolated's to save, and the rest is saved here.
+void SchemeProcess::runInTask(const SchemeTask& Callback) {
+    scheme* const sc = m_scheme;
+    const int retcode = sc->retcode;
+    const uint64_t callStart = sc->call_start_time;
+    const uint64_t callEnd = sc->call_end_time;
+    const uint64_t request = sc->running_serial;
+    const auto stopReason = sc->stop_reason;
+    const uint64_t serial = m_currentSerial;
+    const int taskType = m_taskType.load();
+    const uint64_t taskStart = m_taskStart.load();
+    const uint64_t began = univ::TIME;
+    {
+        const zones::SetAside taskZones(m_zoneBase);
+        const nrepl::RequestSetAside taskRequest;
+        m_current = Current::CallbackInTask;
+        m_currentSerial = Callback.getSerial();
+        m_taskType.store(int(Callback.getType()));
+        m_taskStart.store(std::max<uint64_t>(began, 1));
+        sc->running_serial = 0;  // an interrupt is for the task
+
+        struct Call {
+            SchemeProcess* process;
+            const SchemeTask* callback;
+        } call{this, &Callback};
+        s7_run_isolated(
+            sc->sc,
+            [](void* Context) noexcept {
+                const auto* c = static_cast<const Call*>(Context);
+                scheme_use_noted_ports(c->process->m_scheme);
+                c->process->runCallback(*c->callback);
+            },
+            &call);
+    }
+    m_taskStart.store(taskStart);
+    m_taskType.store(taskType);
+    m_currentSerial = serial;
+    m_current = Current::Task;
+    sc->stop_reason = stopReason;
+    sc->running_serial = request;
+    sc->call_end_time = callEnd ? callEnd + (univ::TIME - began) : 0;  // not the task's time
+    sc->call_start_time = callStart;
+    sc->retcode = retcode;
+}
+
+void SchemeProcess::serveUntil(const std::atomic<bool>& Done) {
+    while (!Done.load()) {
+        runDueCallbacks();
+        std::unique_lock<std::recursive_mutex> lock(m_guardMutex);
+        m_guardCond.wait(lock, [&] { return Done.load() || m_callbacksQueued.load() > 0; });
+    }
+}
+
+void SchemeProcess::wake() {
+    // with the lock, so that a task thread which is about to wait hears it
+    const std::lock_guard<std::recursive_mutex> lock(m_guardMutex);
+    m_guardCond.notify_all();
+}
+
+void SchemeProcess::callInTurn(pointer Func) {
+    auto* call = new SchemeObj(m_scheme, cons(m_scheme, Func, m_scheme->NIL));
+    SchemeTask task(m_maxDuration, call, "resumed", SchemeTask::Type::RESUMED);
+    task.setSerial(m_currentSerial);
+    pushTask(std::move(task));
+}
+
 void* SchemeProcess::taskImpl() {
     sm_current = this;
     OSC::schemeInit(this);
@@ -423,115 +643,24 @@ void* SchemeProcess::taskImpl() {
         while (!taskQueueEmpty() && m_running) [[likely]] {
             const SchemeTask task = [&]() {
                 const std::lock_guard<std::recursive_mutex> lock(m_guardMutex);
-                SchemeTask t = m_taskQueue.front();
-                m_taskQueue.pop();
+                SchemeTask t = std::move(m_taskQueue.front());
+                m_taskQueue.pop_front();
+                if (t.isCallback()) {
+                    m_callbacksQueued.fetch_sub(1);
+                }
                 return t;
             }();
             m_taskType.store(int(task.getType()));
             m_taskStart.store(std::max<uint64_t>(univ::TIME, 1));
-            switch (task.getType()) {
-            case SchemeTask::Type::RELEASE:
-                delete static_cast<SchemeObj*>(task.getPtr());
-                break;
-            case SchemeTask::Type::LOCAL_PROCESS_STRING:  // string from local process (MIDI, OSC or
-                                                          // similar)
-            {
-                auto evalString(reinterpret_cast<std::string*>(task.getPtr()));
-                if (evalString->length() > 2) {
-                    const uint64_t now(univ::TIME);
-                    scheme_load_string(m_scheme, evalString->c_str(), now,
-                                       now + task.getMaxDuration());
-                    if (m_scheme->retcode) [[unlikely]] {  // scheme error
-                        resetOutportString();
-                        // Nothing else will ever end a run whose startup
-                        // expression failed before reaching its (quit). A
-                        // session carries on, and so does a render, which
-                        // ends at its duration.
-                        if (univ::MODE != univ::Mode::Session && univ::MODE != univ::Mode::Render &&
-                            task.getLabel() == "file_init") {
-                            log::debug("the startup expression failed, so exiting");
-                            ffi::exitExtempore(1);
-                        }
-                    }
-                }
-                delete evalString;
-            } break;
-            case SchemeTask::Type::REPL: {
-                const std::string& label = task.getLabel();
-                int returnSocket = 0;
-                std::from_chars(label.data(), label.data() + label.size(), returnSocket);
-                auto evalString(reinterpret_cast<std::string*>(task.getPtr()));
-                if (evalString->length() > 1) {
-                    std::stringstream ss;
-                    const bool write_reply(!!evalString->compare(0, 4, "(ipc"));
-                    if ((*evalString)[evalString->length() - 1] == TERMINATION_CHAR) {
-                        evalString->erase(--evalString->end());
-                    }
-                    const uint64_t now(univ::TIME);
-                    scheme_load_string(m_scheme, (const char*)evalString->c_str(), now,
-                                       now + task.getMaxDuration());
-                    if (m_scheme->retcode) [[unlikely]] {  // scheme error
-                        if (write_reply) {
-                            const std::string err(m_schemeOutportString);
-                            if (!err.empty()) {
-                                send(returnSocket, err.c_str(), int(err.length() + 1), 0);
-                            } else {
-                                const char* fallback = "error";
-                                send(returnSocket, fallback, int(strlen(fallback) + 1), 0);
-                            }
-                        }
-                        resetOutportString();
-                    } else {
-                        if (m_banner) {
-                            uint64_t time(univ::TIME);
-                            const auto hours(time / univ::HOUR());
-                            time -= hours * univ::HOUR();
-                            const auto minutes(time / univ::MINUTE());
-                            time -= minutes * univ::MINUTE();
-                            const auto seconds(time / univ::SECOND());
-                            ss << std::format("\n[extempore {:02}:{:02}:{:02}]: ", hours % 100,
-                                              minutes % 60, seconds % 60);
-                        }
-                        univ::printSchemeCell(m_scheme, ss, m_scheme->value);
-                        if (write_reply) {
-                            const auto res(ss.str());
-                            send(returnSocket, res.c_str(), int(res.length() + 1), 0);
-                        }
-                    }
-                }
-                delete evalString;
-            } break;
-            case SchemeTask::Type::SCHEME_CALLBACK: {
-                auto obj(reinterpret_cast<SchemeObj*>(task.getPtr()));
-                auto pair(reinterpret_cast<pointer>(obj->getValue()));
-                auto func(pair_car(pair));
-                auto args(pair_cdr(pair));
-                if (is_closure(func) || is_macro(func) || is_continuation(func) || is_proc(func) ||
-                    is_foreign(func)) {
-                    const uint64_t now(univ::TIME);
-                    scheme_call(m_scheme, func, args, now, task.getMaxDuration());
-                    if (m_scheme->retcode) [[unlikely]] {  // scheme error
-                        resetOutportString();
-                    }
-                } else {
-                    std::stringstream ss;
-                    univ::printSchemeCell(m_scheme, ss, pair);
-                    log::error(log::scheme, "ignoring a callback request: {} is not callable",
-                               ss.str());
-                }
-                delete obj;
-            } break;
-            case SchemeTask::Type::EXTEMPORE_CALLBACK: {
-                auto s(reinterpret_cast<llvm_callback_struct_*>(task.getPtr()));
-                s->fptr(s->dat, s->zone);
-            } break;
-            case SchemeTask::Type::NREPL:
-                nrepl::runRequest(m_scheme, static_cast<nrepl::Request*>(task.getPtr()),
-                                  task.getMaxDuration());
-                break;
-            default:
-                log::error(log::scheme, "ignoring a task of unknown type");
-            }
+            // Only in a session: the others finish each thing before the next,
+            // which is what makes a render come out the same every time.
+            m_current = univ::MODE == univ::Mode::Session ? Current::Task : Current::Other;
+            m_currentSerial = task.getSerial();
+            m_nextCallbacks = {};
+            m_zoneBase = zones::llvm_threads_get_zone_stack();
+            scheme_note_ports(m_scheme);
+            runTask(task);
+            m_current = Current::Other;
             m_taskStart.store(0);
         }
     }
@@ -547,8 +676,8 @@ void* SchemeProcess::taskImpl() {
 #ifndef _WIN32
 void SchemeProcess::writeHangReports() {
     static const char* const typeNames[] = {
-        "REPL",  "SCHEME_CALLBACK", "LOCAL_PROCESS_STRING", "EXTEMPORE_CALLBACK",
-        "NREPL", "RELEASE"};
+        "REPL",    "SCHEME_CALLBACK", "LOCAL_PROCESS_STRING", "EXTEMPORE_CALLBACK", "OSC", "NREPL",
+        "RELEASE", "RESUMED"};
     for (const auto& slot : sm_live) {
         SchemeProcess* process = slot.load();
         if (!process) {

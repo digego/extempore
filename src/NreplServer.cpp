@@ -1088,6 +1088,12 @@ void tellEditors(const Event& Of) {
     }
 }
 
+RequestSetAside::RequestSetAside() : m_request(std::exchange(t_request, nullptr)) {}
+
+RequestSetAside::~RequestSetAside() {
+    t_request = m_request;
+}
+
 void runRequest(scheme* Scheme, Request* Req, std::uint64_t MaxDuration) {
     std::unique_ptr<Request> req(Req);
     s7_scheme* s7 = Scheme->sc;

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 #include "EXTZones.h"
 
@@ -118,4 +119,115 @@ TEST(Zones, CopyPtrCopiesThePayloadAndNothingAfterIt) {
 TEST(Zones, RequestTooLargeToRepresentAborts) {
     Zone zone(1000);
     EXPECT_DEATH(llvm_zone_malloc(zone.z, UINT64_MAX - 8), "not representable");
+}
+
+namespace {
+
+// This thread's zones, from the top of the stack down.
+std::vector<llvm_zone_t*> zones() {
+    std::vector<llvm_zone_t*> found;
+    for (auto* s = extemp::zones::llvm_threads_get_zone_stack(); s; s = s->tail) {
+        found.push_back(s->head);
+    }
+    return found;
+}
+
+// A zone stack for one test: a root zone and three more.
+class ZonesSetAside : public ::testing::Test {
+  protected:
+    using Stack = std::vector<llvm_zone_t*>;
+    Zone root{0}, a{0}, b{0}, c{0};
+    llvm_zone_stack* before = extemp::zones::llvm_threads_get_zone_stack();
+
+    void SetUp() override {
+        extemp::zones::llvm_threads_set_zone_stack(nullptr);
+    }
+    void TearDown() override {
+        while (extemp::zones::llvm_pop_zone_stack()) {
+        }
+        extemp::zones::llvm_threads_set_zone_stack(before);
+    }
+    static void push(const Zone& Z) {
+        extemp::zones::llvm_push_zone_stack(Z.z);
+    }
+    static llvm_zone_t* pop() {
+        return extemp::zones::llvm_pop_zone_stack();
+    }
+    static llvm_zone_stack* top() {
+        return extemp::zones::llvm_threads_get_zone_stack();
+    }
+};
+
+}  // namespace
+
+TEST_F(ZonesSetAside, TheOnesPushedSinceAreOutOfTheWay) {
+    push(root);
+    llvm_zone_stack* base = top();
+    push(a);
+    push(b);
+    {
+        const extemp::zones::SetAside aside(base);
+        EXPECT_EQ(zones(), (Stack{root.z}));
+        push(c);
+        EXPECT_EQ(pop(), c.z);
+    }
+    EXPECT_EQ(zones(), (Stack{b.z, a.z, root.z}));
+    EXPECT_EQ(base->head, root.z);
+}
+
+TEST_F(ZonesSetAside, WithNoneSince) {
+    push(root);
+    llvm_zone_stack* base = top();
+    {
+        const extemp::zones::SetAside aside(base);
+        EXPECT_EQ(zones(), (Stack{root.z}));
+        push(a);
+    }
+    EXPECT_EQ(zones(), (Stack{a.z, root.z}));
+    EXPECT_EQ(base, top());
+}
+
+TEST_F(ZonesSetAside, WithNoneAtTheBase) {
+    llvm_zone_stack* base = nullptr;
+    push(a);
+    {
+        const extemp::zones::SetAside aside(base);
+        EXPECT_EQ(zones(), Stack{});
+        push(root);
+    }
+    EXPECT_EQ(zones(), (Stack{a.z, root.z}));
+}
+
+// A zone which the code in the middle leaves behind goes beneath the ones
+// which were set aside, and stays there the next time.
+TEST_F(ZonesSetAside, OneLeftBehindGoesBeneath) {
+    push(root);
+    llvm_zone_stack* base = top();
+    push(a);
+    {
+        const extemp::zones::SetAside aside(base);
+        push(b);
+    }
+    EXPECT_EQ(zones(), (Stack{a.z, b.z, root.z}));
+    {
+        const extemp::zones::SetAside aside(base);
+        EXPECT_EQ(zones(), (Stack{b.z, root.z}));
+        EXPECT_EQ(pop(), b.z);
+    }
+    EXPECT_EQ(zones(), (Stack{a.z, root.z}));
+}
+
+// The task has popped a zone which was there when it began.
+TEST_F(ZonesSetAside, WhenTheBaseHasGone) {
+    push(root);
+    push(a);
+    llvm_zone_stack* base = top();
+    pop();
+    push(b);
+    {
+        const extemp::zones::SetAside aside(base);
+        EXPECT_EQ(zones(), (Stack{b.z, root.z}));
+    }
+    EXPECT_EQ(zones(), (Stack{b.z, root.z}));
+    EXPECT_EQ(base, top());
 }

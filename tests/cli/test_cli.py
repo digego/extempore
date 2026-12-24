@@ -121,6 +121,17 @@ class Exec(Scratch):
         self.assertEqual(p.returncode, 0)
         self.assertEqual(p.stdout, "ticks 4\nlater\n")
 
+    def test_a_callback_waits_for_the_code_before_it(self) -> None:
+        # in a session it could run where the code yields, as compiling does
+        code = """(begin (define ran #f)
+                         (callback (now) (lambda () (set! ran #t) (println 'callback)))
+                         (let ((end (+ (clock:clock) 0.2)))
+                           (let loop () (sys:yield) (if (< (clock:clock) end) (loop))))
+                         (println 'ran ran))"""
+        p = run("exec", "--no-base", "-e", code)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout, "ran #f\ncallback\n")
+
     def test_arguments_after_the_double_dash_reach_the_code(self) -> None:
         p = run(
             "exec",
