@@ -1,6 +1,7 @@
 
 (define xtc:bind:get-expression-type
   (lambda (ast)
+    (sys:wait-turn)
     (let* ((symname 'nosuchname)
            (c `(let ((xtm_exp_result ,ast)) xtm_exp_result))
            (syn (xtc:driver:syntactic-phase symname c))
@@ -184,6 +185,7 @@
                         ": an xtlang function name may only contain letters, digits and - $ . _")))))
 
 (define-macro (bind-static . args)
+  (sys:wait-turn)
   ;; the body is always in last position, whatever zone size or docstring
   ;; precedes it, and a static function has no environment to close over
   (let ((body (car (reverse args))))
@@ -286,6 +288,7 @@
            (xtc:bind:create-scheme-wrapper newname))))))
 
 (define-macro (bind-closure . args)
+  (sys:wait-turn)
   ;; if aot and func already exists then bomb out
   (if (and (output-port? *xtc:aot:current-output-port*)
            (xtc:cache:closure-exists? (symbol->string (car args))))
@@ -362,6 +365,7 @@
               `(eval '(definec ,(car args) ,poly ,@(cdr args)) (interaction-environment)))))))
 
 (define-macro (bind-func . args)
+  (sys:wait-turn)
   (if (< (length args) 2)
       (xtc:diagnostics:print-compiler-error "Poorly formed bind-func expression"))
   (if (and (= (length args) 2) (not (symbol? (car args))) (not (or (string? (cadr args)) (list? (cadr args)))))
@@ -413,6 +417,7 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define-macro (bind-alias symbol type . docstring)
+  (sys:wait-turn)
   `(begin (xtc:cache:register-new-typealias
            ,(symbol->string symbol)
            ',(xtc:codegen:get-type-from-pretty-str (symbol->string type))
@@ -496,6 +501,7 @@
 
 (define xtc:bind:compile-type-dataconstructors
   (lambda (name type generic printer? copy? constructor?)
+    (sys:wait-turn)
     (if (or (not (string? type)) ;; if not already a pretty type
             (regex:match? type "^\\s*{"))
         (set! type (xtc:codegen:pretty-print-type type)))
@@ -702,6 +708,7 @@
 
 ;; bind-type expects: (symbol type [docstring])
 (define-macro (bind-type . args)
+  (sys:wait-turn)
   ;; (println 'bind-type args)
   (if (null? args)
       (xtc:diagnostics:print-compiler-error "Bind type missing arguments! (symbol type [docstring])"))
@@ -787,6 +794,7 @@
 ;; bind-val takes an optional argument, the meaning of which depends
 ;; on the type of the val, and also an optional docstring
 (define-macro (bind-val symbol type . args)
+  (sys:wait-turn)
   (let* ((string-literal? (and (equal? 'i8* type)
                                (not (null? args))
                                (string? (car args))))
@@ -930,6 +938,7 @@
  '(variable-name type optional-value optional-docstring))
 
 (define-macro (bind-ext-val symname type . docstring)
+  (sys:wait-turn)
   `(let* ((type-str ,(if (xtc:cache:typealias-exists? (symbol->string type))
                          (xtc:cache:get-typealias-ground-type-pretty (symbol->string type))
                          (symbol->string type)))
@@ -948,6 +957,7 @@
  '(variable-name type optional-value optional-docstring))
 
 (define-macro (register-ext-val symname type . docstring)
+  (sys:wait-turn)
   `(let* ((type-str ,(if (xtc:cache:typealias-exists? (symbol->string type))
                          (xtc:cache:get-typealias-ground-type-pretty (symbol->string type))
                          (symbol->string type)))
@@ -960,6 +970,7 @@
      (xtc:diagnostics:print-binding-details-to-log "register-ext-val:" ,(symbol->string symname) ,(symbol->string type))))
 
 (define-macro (bind-poly poly_sym implementation_sym . docstring)
+  (sys:wait-turn)
   (if (xtc:cache:genericfunc-exists? implementation_sym)
       (xtc:diagnostics:print-compiler-error (string-append "bind-poly only accepts monomorphic functions, not " (symbol->string implementation_sym))))
   (if (not (xtc:cache:closure-or-nativefunc-exists? (symbol->string implementation_sym)))
@@ -1038,6 +1049,7 @@
            (string-append "could not find " (sexpr->string library) " dynamic library"))))))
 
 (define-macro (bind-dylib library lib-path . args)
+  (sys:wait-turn)
   (let ((path (eval lib-path)))
     (if (string? path)
         (set! path (list path)))
@@ -1059,6 +1071,7 @@ e.g.
 
 ;; this here for wrapping llvm dynamic binds
 (define-macro (bind-lib library symname type . args)
+  (sys:wait-turn)
   `(xtc:bind:bind-lib ',library ',symname ',type
                       ;; calling convention
                       ,(if (and (not (null? args)) (number? (car args)))
@@ -1119,6 +1132,7 @@ e.g.
                   (xtc:diagnostics:print-compiler-error (string-append "could not bind " (symbol->string symname)))))))))
 
 (define-macro (unbind-func symname)
+  (sys:wait-turn)
   `(begin
      (llvm:remove-globalvar ,(string-append (symbol->string symname) "_var"))
      (llvm:erase-function ,(symbol->string symname))
@@ -1133,6 +1147,7 @@ e.g.
          (llvm:erase-function ,(string-append (symbol->string symname) "_scheme")))))
 
 (define-macro (register-lib-type library name type docstring)
+  (sys:wait-turn)
   (if (xtc:aot:currently-compiling?)
       (set! *xtc:globals:suppress-ir-generation* #t)
       (set! *xtc:globals:suppress-ir-generation* #f))
@@ -1147,6 +1162,7 @@ e.g.
 
 
 (define-macro (register-lib-func library symname type zone-size docstring body)
+  (sys:wait-turn)
   `(begin
      ;; bind scheme function
      (xtc:cache:register-new-closure ,(symbol->string symname)
@@ -1161,6 +1177,7 @@ e.g.
 
 
 (define-macro (bind-lib-val library symname type . docstring)
+  (sys:wait-turn)
   `(let* ((type-str ,(if (xtc:cache:typealias-exists? (symbol->string type))
                          (xtc:cache:get-typealias-ground-type-pretty (symbol->string type))
                          (symbol->string type)))
@@ -1187,6 +1204,7 @@ e.g.
                                                               ,(symbol->string library))))))
 
 (define-macro (register-lib-val library symname type . docstring)
+  (sys:wait-turn)
   `(let* ((type-str ,(if (xtc:cache:typealias-exists? (symbol->string type))
                          (xtc:cache:get-typealias-ground-type-pretty (symbol->string type))
                          (symbol->string type)))
@@ -1348,6 +1366,7 @@ e.g.
           #t))))
 
 (define-macro (constrain-genericfunc sym . args)
+  (sys:wait-turn)
   (apply xtc:bind:constrain-genericfunc
          (symbol->string sym)
          (map (lambda (x)
@@ -1424,6 +1443,7 @@ e.g.
           #t))))
 
 (define-macro (call-as-xtlang . expr)
+  (sys:wait-turn)
   (if (not (xtc:aot:currently-compiling?))
       (sys:with-quiet-compiler
         (begin
@@ -1452,6 +1472,7 @@ e.g.
 
 ;; this version uses a let instead of a letz
 (define-macro (call-as-xtlang-leaky . expr)
+  (sys:wait-turn)
   (if (not (xtc:aot:currently-compiling?))
       (sys:with-quiet-compiler
         (begin
@@ -1477,6 +1498,7 @@ e.g.
 ;;
 ;; i.e. (specialize-genericfunc blah [i32,i32]* [i64,i64]*)
 (define-macro (specialize-genericfunc sym . args)
+  (sys:wait-turn)
   (apply xtc:bind:specialize-genericfunc
          (symbol->string sym)
          (map (lambda (x)

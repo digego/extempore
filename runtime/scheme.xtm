@@ -1825,6 +1825,7 @@
 
 (define sys:load
   (lambda (path . quiet?)
+    (sys:wait-turn)
     (let ((file-string (or (sys:slurp-file path)
                            (sys:slurp-file (string-append (sys:share-dir) "/" path)))))
       ;; where the file's definitions are (runtime/index.xtm), unless the file

@@ -70,6 +70,7 @@
         (set! *xtc:globals:message:level* 'high))))
 
 (define-macro (sys:with-quiet-compiler . form)
+  (sys:wait-turn)
   `(let ((msglvl *xtc:globals:message:level*))
      (set! *xtc:globals:message:level* 'low)
      (let ((res (catch #f ,@form)))
@@ -77,6 +78,7 @@
        res)))
 
 (define-macro (sys:with-noisy-compiler . form)
+  (sys:wait-turn)
   `(let ((msglvl *xtc:globals:message:level*))
      (set! *xtc:globals:message:level* 'high)
      (let ((res (catch #f ,@form)))

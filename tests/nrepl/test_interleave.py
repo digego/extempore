@@ -1,5 +1,6 @@
 """Callbacks in the middle of an eval (SchemeProcess::yield): where they run,
-and that what the eval has under way is as it was once they have finished.
+that what the eval has under way is as it was once they have finished, and that
+one which compiles waits for the eval.
 
 Nothing here checks how long something took. The code which waits does so for
 something to happen, and gives up long after it should have.
@@ -47,8 +48,8 @@ def free_udp_port() -> int:
     raise RuntimeError("no free UDP port")
 
 
-class Interleaving(unittest.TestCase):
-    """One extempore for the lot, and a fresh `seen` for each test."""
+class Session(unittest.TestCase):
+    """One extempore for each class, and a fresh `seen` for each test."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -79,6 +80,8 @@ class Interleaving(unittest.TestCase):
         answers this one itself, once it has got to it."""
         self.client.request(op="describe")
 
+
+class Interleaving(Session):
     # --- where they run --------------------------------------------------
 
     def test_a_callback_runs_where_an_eval_yields(self) -> None:
@@ -358,6 +361,104 @@ class Interleaving(unittest.TestCase):
                      (yield-until-seen 3)
                      ran))""")
         self.assertLess(int(ran), 50)  # and without a limit, over a hundred
+
+
+class TakingTurns(Session):
+    """A callback which compiles, in the middle of an eval: it carries on after
+    the eval, from where it was."""
+
+    def compiles_in_turn(self, code: str, expected: str = "") -> None:
+        self.value(f"""(set! seen '())
+                       (define (il:compiler) (note 'starts) {code} (note 'ends))""")
+        self.value("""(begin (callback (now) 'il:compiler)
+                             (yield-until-seen 1)
+                             (yield-for 0.02)
+                             (note 'eval))""")
+        self.assertEqual(self.value("(reverse seen)"), f"(starts eval {expected}ends)")
+
+    def test_a_function(self) -> None:
+        define = "(bind-func il_late (lambda (x:i64) (* x 2)))"
+        (self.xtm.cwd / "il-late.xtm").write_text(f"{define}\n(note (il_late 21))\n")
+        for code in (
+            f"{define} (note (il_late 21))",
+            f"(eval '{define}) (note (il_late 21))",
+            f"(eval-string \"{define}\") (note (il_late 21))",
+            f"(sys:with-quiet-compiler {define}) (note (il_late 21))",
+            f"(let ((x 21)) {define} (note (il_late x)))",
+            '(load "il-late.xtm")',
+            '(sys:load "il-late.xtm")',
+            "(note ($ (* 21 2)))",
+        ):
+            with self.subTest(code):
+                self.compiles_in_turn(code, "42 ")
+
+    def test_in_a_loop(self) -> None:
+        for code in (
+            """(for-each (lambda (n)
+                           (eval `(bind-func il_late (lambda (x:i64) (* x ,n))))
+                           (note (il_late 21)))
+                         '(1 2 3))""",
+            """(for-each note (map (lambda (n)
+                                     (eval `(bind-func il_late (lambda (x:i64) (* x ,n))))
+                                     (il_late 21))
+                                   '(1 2 3)))""",
+        ):
+            with self.subTest(code):
+                self.compiles_in_turn(code, "21 42 63 ")
+
+    def test_the_other_forms(self) -> None:
+        self.value("(bind-func il_mono #f (lambda (x:i64) (* x 2)))")
+        for code in (
+            "(bind-alias il_alias i64)",
+            "(bind-type il_pair <i64,i64>)",
+            "(bind-val il_val i64 42)",
+            "(bind-static il_static (lambda (x:i64) (* x 3)))",
+            "(bind-poly il_poly il_mono)",
+            "(bind-macro (il_macro x) `(* ,x 2))",
+            "(bind-func il_generic:[!a,!a]* (lambda (x) x))",
+            "(define-static il_static2 (lambda (x:i64) (* x 2)))",
+            "(unbind-func il_mono)",
+        ):
+            with self.subTest(code):
+                self.compiles_in_turn(code)
+
+    def test_an_error_in_one(self) -> None:
+        self.value("""(define (il:compiler) (note 'starts) (bind-func il_bad (lambda (x:i64) (+ x "s"))) (note 'no))
+                      (begin (callback (now) 'il:compiler) (yield-until-seen 1) (note 'eval))""")
+        self.assertEqual(self.value("(reverse seen)"), "(starts eval)")
+        self.xtm.wait_for("il_bad")
+
+    def test_a_load_in_the_middle_of_a_load(self) -> None:
+        # a file which is loaded already goes back to whatever is loading it
+        (self.xtm.cwd / "il-outer.xtm").write_text("""
+            (yield-until-seen 1)
+            (sys:load-preload-check 'base)
+            (note 'no)""")
+        (self.xtm.cwd / "il-inner.xtm").write_text("(bind-val il_inner i64 1)")
+        self.value("""
+            (define (il:compiler) (note 'starts) (sys:load "il-inner.xtm") (note 'ends))
+            (begin (callback (now) 'il:compiler) (sys:load "il-outer.xtm") (note 'eval))""")
+        self.assertEqual(self.value("(reverse seen)"), "(starts eval ends)")
+
+    def test_what_the_eval_compiles_meanwhile_is_reported(self) -> None:
+        responses = self.eval("""
+            (define (il:compiler) (note 'starts) (sys:with-quiet-compiler (bind-val il_quiet i64 1)))
+            (begin (callback (now) 'il:compiler)
+                   (yield-until-seen 1)
+                   (eval '(bind-val il_loud i64 2) (interaction-environment)))""")
+        self.assertIn("il_loud", "".join(r.get("out", "") + r.get("err", "") for r in responses))
+
+    def test_two_of_them(self) -> None:
+        self.value("""
+            (define (il:compiler n)
+              (note 'starts)
+              (eval `(bind-func il_late (lambda (x:i64) (* x ,n))))
+              (note (il_late 21)))
+            (begin (callback (now) 'il:compiler 1)
+                   (callback (now) 'il:compiler 2)
+                   (yield-until-seen 2)
+                   (note 'eval))""")
+        self.assertEqual(self.value("(reverse seen)"), "(starts starts eval 21 42)")
 
 
 class Quitting(unittest.TestCase):

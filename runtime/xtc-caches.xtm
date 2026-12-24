@@ -249,6 +249,7 @@
 
 ;; docstrings are compulsory for xtlang macros
 (define-macro (bind-macro . forms)
+  (sys:wait-turn)
   (let* ((string-in-first-pos? (string? (car forms)))
          (string-in-second-pos? (and (not string-in-first-pos?)
                                      (pair? (cdr forms))
@@ -1039,16 +1040,19 @@
           (xtc:diagnostics:print-compiler-error (string-append "Could not make " polyfunc-name " monomorphic"))))))
 
 (define-macro (remove-func name type)
+  (sys:wait-turn)
   `(xtc:cache:remove-polyfunc-candidate
     ,(symbol->string name)
     ',(xtc:codegen:add-ptr-depth (xtc:codegen:get-type-from-pretty-str (xtc:codegen:get-base-type (symbol->string type))))))
 
 (define-macro (unique-func name type)
+  (sys:wait-turn)
   `(xtc:cache:unique-polyfunc-candidate
     ,(symbol->string name)
     ',(xtc:codegen:add-ptr-depth (xtc:codegen:get-type-from-pretty-str (xtc:codegen:get-base-type (symbol->string type))))))
 
 (define-macro (clear-session)
+  (sys:wait-turn)
   (hashtable-clear! *xtc:cache:polyfunc-cache*))
 
 

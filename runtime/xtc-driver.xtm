@@ -604,6 +604,7 @@
 (define xtc:driver:run
   (let ((run-fresh xtc:driver:run))
     (lambda args
+      (sys:wait-turn)
       (let-temporarily ((*xtc:codegen:sym-name-stack* *xtc:codegen:sym-name-stack*)
                         (*xtc:codegen:ls_var* *xtc:codegen:ls_var*)
                         (*xtc:globals:bound-lambdas* *xtc:globals:bound-lambdas*))

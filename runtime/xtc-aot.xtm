@@ -360,6 +360,7 @@
 ;; directory, so a library whose file name is a common one needs it.
 (define xtc:aot:compile-xtm-ll
   (lambda (lib-path . cache-name)
+    (sys:wait-turn)
     (let ((start-time (clock:clock))
           (in-file-port (or
                          (open-input-file (xtc:aot:sanitize-platform-path lib-path))
