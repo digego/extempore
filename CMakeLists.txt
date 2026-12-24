@@ -86,21 +86,21 @@ endif()
 # ccache #
 ##########
 
-# Route C/C++ compilation through ccache when it's installed. Set before the
-# LLVM FetchContent below so the sub-build inherits it. This is the big
-# repeat-build win: a sanitizer build only instruments Extempore's own objects,
-# so LLVM's ~1800 translation units are byte-identical across build dirs, and a
-# warm cache turns a from-scratch LLVM rebuild from minutes into seconds. Opt
-# out with -DEXTEMPORE_CCACHE=OFF.
+# Route C/C++ compilation through ccache when it's installed. The launcher
+# variables are set before any dependency is added, so those inherit them.
+# CCACHE_BASEDIR makes ccache hash paths under the source tree relative to the
+# build directory: LLVM's objects are the same in every build directory
+# (sanitizers only instrument Extempore's own), and this lets them all share
+# one build of it. Opt out with -DEXTEMPORE_CCACHE=OFF.
 option(EXTEMPORE_CCACHE "use ccache as the compiler launcher when available" ON)
 if(EXTEMPORE_CCACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
     find_program(CCACHE_PROGRAM ccache)
     if(CCACHE_PROGRAM)
         message(STATUS "ccache enabled: ${CCACHE_PROGRAM}")
-        set(CMAKE_C_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
-        set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
-        set(CMAKE_OBJC_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
-        set(CMAKE_OBJCXX_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
+        foreach(_lang C CXX OBJC OBJCXX)
+            set(CMAKE_${_lang}_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env
+                CCACHE_BASEDIR=${CMAKE_CURRENT_SOURCE_DIR} ${CCACHE_PROGRAM})
+        endforeach()
     endif()
 endif()
 
