@@ -261,11 +261,7 @@
 
 ;; send tasks for normal standard task execution
 (define (call-cpp . args)
-  (call-cpp-at-time (car args) 0 (cadr args) (cddr args) (current-environment)))
-
-;; send tasks for execution in audio thread
-;(define (call-render-cpp . args)
-;    (call-cpp-at-time (car args) *au:audiounit-queue* (cadr args) (cddr args) (current-environment)))
+  (call-cpp-at-time (car args) 0 (cadr args) (cddr args)))
 
 ;; A display hears about events, when telemetry is running
 ;; (include/Telemetry.h), and so does an editor whose language server shows code
@@ -349,7 +345,7 @@
   (let ((payload (if (symbol? func)
                      (cons callback-adapter (cons func args))
                      (cons func args))))
-    (call-cpp-at-time time 2 *callback* payload (current-environment))))
+    (call-cpp-at-time time 2 *callback* payload)))
 
 ;; send tasks for normal execution as callback tasks
 (define (callback time func . args)
@@ -360,7 +356,7 @@
   (let ((payload (if (symbol? func)
                      (cons callback-adapter (cons func args))
                      (cons func args))))
-    (call-cpp-at-time time 2 *callback* payload (current-environment))))
+    (call-cpp-at-time time 2 *callback* payload)))
 
 ;; alias for callback
 (define schedule callback)

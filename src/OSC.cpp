@@ -49,6 +49,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstring>
+#include <memory>
 
 #include <oscpp/server.hpp>
 
@@ -603,16 +604,21 @@ void OSC::processArgs(pointer arg, osc::Writer& out, std::string& typetags, sche
 }
 
 void OSC::sendOSC(TaskI* task) {
-    Task<SchemeObj*>* t = static_cast<Task<SchemeObj*>*>(task);
-    pointer args = t->getArg()->getValue();
-    scheme* _sc = t->getArg()->getScheme();
+    // This runs on the scheduler thread, so the message goes back to the
+    // interpreter's thread to be freed.
+    const auto release = [](SchemeObj* Message) {
+        Message->getScheme()->m_process->release(Message);
+    };
+    const std::unique_ptr<SchemeObj, decltype(release)> held(
+        static_cast<Task<SchemeObj*>*>(task)->getArg(), release);
+    pointer args = held->getValue();
+    scheme* _sc = held->getScheme();
 
-    // This runs on the scheduler thread, not under the FFI trampoline, so a
-    // missing server has to be reported rather than thrown.
+    // Nor is it under the FFI trampoline, so a missing server has to be
+    // reported rather than thrown.
     OSC* osc = OSC::I(_sc);
     if (!osc) {
         log::error(log::osc, "no OSC server for this interpreter");
-        delete t->getArg();
         return;
     }
 
@@ -634,7 +640,6 @@ void OSC::sendOSC(TaskI* task) {
     const uint32_t resolved = extemp::net_util::resolve_ipv4(host);
     if (!resolved) {
         log::error(log::osc, "could not resolve host name {}", host);
-        delete t->getArg();
         return;
     }
     sockaddr_in destination;
@@ -651,7 +656,6 @@ void OSC::sendOSC(TaskI* task) {
     if (!sendSocket->isOpen()) {
         if (!fallback.open()) {
             log::error(log::osc, "could not open a socket to send from");
-            delete t->getArg();
             return;
         }
         sendSocket = &fallback;
@@ -668,8 +672,6 @@ void OSC::sendOSC(TaskI* task) {
             log::error(log::osc, "could not send message: {}", UdpSocket::errorText(error));
         }
     }
-
-    delete t->getArg();
 }
 
 pointer OSC::set_real_type(scheme* _sc, pointer args) {

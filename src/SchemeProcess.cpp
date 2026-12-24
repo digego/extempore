@@ -146,7 +146,6 @@ SchemeProcess::SchemeProcess(const std::string& LoadPath, const std::string& Nam
                sizeof(flag));
     setsockopt(m_serverSocket, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<char*>(&flag),
                sizeof(flag));
-    scheme_define(m_scheme, m_scheme->global_env, mk_symbol(m_scheme, "*imp-envs*"), m_scheme->NIL);
     scheme_define(m_scheme, m_scheme->global_env, mk_symbol(m_scheme, "*callback*"),
                   mk_cptr(m_scheme, mk_cb(this, SchemeProcess, schemeCallback)));
     m_extemporeCallback = mk_cb(this, SchemeProcess, extemporeCallback);
@@ -274,12 +273,15 @@ void SchemeProcess::pushTask(SchemeTask Task) {
 
 void SchemeProcess::addCallback(TaskI* TaskAdd, SchemeTask::Type Type) {
     auto task(static_cast<Task<SchemeObj*>*>(TaskAdd));
-    pushTask(SchemeTask(TaskAdd->getStartTime(), TaskAdd->getDuration(), task->getArg(),
-                        "tmp_label", Type));
+    pushTask(SchemeTask(TaskAdd->getDuration(), task->getArg(), "callback", Type));
 }
 
 void SchemeProcess::createSchemeTask(void* Arg, const std::string& Label, SchemeTask::Type Type) {
-    pushTask(SchemeTask(extemp::univ::TIME, m_maxDuration, Arg, Label, Type));
+    pushTask(SchemeTask(m_maxDuration, Arg, Label, Type));
+}
+
+void SchemeProcess::release(SchemeObj* Obj) {
+    pushTask(SchemeTask(m_maxDuration, Obj, "release", SchemeTask::Type::RELEASE));
 }
 
 // Called by the task thread, holding m_guardMutex, as it finds its queue empty.
@@ -384,28 +386,25 @@ void* SchemeProcess::taskImpl() {
         // render runs many times faster than the wall clock, so they get an
         // hour rather than the default timeout.
         const uint64_t startupBudget = uint64_t{60} * 60 * univ::SECOND();
-        pushTask(SchemeTask(extemp::univ::TIME, startupBudget,
-                            new std::string("(sys:compile-init-ll)"), "file_init",
+        pushTask(SchemeTask(startupBudget, new std::string("(sys:compile-init-ll)"), "file_init",
                             SchemeTask::Type::LOCAL_PROCESS_STRING));
 
         if (extemp::univ::EXT_LOADBASE) {
-            pushTask(SchemeTask(extemp::univ::TIME, startupBudget,
+            pushTask(SchemeTask(startupBudget,
                                 new std::string("(sys:load \"libs/base/base.xtm\" 'quiet)"),
                                 "file_init", SchemeTask::Type::LOCAL_PROCESS_STRING));
         }
         // the base library is in, and the servers are listening
         if (univ::MODE == univ::Mode::Session) {
-            pushTask(
-                SchemeTask(extemp::univ::TIME, startupBudget,
-                           new std::string("(log:info \"" + readyMessage(m_serverPort) + "\")"),
-                           "file_init", SchemeTask::Type::LOCAL_PROCESS_STRING));
+            pushTask(SchemeTask(
+                startupBudget, new std::string("(log:info \"" + readyMessage(m_serverPort) + "\")"),
+                "file_init", SchemeTask::Type::LOCAL_PROCESS_STRING));
         }
         if (!m_initExpr.empty()) {
             if (univ::MODE == univ::Mode::Session) {
                 log::info("Evaluating {}", m_initExpr);
             }
-            pushTask(SchemeTask(extemp::univ::TIME + 1000, startupBudget,
-                                new std::string(m_initExpr), "file_init",
+            pushTask(SchemeTask(startupBudget, new std::string(m_initExpr), "file_init",
                                 SchemeTask::Type::LOCAL_PROCESS_STRING));
         }
     }
@@ -431,8 +430,8 @@ void* SchemeProcess::taskImpl() {
             m_taskType.store(int(task.getType()));
             m_taskStart.store(std::max<uint64_t>(univ::TIME, 1));
             switch (task.getType()) {
-            case SchemeTask::Type::DESTROY_ENV:
-                m_scheme->imp_env.erase(reinterpret_cast<pointer>(task.getPtr()));
+            case SchemeTask::Type::RELEASE:
+                delete static_cast<SchemeObj*>(task.getPtr());
                 break;
             case SchemeTask::Type::LOCAL_PROCESS_STRING:  // string from local process (MIDI, OSC or
                                                           // similar)
@@ -522,30 +521,6 @@ void* SchemeProcess::taskImpl() {
                 }
                 delete obj;
             } break;
-            case SchemeTask::Type::CALLBACK_SYMBOL:  // callback with symbol as char*
-            {
-                auto obj(reinterpret_cast<SchemeObj*>(task.getPtr()));
-                auto symbol(reinterpret_cast<char*>(obj->getValue()));
-                auto symbolsymbol(mk_symbol(m_scheme, symbol));
-                auto func(
-                    pair_cdr(find_slot_in_env(m_scheme, m_scheme->global_env, symbolsymbol, 1)));
-                pointer args = m_scheme->NIL;
-                if (is_closure(func) || is_continuation(func) || is_proc(func) ||
-                    is_foreign(func)) {
-                    const uint64_t now(univ::TIME);
-                    scheme_call(m_scheme, func, args, now, task.getMaxDuration());
-                    if (m_scheme->retcode) {  // scheme error
-                        resetOutportString();
-                    }
-                } else {
-                    std::stringstream ss;
-                    extemp::univ::printSchemeCell(m_scheme, ss, func);
-                    log::error(log::scheme,
-                               "ignoring a callback request by symbol: {} is not callable",
-                               ss.str());
-                }
-                delete obj;
-            } break;
             case SchemeTask::Type::EXTEMPORE_CALLBACK: {
                 auto s(reinterpret_cast<llvm_callback_struct_*>(task.getPtr()));
                 s->fptr(s->dat, s->zone);
@@ -572,8 +547,8 @@ void* SchemeProcess::taskImpl() {
 #ifndef _WIN32
 void SchemeProcess::writeHangReports() {
     static const char* const typeNames[] = {
-        "REPL", "SCHEME_CALLBACK",      "DESTROY_ENV",        "CALLBACK_SYMBOL",
-        "?",    "LOCAL_PROCESS_STRING", "EXTEMPORE_CALLBACK", "NREPL"};
+        "REPL",  "SCHEME_CALLBACK", "LOCAL_PROCESS_STRING", "EXTEMPORE_CALLBACK",
+        "NREPL", "RELEASE"};
     for (const auto& slot : sm_live) {
         SchemeProcess* process = slot.load();
         if (!process) {
@@ -586,7 +561,8 @@ void SchemeProcess::writeHangReports() {
             line << "idle";
         } else {
             const int type = process->m_taskType.load();
-            line << "evaluating a " << (type >= 0 && type <= 7 ? typeNames[type] : "?")
+            line << "evaluating a "
+                 << (type >= 0 && type < int(std::size(typeNames)) ? typeNames[type] : "?")
                  << " task for ";
             line.seconds(int64_t(univ::TIME) - int64_t(start));
             line << ", its time limit ";
@@ -704,8 +680,8 @@ void* SchemeProcess::serverImpl() {
                     for (auto end = client.buffer.find("\r\n", pos); end != std::string::npos;
                          pos = end + 2, end = client.buffer.find("\r\n", pos)) {
                         auto* s = new std::string(client.buffer.substr(pos, end - pos + 1));
-                        pushTask(SchemeTask(extemp::univ::TIME, m_maxDuration, s,
-                                            std::to_string(client.fd), SchemeTask::Type::REPL));
+                        pushTask(SchemeTask(m_maxDuration, s, std::to_string(client.fd),
+                                            SchemeTask::Type::REPL));
                     }
                     client.buffer.erase(0, pos);
                     if (client.buffer.size() > MAX_PENDING) [[unlikely]] {
@@ -734,25 +710,6 @@ void* SchemeProcess::serverImpl() {
     m_serverSocket = INVALID_SOCKET;
     log::debug(log::server, "{} server thread exiting", m_name);
     return this;
-}
-
-SchemeObj::SchemeObj(scheme* Scheme, pointer Values, pointer Env)
-    : m_scheme(Scheme), m_values(Values), m_env(Env) {
-    if (!Env) [[unlikely]] {
-        log::error(log::scheme, "created a SchemeObj without an environment, aborting");
-        log::flush();
-        abort();
-    }
-    m_gcLoc = s7_gc_protect(m_scheme->sc, Env);
-    m_scheme->imp_env.insert(Env);
-}
-
-SchemeObj::~SchemeObj() {
-    if (m_env) [[likely]] {
-        s7_gc_unprotect_at(m_scheme->sc, m_gcLoc);
-        m_scheme->m_process->createSchemeTask(m_env, "destroy SchemeObj",
-                                              SchemeTask::Type::DESTROY_ENV);
-    }
 }
 
 }  // namespace extemp

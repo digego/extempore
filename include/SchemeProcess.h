@@ -56,43 +56,34 @@ struct llvm_zone_t;
 
 namespace extemp {
 
+class SchemeObj;
+
 class SchemeTask {
   public:
     enum class Type : uint8_t {
         REPL,
         SCHEME_CALLBACK,
-        DESTROY_ENV,
-        CALLBACK_SYMBOL,
-        LOCAL_PROCESS_STRING = 5,
+        LOCAL_PROCESS_STRING,
         EXTEMPORE_CALLBACK,
-        NREPL  // an nREPL request (nrepl::Request), see NreplServer.h
+        NREPL,   // an nREPL request (nrepl::Request), see NreplServer.h
+        RELEASE  // a SchemeObj another thread has finished with
     };
 
   private:
-    uint64_t m_time;
     uint64_t m_maxDuration;
     void* m_ptr;
     std::string m_label;
-    Type m_type;  // 0 = repl task,  1 = callback task,  2 = destroy env task
-    void* m_ptr2;
+    Type m_type;
 
   public:
-    SchemeTask(uint64_t Time, uint64_t MaxDuration, void* Ptr, const std::string& Label,
-               Type TaskType, void* Ptr2 = nullptr)
-        : m_time(Time), m_maxDuration(MaxDuration), m_ptr(Ptr), m_label(Label), m_type(TaskType),
-          m_ptr2(Ptr2) {}
+    SchemeTask(uint64_t MaxDuration, void* Ptr, const std::string& Label, Type TaskType)
+        : m_maxDuration(MaxDuration), m_ptr(Ptr), m_label(Label), m_type(TaskType) {}
 
-    uint64_t getTime() const {
-        return m_time;
-    }
     uint64_t getMaxDuration() const {
         return m_maxDuration;
     }
     void* getPtr() const {
         return m_ptr;
-    }
-    void* getPtr2() const {
-        return m_ptr2;
     }
     const std::string& getLabel() const {
         return m_label;
@@ -249,6 +240,8 @@ class SchemeProcess {
                       mk_cptr(m_scheme, Cptr));
     }
     void createSchemeTask(void* Arg, const std::string& label, SchemeTask::Type TaskType);
+    // Delete Obj on this process's task thread. Any thread can call it.
+    void release(SchemeObj* Obj);
     void stop();  // asks both threads to exit; they are joined by the destructor
     bool start(bool subsume = false);
 
@@ -273,28 +266,29 @@ class SchemeProcess {
 #endif
 };
 
+// A Scheme value which a scheduled task holds, safe from the garbage collector
+// meanwhile. The interpreter's thread makes it and deletes it: another thread
+// which has finished with one sends it back (SchemeProcess::release).
 class SchemeObj {
   private:
     scheme* m_scheme;
-    pointer m_values;
-    pointer m_env;
+    pointer m_value;
     s7_int m_gcLoc;
 
   public:
-    SchemeObj(scheme* Sheme, pointer Values, pointer Env);
-    ~SchemeObj();
-
-    pointer getEnvironment() const {
-        return m_env;
+    SchemeObj(scheme* Scheme, pointer Value)
+        : m_scheme(Scheme), m_value(Value), m_gcLoc(s7_gc_protect(Scheme->sc, Value)) {}
+    ~SchemeObj() {
+        s7_gc_unprotect_at(m_scheme->sc, m_gcLoc);
     }
+    SchemeObj(const SchemeObj&) = delete;
+    SchemeObj& operator=(const SchemeObj&) = delete;
+
     pointer getValue() const {
-        return m_values;
+        return m_value;
     }
     scheme* getScheme() const {
         return m_scheme;
-    }
-    s7_int getGcLoc() const {
-        return m_gcLoc;
     }
 };
 

@@ -5,7 +5,6 @@
 #include "s7.h"
 
 #include <atomic>
-#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -20,9 +19,6 @@ struct scheme {
     int retcode;
 
     extemp::SchemeProcess* m_process;
-
-    using env_type = std::set<pointer>;
-    env_type imp_env;
 
     pointer value;
 

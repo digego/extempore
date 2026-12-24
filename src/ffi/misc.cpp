@@ -221,7 +221,7 @@ pointer callCPPAtTime(scheme* Scheme, pointer Args) {
     if (task_type == 1) {
         log::error("no render thread available for callbacks");
     } else {
-        auto obj(new SchemeObj(Scheme, argAt(Scheme, Args, 4), argAt(Scheme, Args, 5)));
+        auto obj(new SchemeObj(Scheme, argAt(Scheme, Args, 4)));
         auto cm(reinterpret_cast<extemp::CM*>(argCptr(Scheme, Args, 3)));
         pointer when = argAt(Scheme, Args, 1);
         if (is_pair(when)) {
@@ -462,7 +462,7 @@ std::span<const FFIEntry> miscDefs() {
         FFI_DEF("cname-encode", CNameEncode, 1, 0, false),
         FFI_DEF("cname-decode", CNameDecode, 1, 0, false),
         FFI_DEF("string-join", stringJoin, 2, 0, false),
-        FFI_DEF("call-cpp-at-time", callCPPAtTime, 5, 0, false),
+        FFI_DEF("call-cpp-at-time", callCPPAtTime, 4, 0, false),
         FFI_DEF("now", getTime, 0, 0, false),
         FFI_DEF("sexpr->string", sexprToString, 1, 0, true),
         FFI_DEF("println", print, 0, 0, true),
