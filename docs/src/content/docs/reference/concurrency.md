@@ -140,6 +140,38 @@ different cores). Importantly, `global-val` is independent, not shared. Anyway,
 so far so good, the main point being the independence of the memory spaces, and
 Extempore's IPC layer for communication between Scheme processes.
 
+## Callbacks and the compiler {#callbacks-and-the-compiler}
+
+A Scheme process does one thing at a time, so code which takes a while holds up
+whatever is due after it. Compiling xtlang is the exception. LLVM compiles on a
+thread of its own, and while the compiler works the process runs the callbacks
+which come due: temporal recursions, the studio's patterns and OSC messages. You
+can evaluate a `bind-func`, or load a library or an instrument, and the music
+plays on. Evals still run one at a time and in order, and each waits for what it
+compiles.
+
+A callback can therefore run partway through an eval or a `sys:load`, wherever
+something compiles, so define what a callback uses before you schedule it. It
+can also be ten or twenty milliseconds late, which is one more reason to
+[schedule notes ahead of time](/overview/time/#temporal-recursion). A callback
+which compiles something itself, or loads a file, waits until the eval it
+interrupted has finished.
+
+Slow code of your own can let callbacks run too, by calling `(sys:yield)` every
+so often, or `(sys_yield)` in xtlang. When nothing is due it takes a few
+nanoseconds, so it can go in an inner loop:
+
+```xtlang
+;; callbacks can run between one element and the next
+(define slow-map
+  (lambda (func lst)
+    (map (lambda (x) (sys:yield) (func x)) lst)))
+```
+
+This is how a live session works. `extempore exec`, `test`, `render` and
+`compile` finish each thing before they start the next, so that a render comes
+out the same every time.
+
 ## Concurrency in xtlang {#concurrency-in-xtlang}
 
 Things get more interesting when we introduce xtlang.

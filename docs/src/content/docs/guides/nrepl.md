@@ -117,8 +117,9 @@ console.
 A session made with `clone` belongs to one Scheme process: `primary`, or the one
 named by `extempore/process` (`"utility"`, or one made with `ipc:new`). A
 process evaluates one thing at a time, so evals sent to it queue in arrival
-order whichever client sent them. A coding agent working beside a performance is
-better pointed at the utility process.
+order whichever client sent them. (Callbacks run while one of them
+[compiles](/reference/concurrency/#callbacks-and-the-compiler).) A coding agent
+working beside a performance is better pointed at the utility process.
 
 An `eval` or `load-file` can name who sent it in `extempore/client`. Nothing in
 the server depends on the name; it goes out with the eval's telemetry and to the

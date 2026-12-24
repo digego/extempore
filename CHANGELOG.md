@@ -5,6 +5,39 @@ really bad at keeping a changelog. But hopefully we'll be better in the future.
 
 ## Unreleased
 
+The music plays on while xtlang compiles. In a session LLVM compiles on a thread
+of its own, and the rest of the compiler lets callbacks run as it goes: temporal
+recursions, the studio's patterns and OSC messages. Loading an instrument used
+to hold them all up for anything from a fifth of a second to two seconds, and
+now the longest they wait is about twenty milliseconds (on a desktop machine).
+Evals still run one at a time and in order, and each waits for what it compiles.
+Two things to know: a callback can now run partway through an eval, so define
+what it uses before you schedule it; and a callback which itself compiles
+something, or loads a file, waits until the eval in progress has finished.
+`exec`, `test`, `render` and `compile` work as before.
+
+The music also plays on while an instrument reads its samples or works out its
+tables. `(track 'keys 'piano)` held it up for a quarter of a second, and some of
+the sampled instruments for two.
+
+`(sys:yield)`, or `(sys_yield)` in xtlang, lets the callbacks which are due run
+in the middle of slow code of your own.
+
+`track` no longer queues three seconds of the patterns before it loads an
+instrument, so a change to a pattern is heard straight away. An instrument whose
+load was interrupted loads again the next time you ask for it.
+
+`play` and `play-note` no longer compile a piece of code for every note, which
+took about half a millisecond each. `llvm:run`, which did that, is gone:
+`llvm:call-ptr-func` calls a compiled function which takes no arguments.
+
+An error after a `(sys:sleep ...)` in the same eval no longer crashes Extempore,
+and nor does a session hang when something sleeps after an eval has been
+interrupted. A form which sleeps in a file loaded with `load` holds up the rest
+of the file, as it already did with `sys:load`, and a `let-temporarily` keeps
+its bindings while the code inside it sleeps. An OSC server no longer drops a
+message which arrives as it starts.
+
 The assets download now has the samples of all the studio's sampled instruments,
 so every example in `examples/studio` plays with it. There are seventeen new
 instruments: `cellos`, `clarinet`, `oboe`, `bassoon`, `horn`, `trombone`,
