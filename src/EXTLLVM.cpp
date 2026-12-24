@@ -399,8 +399,7 @@ std::unique_ptr<llvm::LLVMContext> makeContext() {
             case llvm::DS_Error:
                 // as LLVM's own handler does: the module can't be trusted
                 log::error(log::jit, "{}", text);
-                log::flush();
-                std::exit(1);
+                ffi::exitExtempore(1);
             case llvm::DS_Warning:
                 log::warn(log::jit, "{}", text);
                 break;
@@ -673,7 +672,11 @@ struct TrackedModule {
     std::unordered_set<std::string> orphanedBy;
 };
 
-std::mutex sModulesMutex;  // guards everything below
+// Guards everything below, except that the metadata modules, and Ms and
+// sGlobalMap which point into them, belong to the context's lock. A thread
+// which needs both takes the context's first, and holds neither while it looks
+// up a symbol: another thread could be generating its code, under that lock.
+std::mutex sModulesMutex;
 std::vector<std::unique_ptr<TrackedModule>> sModules;
 std::unordered_map<std::string, TrackedModule*> sSymbolOwner;
 std::unordered_map<std::string, int> sImportRefs;  // live modules importing a symbol
@@ -1225,12 +1228,14 @@ llvm::Error defineAbsoluteSymbol(std::string_view Name, void* Addr) {
         return llvm::make_error<llvm::StringError>("JIT not initialized",
                                                    llvm::inconvertibleErrorCode());
     }
-    const std::lock_guard<std::mutex> lock(sModulesMutex);
     const std::string name(Name);
-    if (sSymbolOwner.contains(name)) {
-        sPendingErase.push_back(name);
-        flushPendingErasures();
-    }
+    getThreadSafeContext().withContextDo([&](llvm::LLVMContext*) {
+        const std::lock_guard<std::mutex> lock(sModulesMutex);
+        if (sSymbolOwner.contains(name)) {
+            sPendingErase.push_back(name);
+            flushPendingErasures();
+        }
+    });
     auto& JD = JIT->getMainJITDylib();
     auto sym = JIT->mangleAndIntern(name);
     const auto define = [&]() {

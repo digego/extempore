@@ -1,6 +1,6 @@
 """Callbacks in the middle of an eval (SchemeProcess::yield): where they run,
 that what the eval has under way is as it was once they have finished, and that
-one which compiles waits for the eval.
+the xtlang compiler lets them in.
 
 Nothing here checks how long something took. The code which waits does so for
 something to happen, and gives up long after it should have.
@@ -461,13 +461,108 @@ class TakingTurns(Session):
         self.assertEqual(self.value("(reverse seen)"), "(starts starts eval 21 42)")
 
 
+class Compiling(Session):
+    """The eval compiles, and nothing here asks it to yield."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        with cls.xtm.client() as c:
+            c.request(op="eval", code="""
+                ;; one closure after another, until done? or there have been plenty
+                (define (compile-until done?)
+                  (let loop ((i 0))
+                    (cond ((done?) #t)
+                          ((> i 500) #f)
+                          (else
+                           (eval `(bind-func ,(string->symbol (string-append "il_f" (number->string i)))
+                                    (lambda (x:i64) (+ x ,i)))
+                                 (interaction-environment))
+                           (loop (+ i 1))))))
+                (define (compile-until-seen n)
+                  (compile-until (lambda () (= (length seen) n))))""")
+
+    def test_callbacks_run_while_the_compiler_works(self) -> None:
+        self.assertEqual(
+            self.value("""(begin (callback (now) 'note 'callback)
+                                 (list (compile-until-seen 1) seen))"""),
+            "(#t (callback))",
+        )
+
+    def test_callbacks_and_evals_which_compile_together(self) -> None:
+        self.value("""
+            (define il:compiled 0)
+            (define il:stop #f)
+            (define il:wrong '())
+            (define (il:compile name n)   ; and check it
+              (eval `(bind-func ,name (lambda (x:i64) (+ x ,n))) (interaction-environment))
+              (if (not (= (eval `(,name 1)) (+ n 1)))
+                  (set! il:wrong (cons (list name n) il:wrong))))
+            (define (il:recompiler)
+              (il:compile 'il_shared il:compiled)
+              (set! il:compiled (+ il:compiled 1))
+              (if (not il:stop) (callback (+ (now) 441) 'il:recompiler)))
+            (il:recompiler)""")
+        for i in range(20):
+            self.value(f"""(begin (il:compile 'il_shared {1000 + i})
+                                  (il:compile 'il_mine_{i} {i})
+                                  (il:compile 'il_shared {2000 + i}))""")
+        self.value("(set! il:stop #t)")
+        self.assertEqual(self.value("il:wrong"), "()")
+        self.assertGreater(int(self.value("il:compiled")), 3)
+
+    def test_an_error_from_llvm_reaches_the_eval(self) -> None:
+        # it is logged on the thread LLVM works on
+        responses = self.eval('(llvm:jit-compile-ir-string "define i32 @il() { nonsense }")')
+        self.assertIn("invalid LLVM IR", "".join(r.get("err", "") for r in responses))
+        self.assertEqual(statuses(responses), ["eval-error", "done"])
+
+    def test_the_compiled_code_can_be_read_meanwhile(self) -> None:
+        # by callbacks, on the thread LLVM isn't using
+        self.value("""
+            (bind-func il_read (lambda (x:i64 y:double) (+ (convert x) y)))
+            (define il:name (symbol->string (il_read 'xtlang)))
+            (define (il:reader)
+              (note (list (llvm:get-function-args il:name)
+                          (cptr? (llvm:get-function-pointer (string-append il:name "_scheme")))
+                          (llvm:get-named-type "%mzone")))
+              (if (< (length seen) 20) (callback (now) 'il:reader)))""")
+        self.assertEqual(
+            self.value("""(begin (callback (now) 'il:reader)
+                                 (compile-until-seen 20))"""), "#t")
+        self.assertEqual(self.value("(length (cl:remove-duplicates seen))"), "1")
+        self.assertIn("double", self.value("(car seen)"))
+
+    def test_an_interrupt_stops_it(self) -> None:
+        session = self.client.request(op="clone")[0]["new-session"]
+        running = self.client.send(op="eval", session=session, code="""
+            (begin (println 'il:compiling)
+                   (let loop ((i 0))
+                     (eval `(bind-func il_loop (lambda (x:i64) (+ x ,i))))
+                     (loop (+ i 1))))""")
+        self.xtm.wait_for("il:compiling\n")
+        time.sleep(0.2)
+        self.client.request(op="interrupt", session=session, **{"interrupt-id": running})
+        self.assertEqual(statuses(list(self.client.responses(running)))[-2:],
+                         ["interrupted", "done"])
+        self.assertEqual(
+            self.value("(bind-func il_afterwards (lambda (x:i64) (+ x 1))) (il_afterwards 41)"),
+            "42")
+
+
 class Quitting(unittest.TestCase):
-    def test_a_callback_can_quit_there(self) -> None:
+    def quits(self, busy: str) -> None:
         with Extempore() as xtm, xtm.client() as c:
-            c.send(op="eval", code="""
+            c.send(op="eval", code=f"""
                 (begin (callback (+ (now) 4410) (lambda () (quit 3)))
-                       (let loop () (sys:yield) (loop)))""")
+                       (let loop ((i 0)) {busy} (loop (+ i 1))))""")
             self.assertEqual(xtm.proc.wait(timeout=30), 3)
+
+    def test_a_callback_can_quit_in_the_middle(self) -> None:
+        self.quits("(sys:yield)")
+
+    def test_a_callback_can_quit_while_the_compiler_works(self) -> None:
+        self.quits("(eval `(bind-func il_loop (lambda (x:i64) (+ x ,i))))")
 
 
 if __name__ == "__main__":

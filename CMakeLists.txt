@@ -292,6 +292,7 @@ set(EXTEMPORE_SOURCES
     src/ffi/sys_zone.cpp
     src/ffi/utility.cpp
     src/SchemeProcess.cpp
+    src/CompileThread.cpp
     src/SchemeREPL.cpp
     src/NreplServer.cpp
     src/TaskScheduler.cpp

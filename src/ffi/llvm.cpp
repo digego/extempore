@@ -67,6 +67,7 @@
 
 #include "SchemeFFIRegistry.h"
 
+#include "CompileThread.h"
 #include "EXTLLVM.h"
 #include "IRPreamble.h"
 #include "EXTRegex.h"
@@ -99,7 +100,30 @@ namespace extemp::ffi {
 
 namespace {
 
-llvm::Module* jitCompile(const std::string& String);
+struct CompileOptions {
+    bool optimize = jit::OPTIMIZE_COMPILES;
+    bool verify = jit::VERIFY_COMPILES;
+    int level = jit::OPTIMIZATION_LEVEL;
+};
+
+llvm::Module* jitCompile(const std::string& String, const CompileOptions& Options);
+
+// The compiled modules and their types all belong to one LLVM context, which
+// the compile thread could be using. A primitive which reads them is registered
+// as locked<primitive>, unless it has to wait for that thread: then it takes
+// the lock itself, for less than all of its work.
+template <foreign_func Primitive> pointer locked(scheme* Scheme, pointer Args) {
+    return jit::getThreadSafeContext().withContextDo(
+        [&](llvm::LLVMContext*) { return Primitive(Scheme, Args); });
+}
+
+// The address of a compiled function. The first time one of a module's is
+// wanted is when LLVM generates its machine code.
+uint64_t functionAddress(scheme* Scheme, const std::string& Name) {
+    uint64_t address = 0;
+    jit::offThread(*Scheme->m_process, [&] { address = jit::getFunctionAddress(Name); });
+    return address;
+}
 
 std::string formatLLVMType(llvm::Type* Type) {
     if (auto* ST = llvm::dyn_cast<llvm::StructType>(Type)) {
@@ -195,7 +219,10 @@ void instrumentForASan(llvm::Module& M) {
 #endif
 
 pointer jitCompileIRString(scheme* Scheme, pointer Args) {
-    auto modulePtr(jitCompile(argString(Scheme, Args, 1)));
+    const std::string ir(argString(Scheme, Args, 1));
+    const CompileOptions options;
+    llvm::Module* modulePtr = nullptr;
+    jit::offThread(*Scheme->m_process, [&] { modulePtr = jitCompile(ir, options); });
     if (!modulePtr) {
         return Scheme->F;
     }
@@ -331,8 +358,8 @@ pointer get_global_variable_type(scheme* Scheme, pointer Args) {
 }
 
 pointer get_function_pointer(scheme* Scheme, pointer Args) {
-    auto name(argString(Scheme, Args, 1));
-    const auto addr = jit::getFunctionAddress(name);
+    const std::string name(argString(Scheme, Args, 1));
+    const auto addr = functionAddress(Scheme, name);
     if (!addr) {
         return Scheme->F;
     }
@@ -356,10 +383,10 @@ pointer remove_symbol_and_global(scheme* Scheme, pointer Args) {
 pointer llvm_call_void_native(scheme* Scheme, pointer Args) {
     const std::string name(argString(Scheme, Args, 1));
 
-    auto addr = jit::getFunctionAddress(name + "_native");
+    auto addr = functionAddress(Scheme, name + "_native");
     if (!addr) {
         // Try without _native suffix.
-        addr = jit::getFunctionAddress(name);
+        addr = functionAddress(Scheme, name);
         if (!addr) {
             return Scheme->F;
         }
@@ -371,7 +398,7 @@ pointer llvm_call_void_native(scheme* Scheme, pointer Args) {
 
 // Call a compiled function which takes no arguments and returns a pointer.
 pointer llvm_call_ptr_native(scheme* Scheme, pointer Args) {
-    const auto addr = jit::getFunctionAddress(argString(Scheme, Args, 1));
+    const auto addr = functionAddress(Scheme, std::string(argString(Scheme, Args, 1)));
     if (!addr) {
         return Scheme->F;
     }
@@ -520,7 +547,7 @@ pointer llvm_disasm(scheme* Scheme, pointer Args) {
         log::warn(log::jit, "disassembly syntax must be 0 (at&t) or 1 (intel); using 1 (intel)");
         syntax = 1;
     }
-    pointer name(llvm_closure_last_name(Scheme, Args));
+    pointer name(locked<llvm_closure_last_name>(Scheme, Args));
     if (!is_string(name)) {
         throw ScmRuntimeError(std::string("llvm:disassemble: no compiled closure named ") +
                                   argString(Scheme, Args, 1),
@@ -682,7 +709,7 @@ pointer export_llvmmodule_bitcode(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-long long llvm_emitcounter = 0;
+long long llvm_emitcounter = 0;  // guarded by the context's lock
 
 // Check if a symbol is an external library function (uses C calling convention).
 bool isExternalLibFunction(const std::string& name) {
@@ -776,12 +803,11 @@ std::string trimTrailingNewlines(std::string Text) {
     return Text;
 }
 
-llvm::Module* jitCompile(const std::string& irString) {
-    const std::string modname = std::format("xtmmodule_{}", ++llvm_emitcounter);
-
+llvm::Module* jitCompile(const std::string& irString, const CompileOptions& Options) {
     llvm::Module* modulePtr = nullptr;
 
     jit::getThreadSafeContext().withContextDo([&](llvm::LLVMContext* ctx) {
+        const std::string modname = std::format("xtmmodule_{}", ++llvm_emitcounter);
         auto mod = std::make_unique<llvm::Module>(modname, *ctx);
         if (!extemp::univ::ARCH.empty()) {
             mod->setTargetTriple(llvm::Triple(extemp::univ::ARCH));
@@ -811,7 +837,7 @@ llvm::Module* jitCompile(const std::string& irString) {
         }
         // Verify now, so malformed IR is a diagnostic rather than something the
         // optimiser trips over.
-        if (jit::VERIFY_COMPILES) {
+        if (Options.verify) {
             std::string verifyErrors;
             llvm::raw_string_ostream verifyStream(verifyErrors);
             if (llvm::verifyModule(*mod, &verifyStream)) {
@@ -892,7 +918,7 @@ llvm::Module* jitCompile(const std::string& irString) {
         }
 
         // Optimise.
-        if (jit::OPTIMIZE_COMPILES) {
+        if (Options.optimize) {
             llvm::LoopAnalysisManager LAM;
             llvm::FunctionAnalysisManager FAM;
             llvm::CGSCCAnalysisManager CGAM;
@@ -908,7 +934,7 @@ llvm::Module* jitCompile(const std::string& irString) {
             PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
 
             llvm::OptimizationLevel optLevel;
-            switch (jit::OPTIMIZATION_LEVEL) {
+            switch (Options.level) {
             case 0:
                 optLevel = llvm::OptimizationLevel::O0;
                 break;
@@ -1051,40 +1077,40 @@ std::span<const FFIEntry> llvmDefs() {
         FFI_DEF("llvm:jit-compile-ir-string", jitCompileIRString, 1, 0, false),
         FFI_DEF("llvm:ffi-set-name", ff_set_name, 1, 1, false),
         FFI_DEF("llvm:ffi-get-name", ff_get_name, 1, 0, false),
-        FFI_DEF("llvm:get-function", get_function, 1, 0, false),
-        FFI_DEF("llvm:get-globalvar", get_globalvar, 1, 0, false),
-        FFI_DEF("llvm:get-type-size", get_type_size, 1, 0, false),
-        FFI_DEF("llvm:get-named-struct-size", get_named_struct_size, 1, 0, false),
-        FFI_DEF("llvm:get-function-args", get_function_args, 1, 0, false),
-        FFI_DEF("llvm:get-function-varargs", get_function_varargs, 1, 0, false),
-        FFI_DEF("llvm:get-function-type", get_function_type, 1, 0, false),
-        FFI_DEF("llvm:get-function-calling-conv", get_function_calling_conv, 1, 0, false),
-        FFI_DEF("llvm:get-global-variable-type", get_global_variable_type, 1, 0, false),
+        FFI_DEF("llvm:get-function", locked<get_function>, 1, 0, false),
+        FFI_DEF("llvm:get-globalvar", locked<get_globalvar>, 1, 0, false),
+        FFI_DEF("llvm:get-type-size", locked<get_type_size>, 1, 0, false),
+        FFI_DEF("llvm:get-named-struct-size", locked<get_named_struct_size>, 1, 0, false),
+        FFI_DEF("llvm:get-function-args", locked<get_function_args>, 1, 0, false),
+        FFI_DEF("llvm:get-function-varargs", locked<get_function_varargs>, 1, 0, false),
+        FFI_DEF("llvm:get-function-type", locked<get_function_type>, 1, 0, false),
+        FFI_DEF("llvm:get-function-calling-conv", locked<get_function_calling_conv>, 1, 0, false),
+        FFI_DEF("llvm:get-global-variable-type", locked<get_global_variable_type>, 1, 0, false),
         FFI_DEF("llvm:get-function-pointer", get_function_pointer, 1, 0, false),
-        FFI_DEF("llvm:remove-function", remove_symbol_and_global, 1, 0, false),
-        FFI_DEF("llvm:remove-globalvar", remove_symbol_and_global, 1, 0, false),
-        FFI_DEF("llvm:erase-function", remove_symbol_and_global, 1, 0, false),
+        FFI_DEF("llvm:remove-function", locked<remove_symbol_and_global>, 1, 0, false),
+        FFI_DEF("llvm:remove-globalvar", locked<remove_symbol_and_global>, 1, 0, false),
+        FFI_DEF("llvm:erase-function", locked<remove_symbol_and_global>, 1, 0, false),
         FFI_DEF("llvm:call-void-func", llvm_call_void_native, 1, 0, false),
         FFI_DEF("llvm:call-ptr-func", llvm_call_ptr_native, 1, 0, false),
         FFI_DEF("llvm:convert-float", llvm_convert_float_constant, 1, 0, false),
         FFI_DEF("llvm:convert-double", llvm_convert_double_constant, 1, 0, false),
-        FFI_DEF("llvm:list-modules", list_modules, 0, 0, false),
+        FFI_DEF("llvm:list-modules", locked<list_modules>, 0, 0, false),
         FFI_DEF("llvm:count", llvm_count, 0, 0, false),
         FFI_DEF("llvm:count-set", llvm_count_set, 1, 0, false),
         FFI_DEF("llvm:count++", llvm_count_inc, 0, 0, false),
         FFI_DEF("llvm:call-closure", callClosure, 2, 0, false),
-        FFI_DEF("llvm:print", llvm_print_all_modules, 0, 0, false),
-        FFI_DEF("llvm:print-function", printLLVMFunction, 1, 0, false),
-        FFI_DEF("llvm:print-all-closures", llvm_print_all_closures, 1, 0, false),
-        FFI_DEF("llvm:print-closure", llvm_print_closure, 1, 0, false),
-        FFI_DEF("llvm:get-closure-work-name", llvm_closure_last_name, 1, 0, false),
+        FFI_DEF("llvm:print", locked<llvm_print_all_modules>, 0, 0, false),
+        FFI_DEF("llvm:print-function", locked<printLLVMFunction>, 1, 0, false),
+        FFI_DEF("llvm:print-all-closures", locked<llvm_print_all_closures>, 1, 0, false),
+        FFI_DEF("llvm:print-closure", locked<llvm_print_closure>, 1, 0, false),
+        FFI_DEF("llvm:get-closure-work-name", locked<llvm_closure_last_name>, 1, 0, false),
         FFI_DEF("llvm:disassemble", llvm_disasm, 1, 1, false),
         FFI_DEF("llvm:bind-symbol", bind_symbol, 2, 0, false),
         FFI_DEF("llvm:update-mapping", update_mapping, 2, 0, false),
         FFI_DEF("llvm:add-llvm-alias", add_llvm_alias, 2, 0, false),
         FFI_DEF("llvm:get-llvm-alias", get_llvm_alias, 1, 0, false),
-        FFI_DEF("llvm:get-named-type", get_named_type, 1, 0, false),
-        FFI_DEF("llvm:export-module", export_llvmmodule_bitcode, 2, 0, false),
+        FFI_DEF("llvm:get-named-type", locked<get_named_type>, 1, 0, false),
+        FFI_DEF("llvm:export-module", locked<export_llvmmodule_bitcode>, 2, 0, false),
     };
     return defs;
 }
