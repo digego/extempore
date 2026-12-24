@@ -235,10 +235,11 @@ class Exec(Scratch):
 (println 'slept (> (- (now) start) 2205))
 """,
         )
+        path = Path(file).as_posix()  # a backslash is an escape in a Scheme string
         for load in ("load", "sys:load"):
             with self.subTest(load):
                 p = run("exec", "--no-base", "-e", f"""
-                    (begin ({load} "{file}") (println 'after))""")
+                    (begin ({load} "{path}") (println 'after))""")
                 self.assertEqual(p.stdout, "slept #t\nafter\n")
 
     def test_a_sleep_in_a_let_temporarily(self) -> None:
