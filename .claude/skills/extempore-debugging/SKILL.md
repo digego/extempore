@@ -68,7 +68,10 @@ xtc:codegen:flush-jit-compilation-queue
 ### exec vs a session
 
 `exec` creates a single SchemeProcess with no TCP server. A session starts the
-full two-process setup (utility + primary) with the legacy eval server.
+full two-process setup (utility + primary) with the legacy eval server. It also
+runs `jitCompile()` on a thread of its own (`include/CompileThread.h`) and due
+callbacks in the middle of an eval (`SchemeProcess::yield`), and `exec` does
+neither.
 
 **Bugs may reproduce in one but not the other.** The xtlang compiler's type
 inference state can differ because a session has a utility process that also
