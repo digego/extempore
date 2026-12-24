@@ -4041,6 +4041,7 @@
 (define xtc:codegen:compiler
   (let ((intrinsics '(sin cos ceil floor exp pow log log2 log10 sqrt fabs round trunc nearbyint fma exp2 powi)))
     (lambda (ast types . hint?)
+      (sys:yield)
       (if (and (list? hint?)
                (= 1 (length hint?))
                (equal? (car hint?) #f))

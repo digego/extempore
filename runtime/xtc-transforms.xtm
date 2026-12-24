@@ -1046,6 +1046,7 @@ Continue executing `body' forms until `test-expression' returns #f"
 
 (define xtc:desugar:first-transform
   (lambda (ast inbody?)
+    (sys:yield)
     (if (null? ast) '()
         (cond ((list? ast)
                (let* ((h (ast:call-head ast))

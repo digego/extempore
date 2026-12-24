@@ -243,6 +243,7 @@
 (define xtc:solve:unify-equalities
   (lambda (constraints intern)
     (let loop ((cs constraints) (subst xtc:type:empty-subst))
+      (sys:yield)
       (cond ((null? cs) subst)
             ((xtc:solve:eq? (car cs))
              (let* ((c (car cs))
@@ -257,6 +258,7 @@
 (define xtc:solve:apply-defaults
   (lambda (constraints intern subst)
     (let loop ((cs constraints) (subst subst))
+      (sys:yield)
       (cond ((null? cs) subst)
             ((xtc:solve:default? (car cs))
              (let* ((c (car cs))
@@ -400,6 +402,7 @@
 ;; literal argument is held to its class (see arg-admits?).
 (define xtc:solve:overload-viable
   (lambda (c intern subst classes)
+    (sys:yield)
     (let* ((rkey (cadr c)) (akeys (caddr c)) (cands (cadddr c))
            ;; everything that depends only on (key, subst) is hoisted out of
            ;; the candidate loop: the key decodes, their resolutions, and the
@@ -815,6 +818,7 @@
 ;; `intern' table used for the solve.
 (define xtc:solve:type-of
   (lambda (sym subst intern)
+    (sys:yield)
     (if (eq? subst 'conflict)
         #f
         (let ((term (xtc:type:apply-subst
@@ -829,6 +833,7 @@
 ;; type's bare expansion) --- the old checker kept such pattern-typed entries.
 (define xtc:solve:type-of-open
   (lambda (sym subst intern)
+    (sys:yield)
     (if (eq? subst 'conflict)
         #f
         (xtc:type:to-intcode-open

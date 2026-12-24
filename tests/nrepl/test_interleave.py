@@ -480,7 +480,12 @@ class Compiling(Session):
                                  (interaction-environment))
                            (loop (+ i 1))))))
                 (define (compile-until-seen n)
-                  (compile-until (lambda () (= (length seen) n))))""")
+                  (compile-until (lambda () (= (length seen) n))))
+                (define (repeat-until-seen n work)
+                  (let loop ((end (+ (clock:clock) 20)))
+                    (cond ((= (length seen) n) #t)
+                          ((> (clock:clock) end) #f)
+                          (else (work) (loop end)))))""")
 
     def test_callbacks_run_while_the_compiler_works(self) -> None:
         self.assertEqual(
@@ -488,6 +493,27 @@ class Compiling(Session):
                                  (list (compile-until-seen 1) seen))"""),
             "(#t (callback))",
         )
+
+    def test_each_part_of_the_compiler_lets_them_in(self) -> None:
+        # by itself, and with nothing to do, so the yield has to be its own
+        for work in ("(xtc:desugar:first-transform '() #t)",
+                     "(xtc:typecheck:closure:convert '() '())",
+                     "(xtc:typecheck:coercion-run '() '())",
+                     "(xtc:infer:collect '() '())",
+                     "(xtc:solve:unify-equalities '() (make-hashtable))",
+                     "(xtc:solve:apply-defaults '() (make-hashtable) xtc:type:empty-subst)",
+                     "(xtc:solve:overload-viable '(overload 1 () ()) (make-hashtable) xtc:type:empty-subst '())",
+                     "(xtc:solve:type-of 'x 'conflict #f)",
+                     "(xtc:solve:type-of-open 'x 'conflict #f)",
+                     "(xtc:typecheck:add-types-to-source 'il '() '() '())",
+                     "(xtc:codegen:compiler '() '())"):
+            with self.subTest(work):
+                self.assertEqual(
+                    self.value(f"""(begin (set! seen '())
+                                          (callback (now) 'note 'callback)
+                                          (list (repeat-until-seen 1 (lambda () {work})) seen))"""),
+                    "(#t (callback))",
+                )
 
     def test_callbacks_and_evals_which_compile_together(self) -> None:
         self.value("""

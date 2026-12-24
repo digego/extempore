@@ -6,6 +6,13 @@
 ;;; generation. The ad-hoc-polymorphism instance counter and name map live
 ;;; here too, since the driver owns cross-phase pipeline state.
 ;;;
+;;; Each pass calls (sys:yield) at every AST node, and the solver at every
+;;; constraint, so that a compile keeps the callbacks which come due during it
+;;; waiting for a few milliseconds at most. A new pass, or a loop over something
+;;; which grows with the program, should do the same. A callback can run at any
+;;; of these points, but one which compiles waits for this compile to finish
+;;; (sys:wait-turn), so the compiler's state is safe from it.
+;;;
 ;;; Extracted from xtc-bind.xtm so the file matches the xtc:driver: namespace.
 ;;; Loaded after xtc-typecheck.xtm (the phases it sequences must exist) and
 ;;; before xtc-bind.xtm, whose definec/bind-func macros invoke xtc:driver:run.

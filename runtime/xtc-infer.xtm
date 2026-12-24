@@ -274,6 +274,7 @@
 ;; lexically in-scope local variables.  Returns (cons result-key constraints).
 (define xtc:infer:collect
   (lambda (ast bound)
+    (sys:yield)
     (cond
       ;; an empty form (e.g. a bind-type generator splicing nothing for a
       ;; scalar field) contributes nothing, like the old checker's '() case

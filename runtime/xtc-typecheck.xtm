@@ -150,6 +150,7 @@ xtlang's `let' syntax is the same as Scheme"
 ;; and inject polymorphic functions
 (define xtc:typecheck:add-types-to-source
   (lambda (symname ast types envvars . prev)
+    (sys:yield)
     ;; (println 'symname: symname)
     ;; (println 'ast: ast)
     ;; (println 'types: types)
@@ -470,6 +471,7 @@ xtlang's `let' syntax is the same as Scheme"
 
 (define xtc:typecheck:closure:convert*
   (lambda (ast esyms)
+    (sys:yield)
     (cond ((ast:lambda? ast)
            (let ((allocate-mem-for-vars? (xtc:typecheck:allocate-var? (cdr ast)))
                  (params (ast:lambda-params ast)))
@@ -616,6 +618,7 @@ xtlang's `let' syntax is the same as Scheme"
 ;; particular math coercions of forced types
 (define xtc:typecheck:coercion-run
   (lambda (ast forced-types)
+    (sys:yield)
     ;; (println 'ast: ast)
     (if (pair? ast)
         (cond ((member (ast:call-head ast) '(< > * / = + - <>))
