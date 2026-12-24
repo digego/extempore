@@ -1789,7 +1789,7 @@
 
 (define filename-from-path
   (lambda (path)
-    (car (reverse (regex:split path "/")))))
+    (car (reverse (regex:split path "[/\\\\]")))))
 
 (define filename-strip-extension
   (lambda (path)
