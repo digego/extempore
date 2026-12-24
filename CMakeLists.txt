@@ -613,6 +613,8 @@ set_property(GLOBAL PROPERTY JOB_POOLS aot=2)
 file(GLOB AOT_RUNTIME_DEPS CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/*.xtm
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/*.ll)
+# runtime/scheme.xtm loads it
+list(APPEND AOT_RUNTIME_DEPS ${CMAKE_CURRENT_SOURCE_DIR}/libs/core/test.xtm)
 
 # aotcompile_lib(libfile group deps...) names the cache after the library's
 # file, and AOT_EXTRA_SOURCES_<name> lists any other files it loads into the
@@ -681,14 +683,24 @@ file(GLOB AOT_EXTRA_SOURCES_midi CONFIGURE_DEPENDS
      ${CMAKE_CURRENT_SOURCE_DIR}/libs/core/midi/*.xtm)
 aotcompile_lib(libs/core/midi.xtm core base)
 aotcompile_lib(libs/core/audio_dsp.xtm core base rational audiobuffer)
+file(GLOB AOT_EXTRA_SOURCES_instruments CONFIGURE_DEPENDS
+     ${CMAKE_CURRENT_SOURCE_DIR}/libs/core/instruments/*.xtm)
+list(APPEND AOT_EXTRA_SOURCES_instruments
+     ${CMAKE_CURRENT_SOURCE_DIR}/libs/core/instruments-scm.xtm
+     ${CMAKE_CURRENT_SOURCE_DIR}/libs/core/pc_ivl.xtm)
 aotcompile_lib(libs/core/instruments.xtm core base audio_dsp)
 aotcompile_lib(libs/core/audio_dsp_ext.xtm core base fft audiofile)
+set(AOT_EXTRA_SOURCES_instruments_ext
+    ${CMAKE_CURRENT_SOURCE_DIR}/libs/core/instruments_ext-scm.xtm)
 aotcompile_lib(libs/core/instruments_ext.xtm core base audiofile instruments)
 
 # The studio's xtlang libraries. libs/studio/aot.xtm has how a cache is checked
 # against its sources when it is loaded.
 add_custom_target(aot_studio ALL)
 set_target_properties(aot_studio PROPERTIES FOLDER AOT)
+foreach(_lib engine dsp fx hall mixer)
+    set(AOT_EXTRA_SOURCES_studio_${_lib} ${CMAKE_CURRENT_SOURCE_DIR}/libs/studio/aot.xtm)
+endforeach()
 aotcompile_lib_as(studio_engine libs/studio/engine.xtm core base audio_dsp)
 aotcompile_lib_as(studio_dsp libs/studio/dsp.xtm core base audio_dsp)
 aotcompile_lib_as(studio_fx libs/studio/fx.xtm core base audio_dsp studio_dsp)
