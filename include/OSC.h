@@ -36,6 +36,7 @@
 #pragma once
 
 #include "UNIV.h"
+#include <atomic>
 #include <cstdio>
 #include <iostream>
 #include <map>
@@ -63,6 +64,16 @@ namespace extemp {
 // Connection types accepted by io:osc:start-server.
 constexpr int OSC_UDP_TYPE = 1;
 constexpr int OSC_TCP_TYPE = 2;
+
+// What a server does with what arrives: a compiled function, if it has one,
+// comes before the Scheme function.
+struct OscReceiver {
+    SchemeProcess* process = nullptr;
+    std::string function;                                  // Scheme: called with each message
+    int (*nativeOSC)(char*, char*, char*, int) = nullptr;  // compiled: called with each message
+    int (*nativeUDP)(char*, int) = nullptr;                // compiled: called with each packet
+    bool includeNetaddr = false;                           // tell `function` who sent it
+};
 
 class OSC {
 
@@ -112,24 +123,19 @@ class OSC {
     void setStarted(bool val) {
         started = val;
     }
-    int (*getNativeOSC())(char*, char*, char*, int) {
-        return nativeOSC;
+    // The interpreter can change the receiver while the server's thread runs,
+    // so the thread takes a copy for each packet.
+    OscReceiver getReceiver() const {
+        const std::lock_guard<std::mutex> lock(m_receiverMutex);
+        return m_receiver;
     }
-    void setNativeOSC(int (*val)(char*, char*, char*, int)) {
-        nativeOSC = val;
-    }
-    int (*getNativeUDP())(char*, int) {
-        return nativeUDP;
-    }
-    void setNativeUDP(int (*val)(char*, int)) {
-        nativeUDP = val;
+    void setReceiver(OscReceiver receiver) {
+        const std::lock_guard<std::mutex> lock(m_receiverMutex);
+        m_receiver = std::move(receiver);
     }
     void sendOSC(TaskI* task);
 
-    scheme* sc;
-    std::string fname;
-    char scheme_real_type;
-    bool msg_include_netaddr;
+    std::atomic<char> scheme_real_type;  // the scheduler's thread reads it, to send
 
     // One OSC server per interpreter. Registration happens on whichever thread
     // evaluates io:osc:start-server, while lookups happen from the scheduler
@@ -145,9 +151,8 @@ class OSC {
 #endif
     int conn_type;  // OSC_UDP_TYPE or OSC_TCP_TYPE
     bool started;
-    int (*nativeOSC)(char*, char*, char*,
-                     int); /* if not null then use this compiled function for callbacks */
-    int (*nativeUDP)(char*, int);
+    mutable std::mutex m_receiverMutex;
+    OscReceiver m_receiver;
 };
 
 }  // namespace extemp

@@ -177,19 +177,19 @@ double osc_ntp_to_seconds(uint64_t timetag) {
 // escaped Scheme string literals, and numbers are formatted from their binary
 // values. Argument reads go through oscpp's bounds-checked stream, so a
 // truncated argument throws and the message is dropped by the caller.
-void osc_emit_scheme_message(SchemeProcess* proc, const char* fname, double t, const char* address,
-                             const OSCPP::Server::ArgStream& argv, bool include_netaddr,
-                             const std::string& netaddy, int netport) {
+void osc_emit_scheme_message(const OscReceiver& to, double t, const char* address,
+                             const OSCPP::Server::ArgStream& argv, const std::string& netaddy,
+                             int netport) {
     if (!osc_text::address_is_valid(address)) {
         return;
     }
     std::string form("(");
-    form += fname;
+    form += to.function;
     form += ' ';
     form += osc_text::scheme_real_literal(t);
     form += ' ';
     form += osc_text::scheme_string_literal(address);
-    if (include_netaddr) {
+    if (to.includeNetaddr) {
         form += ' ';
         form += osc_text::scheme_string_literal(netaddy);
         form += ' ';
@@ -237,16 +237,16 @@ void osc_emit_scheme_message(SchemeProcess* proc, const char* fname, double t, c
         return;  // unterminated array: drop rather than emit a broken form
     }
     form += ')';
-    if (proc != nullptr) {
-        proc->createSchemeTask(new std::string(std::move(form)), "osc", SchemeTask::Type::OSC);
+    if (to.process != nullptr) {
+        to.process->createSchemeTask(new std::string(std::move(form)), "osc",
+                                     SchemeTask::Type::OSC);
     }
 }
 
 // Dispatch one parsed message to the native callback or the Scheme interpreter.
-void osc_handle_message(OSC* osc, SchemeProcess* proc, double t, const OSCPP::Server::Message& msg,
-                        bool include_netaddr, const std::string& netaddy, int netport) {
-    auto nativeOSC = osc->getNativeOSC();
-    if (nativeOSC != nullptr) {
+void osc_handle_message(const OscReceiver& to, double t, const OSCPP::Server::Message& msg,
+                        const std::string& netaddy, int netport) {
+    if (to.nativeOSC != nullptr) {
         // oscpp has validated the address and type-tag string lie within the
         // packet; hand the native callback the address, the reconstructed
         // ",..." tag string and the (bounded) raw argument bytes.
@@ -255,19 +255,18 @@ void osc_handle_message(OSC* osc, SchemeProcess* proc, double t, const OSCPP::Se
         auto args = std::get<1>(streams);
         std::string typetags(",");
         typetags.append(tags.begin(), tags.capacity());
-        nativeOSC(const_cast<char*>(msg.address()), const_cast<char*>(typetags.c_str()),
-                  const_cast<char*>(args.pos()), static_cast<int>(args.consumable()));
+        to.nativeOSC(const_cast<char*>(msg.address()), const_cast<char*>(typetags.c_str()),
+                     const_cast<char*>(args.pos()), static_cast<int>(args.consumable()));
     } else {
-        osc_emit_scheme_message(proc, osc->fname.c_str(), t, msg.address(), msg.args(),
-                                include_netaddr, netaddy, netport);
+        osc_emit_scheme_message(to, t, msg.address(), msg.args(), netaddy, netport);
     }
 }
 
 // Parse an incoming OSC packet (message or bundle) and dispatch each message.
 // All reads are bounds-checked by oscpp, so a malformed/hostile packet throws
 // and is dropped here rather than over-reading the receive buffer.
-void osc_dispatch_packet(OSC* osc, SchemeProcess* proc, char* buf, int len, bool include_netaddr,
-                         const std::string& netaddy, int netport) {
+void osc_dispatch_packet(const OscReceiver& to, char* buf, int len, const std::string& netaddy,
+                         int netport) {
     try {
         const OSCPP::Server::Packet packet(buf, static_cast<size_t>(len));
         if (packet.isBundle()) {
@@ -277,13 +276,13 @@ void osc_dispatch_packet(OSC* osc, SchemeProcess* proc, char* buf, int len, bool
             while (!stream.atEnd()) {
                 const auto element = stream.next();  // bundle element size is bounds-checked
                 if (element.isMessage())
-                    osc_handle_message(osc, proc, t, static_cast<OSCPP::Server::Message>(element),
-                                       include_netaddr, netaddy, netport);
+                    osc_handle_message(to, t, static_cast<OSCPP::Server::Message>(element), netaddy,
+                                       netport);
                 // nested bundles are unsupported, as in the previous parser
             }
         } else {
-            osc_handle_message(osc, proc, 0.0, static_cast<OSCPP::Server::Message>(packet),
-                               include_netaddr, netaddy, netport);
+            osc_handle_message(to, 0.0, static_cast<OSCPP::Server::Message>(packet), netaddy,
+                               netport);
         }
     } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch)
         // malformed or hostile packet -- drop it (no over-read, no crash)
@@ -305,12 +304,12 @@ void* osc_mesg_callback(void* obj_p) {
             std::this_thread::sleep_for(std::chrono::microseconds(1000));
             continue;
         }
-        if (osc->getNativeUDP() != nullptr) {
-            osc->getNativeUDP()(buffer.data(), static_cast<int>(bytes_read));
+        const OscReceiver receiver = osc->getReceiver();
+        if (receiver.nativeUDP != nullptr) {
+            receiver.nativeUDP(buffer.data(), static_cast<int>(bytes_read));
             continue;
         }
-        osc_dispatch_packet(osc, osc->sc != nullptr ? osc->sc->m_process : nullptr, buffer.data(),
-                            static_cast<int>(bytes_read), osc->msg_include_netaddr,
+        osc_dispatch_packet(receiver, buffer.data(), static_cast<int>(bytes_read),
                             UdpSocket::addressText(sender), int(ntohs(sender.sin_port)));
     }
     return nullptr;
@@ -358,13 +357,12 @@ int parse_osc_slip_data(std::vector<char>* data, char* buf, int res, bool active
     return (active_escape) ? 1 : 0;
 }
 
-int process_osc_data(SchemeProcess* scm, OSC* osc, struct sockaddr_in client_address, char* args,
-                     long length) {
+void process_osc_data(OSC* osc, char* args, long length) {
     if (length > 0 && args != nullptr) {
-        // process the OSC data (should be its own method)
-        osc_dispatch_packet(osc, scm, args, static_cast<int>(length), false, std::string(), 0);
+        OscReceiver receiver = osc->getReceiver();
+        receiver.includeNetaddr = false;
+        osc_dispatch_packet(receiver, args, static_cast<int>(length), std::string(), 0);
     }
-    return 0;
 }
 
 void* tcp_osc_server_thread(void* obj_p) {
@@ -485,8 +483,7 @@ void* tcp_osc_server_thread(void* obj_p) {
                         parse_osc_slip_data(&data_map[sock], bufptr, res, data_active_escape[sock]);
 
                     if (result == 2) {  // complete osc packet
-                        process_osc_data(scm, osc, client_address, data_map[sock].data(),
-                                         data_map[sock].size());
+                        process_osc_data(osc, data_map[sock].data(), data_map[sock].size());
                         data_map[sock].clear();
                         data_active_escape[sock] = false;
                         data_packet[sock] = false;
@@ -551,12 +548,11 @@ void* tcp_osc_server_thread(void* obj_p) {
 }  // namespace
 
 OSC::OSC()
-    : sc(nullptr), scheme_real_type('f'), msg_include_netaddr(false),
-      threadOSC(&osc_mesg_callback, this, "OSC"),
+    : scheme_real_type('f'), threadOSC(&osc_mesg_callback, this, "OSC"),
 #ifndef _WIN32
       m_tcpSocketFd(-1),
 #endif
-      conn_type(OSC_UDP_TYPE), started(false), nativeOSC(nullptr), nativeUDP(nullptr) {
+      conn_type(OSC_UDP_TYPE), started(false) {
 }
 
 void OSC::schemeInit(SchemeProcess* scm) {
@@ -686,12 +682,9 @@ pointer OSC::set_real_type(scheme* _sc, pointer args) {
 
 pointer OSC::set_msg_include_netaddr(scheme* _sc, pointer args) {
     OSC* osc = osc_for_scheme(_sc);
-
-    if (pair_car(args) == _sc->T) {
-        osc->msg_include_netaddr = true;
-    } else {
-        osc->msg_include_netaddr = false;
-    }
+    OscReceiver receiver = osc->getReceiver();
+    receiver.includeNetaddr = pair_car(args) == _sc->T;
+    osc->setReceiver(std::move(receiver));
     return _sc->T;
 }
 
@@ -727,21 +720,19 @@ pointer OSC::registerScheme(scheme* _sc, pointer args) {
         // io:osc:send and the type-flag foreign functions act on.
         SCHEME_MAP[_sc] = osc;
     }
-    osc->fname = name;
-
+    OscReceiver receiver;
+    receiver.process = _sc->m_process;
+    receiver.function = name;
+    receiver.includeNetaddr = osc->getReceiver().includeNetaddr;
     // should we use native callback?
     if (pair_cddr(args) != _sc->NIL && is_cptr(pair_caddr(args))) {
         if (pair_cdddr(args) != _sc->NIL && pair_cadddr(args) == _sc->T) {
-            osc->setNativeUDP((int (*)(char*, int))cptr_value(pair_caddr(args)));
-            osc->setNativeOSC(nullptr);
+            receiver.nativeUDP = (int (*)(char*, int))cptr_value(pair_caddr(args));
         } else {
-            osc->setNativeOSC((int (*)(char*, char*, char*, int))cptr_value(pair_caddr(args)));
-            osc->setNativeUDP(nullptr);
+            receiver.nativeOSC = (int (*)(char*, char*, char*, int))cptr_value(pair_caddr(args));
         }
-    } else {
-        osc->setNativeOSC(nullptr);
-        osc->setNativeUDP(nullptr);
     }
+    osc->setReceiver(std::move(receiver));
 
     // setup server port
     // check type of connection: UDP (default) or TCP
@@ -772,7 +763,6 @@ pointer OSC::registerScheme(scheme* _sc, pointer args) {
             osc->getThread().start();
             osc->setStarted(true);
         }
-        osc->sc = _sc;
         return _sc->NIL;
     }
     // TCP setup
@@ -837,7 +827,6 @@ pointer OSC::registerScheme(scheme* _sc, pointer args) {
             osc->getThread().start(&tcp_osc_server_thread, sop);
             osc->setStarted(true);
         }
-        osc->sc = _sc;
     }
     return _sc->NIL;
 }
