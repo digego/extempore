@@ -121,11 +121,12 @@
       "configurePreset": "sanitize-asan-ubsan"
     },
     {
+      "$comment": "halt_on_error is what makes a report fail its test: extempore ends with _Exit, which skips the point where TSan sets the exit status.",
       "name": "sanitize-tsan",
       "configurePreset": "sanitize-tsan",
       "output": { "outputOnFailure": true },
       "environment": {
-        "TSAN_OPTIONS": "halt_on_error=0 second_deadlock_stack=1"
+        "TSAN_OPTIONS": "halt_on_error=1 second_deadlock_stack=1"
       },
       "filter": {
         "include": {

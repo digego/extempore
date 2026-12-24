@@ -1334,3 +1334,12 @@
  42)
 
 (xtmtest-result (llvm:get-native-closure "no_such_closure") '())
+
+;; llvm:bind-symbol puts a library's function in the place of a compiled one
+;; with its name, here one whose machine code hasn't been generated yet
+(bind-dylib test-libm (list "libm.so.6" "/usr/lib/libSystem.B.dylib" "ucrtbase.dll"))
+(llvm:jit-compile-ir-string "define double @fdim(double %x, double %y) { ret double %x }")
+(xtmtest-result (llvm:bind-symbol test-libm "fdim") #t)
+(bind-lib test-libm fdim [double,double,double]*)
+(bind-func test_bound_over_compiled (lambda (x:double y) (fdim x y)))
+(xtmtest-result (test_bound_over_compiled 5.0 2.0) 3.0)

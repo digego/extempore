@@ -10,6 +10,7 @@ import random
 import re
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -150,6 +151,9 @@ class Extempore:
         self._pumping.join(timeout=30)
         if self.proc.stdout:
             self.proc.stdout.close()
+        _, sanitizer, report = self.console_text().partition("Sanitizer: ")
+        if sanitizer:
+            print(f"extempore's sanitizer reported: {report}", file=sys.stderr)
 
     def __enter__(self) -> Extempore:
         return self

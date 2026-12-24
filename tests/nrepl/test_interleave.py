@@ -54,12 +54,9 @@ class Session(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.xtm = Extempore()
+        cls.addClassCleanup(cls.xtm.stop)
         with cls.xtm.client() as c:
             c.request(op="eval", code=HELPERS)
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.xtm.stop()
 
     def setUp(self) -> None:
         self.client = self.xtm.client()
