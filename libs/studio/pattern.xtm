@@ -1576,16 +1576,14 @@
 
 ;; Queue the patterns for the next so many seconds straight away, further
 ;; ahead than the clock usually looks. Call it before something which will
-;; keep Scheme busy (track does, before it compiles an instrument), and the
-;; patterns play on through it. Changes to a pattern aren't heard until what
-;; was queued has played.
+;; keep Scheme busy, and the patterns play on through it. (Compiling doesn't:
+;; the clock looks as usual while the compiler works.) Changes to a pattern
+;; aren't heard until what was queued has played.
 (define studio:play-ahead
   (lambda (seconds)
     (if (and *studio:clock-running* (pair? *studio:patterns*))
         (studio:queue-patterns seconds))
     #t))
-
-(set! *studio:before-compiling* studio:play-ahead)
 
 (define studio:start-clock
   (lambda ()

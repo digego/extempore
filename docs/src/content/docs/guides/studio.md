@@ -400,12 +400,14 @@ drops whatever is waiting, and so does `(hush)`.
 
 ### The patterns' clock
 
-The patterns' clock runs in Scheme, a quarter of a second ahead of the sound.
-Anything which keeps Scheme busy for longer than that (compiling a big xtlang
-function, say) leaves a gap in the patterns, and `(levels)` reports how many
-there have been. `track` avoids it when it has to compile an instrument, by
-queueing the next few seconds of the patterns first, and you can do the same
-before something slow of your own: `(studio:play-ahead 5)`.
+The patterns' clock runs in Scheme, a quarter of a second ahead of the sound. It
+carries on while the xtlang compiler works, so you can put new instruments on
+tracks and compile functions while the patterns play. Scheme code of your own
+which is busy for longer than a quarter of a second leaves a gap in the
+patterns, and `(levels)` reports how many there have been. To avoid one, call
+`(sys:yield)` every so often in the slow code, which lets the clock and any
+other callbacks run, or queue the next few seconds of the patterns before you
+start: `(studio:play-ahead 5)`.
 
 ## Rendering to a file
 

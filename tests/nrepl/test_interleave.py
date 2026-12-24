@@ -576,6 +576,97 @@ class Compiling(Session):
             "42")
 
 
+class Studio(Session):
+    """What the studio (libs/studio) keeps track of, while an eval loads an
+    instrument or is inside an at-cycle."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        instruments = cls.xtm.cwd / "pack" / "instruments"
+        instruments.mkdir(parents=True)
+        # an instrument's description comes before the rest of its code
+        (instruments / "il-inst.xtm").write_text("""
+            (il:note 'starts)
+            (studio:register-instrument 'il-inst "" '() '() '())
+            (il:compiling)
+            (il:note 'ends)""")
+        with cls.xtm.client() as c:
+            c.request(op="eval", code=f"""
+                (define il:note note)  ; the studio has a note of its own
+                (sys:load "libs/studio/studio.xtm")
+                (studio-pack "{(cls.xtm.cwd / "pack").as_posix()}")
+                (define (il:unload)
+                  (set! *studio:instruments*
+                        (cl:remove-if (lambda (entry) (eq? (car entry) 'il-inst))
+                                      *studio:instruments*)))""")
+
+    def test_the_patterns_clock_ticks_while_an_instrument_loads(self) -> None:
+        self.value("""
+            (define il:ticks 0)
+            (define studio:tick
+              (let ((tick studio:tick))
+                (lambda () (set! il:ticks (+ il:ticks 1)) (tick))))
+            (studio:start-clock)""")
+        self.assertEqual(
+            self.value("""(let ((before il:ticks))
+                            (studio:load-instrument 'organ)
+                            (> il:ticks before))"""), "#t")
+
+    def test_a_callback_uses_an_instrument_which_is_loading(self) -> None:
+        self.value("""
+            (define (il:uses) (il:note 'asks) (il:note (studio:load-instrument 'il-inst)))
+            (define (il:compiling) (callback (now) 'il:uses) (yield-until-seen 2))
+            (il:unload)
+            (begin (studio:load-instrument 'il-inst) (il:note 'eval))""")
+        self.assertEqual(self.value("(reverse seen)"), "(starts asks ends eval il-inst)")
+
+    def test_a_callback_uses_another_instrument_meanwhile(self) -> None:
+        self.value("""
+            (define (il:uses) (il:note (studio:load-instrument 'il-ready)))
+            (define (il:compiling) (callback (now) 'il:uses) (yield-until-seen 2))
+            (il:unload)
+            (studio:register-instrument 'il-ready "" '() '() '())
+            (begin (studio:load-instrument 'il-inst) (il:note 'eval))""")
+        self.assertEqual(self.value("(reverse seen)"), "(starts il-ready ends eval)")
+
+    def test_an_instrument_whose_load_was_interrupted_loads_again(self) -> None:
+        session = self.client.request(op="clone")[0]["new-session"]
+        self.value("""
+            (define (il:compiling)
+              (set! il:compiling (lambda () #t))
+              (println 'il:loading)
+              (let loop () (loop)))
+            (il:unload)""")
+        running = self.client.send(op="eval", session=session,
+                                   code="(studio:load-instrument 'il-inst)")
+        self.xtm.wait_for("il:loading\n")
+        self.client.request(op="interrupt", session=session, **{"interrupt-id": running})
+        self.assertIn("interrupted", statuses(list(self.client.responses(running))))
+        self.assertEqual(self.value("(list (studio:load-instrument 'il-inst) (reverse seen))"),
+                         "(il-inst (starts starts ends))")
+
+    def test_a_callback_changes_the_music_while_an_at_cycle_keeps_changes(self) -> None:
+        self.assertEqual(
+            self.value("""
+                (define (il:changes) (studio:change (lambda () (il:note 'callback))))
+                (begin (callback (now) 'il:changes)
+                       (at-cycle 1000 (yield-until-seen 1) (studio:change (lambda () (il:note 'kept))))
+                       (list seen (forget-changes)))"""),
+            "((callback) (1000))",
+        )
+
+    def test_a_callback_waits_its_turn_in_an_at_cycle(self) -> None:
+        self.value("""
+            (define (il:changes)
+              (il:note (at-cycle 1000 (il:note 'starts)
+                                   (sys:wait-turn)
+                                   (studio:change (lambda () (il:note 'too-soon))))))
+            (begin (callback (now) 'il:changes) (yield-until-seen 1) (il:note 'eval))""")
+        self.assertEqual(self.value("(list (reverse seen) (forget-changes))"),
+                         "((starts eval 1000) (1000))")
+
+
 class Quitting(unittest.TestCase):
     def quits(self, busy: str) -> None:
         with Extempore() as xtm, xtm.client() as c:

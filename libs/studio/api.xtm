@@ -86,20 +86,28 @@
       (or (sys:slurp-file path)
           (sys:slurp-file (string-append (sys:share-dir) "/" path))))))
 
-;; Loading an instrument compiles it, which keeps Scheme busy for a second or
-;; more. The pattern clock (pattern.xtm) puts a function here which queues
-;; that many seconds of the patterns first, so that they play on meanwhile.
-(define *studio:before-compiling* (lambda (seconds) #t))
-(define *studio:compile-seconds* 3.0)
+;; The instruments whose files have begun to load, and haven't finished. An
+;; instrument is described near the top of its file, before the rest of it has
+;; compiled, and callbacks run while it compiles.
+(define *studio:loading* '())
+
+(define studio:instrument-loaded?
+  (lambda (name)
+    (and (studio:instrument-info name) (not (memq name *studio:loading*)))))
 
 (define studio:load-instrument
   (lambda (name)
-    (if (not (studio:instrument-info name))
+    (if (not (studio:instrument-loaded? name))
         (begin
-          (*studio:before-compiling* *studio:compile-seconds*)
-          ;; without a line for everything the file defines
-          (let-temporarily ((*xtc:globals:message:level* 'low))
-                           (sys:load (studio:instrument-file name)))))
+          ;; what is compiling now may be this instrument
+          (sys:wait-turn)
+          (if (not (studio:instrument-loaded? name))
+              (begin
+                (set! *studio:loading* (cons name *studio:loading*))
+                ;; without a line for everything the file defines
+                (let-temporarily ((*xtc:globals:message:level* 'low))
+                                 (sys:load (studio:instrument-file name)))
+                (set! *studio:loading* (cl:remove name *studio:loading*))))))
     (if (not (studio:instrument-info name))
         (studio:error "there is no instrument called" name)
         name)))
@@ -299,6 +307,7 @@
   (lambda (name)
     "Make a track's instrument afresh, so that the track picks up the new version
      after the instrument's code has changed: (reload 'bass)."
+    (sys:wait-turn) ;; the new version may be what is compiling now
     (let ((i (studio:track-index name)))
       (if (not i)
           (studio:error "there is no track called" name)

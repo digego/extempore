@@ -28,8 +28,9 @@ and read `docs/src/content/docs/guides/studio.md` in the Extempore checkout.
 - **Bring new tracks in quietly**, then read `(levels)` and adjust.
 - **Stay reachable.** The person can only get a word in between your commands, so
   keep each under ten seconds, and queue no more than a phrase or two ahead.
-- **Don't hold up their evals.** `track` is safe while music plays. Ask before
-  anything else which compiles xtlang or loads a library.
+- **Don't hold up their evals.** The music plays on while yours compiles, but
+  their next one waits for it. `track` is quick enough. Ask before anything
+  slower, such as loading a library.
 - **Keep the set to one screen.** The buffer is the music as it is now. Change a
   form where it stands before adding one, delete what has stopped, and write
   tersely. A part plays on after its form is deleted, so stop it first. One
