@@ -11,8 +11,7 @@
 ;; the bodies read their arguments through the checked accessors there.
 ;;
 ;; Before that, each was an anonymous rest-arg function: (cptr:get-i64)
-;; dereferenced the car of the empty list, and (llvm:run) reinterpret-cast
-;; whatever it found as an llvm::Function*. Both segfaulted. These tests pin
+;; dereferenced the car of the empty list, and segfaulted. These tests pin
 ;; the errors so a primitive that loses its arity is caught here rather than in
 ;; a crash report.
 
@@ -27,7 +26,7 @@
 
 (xtmtest-result (ffi-raises? (lambda () (cptr:get-i64))) #t "arity-cptr-get-i64")
 (xtmtest-result (ffi-raises? (lambda () (cptr:set-i64 0))) #t "arity-cptr-set-i64")
-(xtmtest-result (ffi-raises? (lambda () (llvm:run))) #t "arity-llvm-run")
+(xtmtest-result (ffi-raises? (lambda () (llvm:call-ptr-func))) #t "arity-llvm-call-ptr-func")
 (xtmtest-result (ffi-raises? (lambda () (regex:match? "abc"))) #t "arity-regex-match")
 (xtmtest-result (ffi-raises? (lambda () (string-join))) #t "arity-string-join")
 

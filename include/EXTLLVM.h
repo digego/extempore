@@ -114,10 +114,6 @@ ModuleSymbols collectModuleSymbols(const llvm::Module& M);
 // exposed through getModules()/getGlobalValue(); it is released with the code.
 llvm::Error addTrackedModule(llvm::orc::ThreadSafeModule TSM, ModuleSymbols Symbols,
                              std::unique_ptr<llvm::Module> Metadata);
-// Add a module for a single use (the llvm:run call stubs); pass the tracker
-// back to removeTransientModule once the call has returned.
-llvm::Expected<llvm::orc::ResourceTrackerSP> addTransientModule(llvm::orc::ThreadSafeModule TSM);
-void removeTransientModule(llvm::orc::ResourceTrackerSP RT);
 
 extern int64_t LLVM_COUNT;
 extern bool OPTIMIZE_COMPILES;

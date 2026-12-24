@@ -1318,3 +1318,19 @@
       (void_value_tail_set p 9)
       (pref p 0))))
 (xtmtest-result (test_void_value_tail) 9)
+
+;; a closure's native pointer, which play-note finds an instrument by
+
+(bind-func native_closure_double
+  (lambda (x:i64)
+    (* x 2)))
+
+(bind-func native_closure_call
+  (lambda (f:[i64,i64]* x:i64)
+    (f x)))
+
+(xtmtest-result
+ (native_closure_call (llvm:get-native-closure (symbol->string (native_closure_double 'xtlang))) 21)
+ 42)
+
+(xtmtest-result (llvm:get-native-closure "no_such_closure") '())

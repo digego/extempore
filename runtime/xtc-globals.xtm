@@ -498,7 +498,7 @@
                              (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print type-name "\n"))))))
 
 (define xtc:diagnostics:print-not-during-aot-error
-  (lambda (message)
+  (lambda ()
     (xtc:diagnostics:raise 'xtlang-compile-error
                            (lambda ()
                              (print "cannot access LLVM during AOT-compilation.")

@@ -872,30 +872,6 @@ llvm::Error addTrackedModule(llvm::orc::ThreadSafeModule TSM, ModuleSymbols Symb
     return llvm::Error::success();
 }
 
-llvm::Expected<llvm::orc::ResourceTrackerSP> addTransientModule(llvm::orc::ThreadSafeModule TSM) {
-    if (!JIT) {
-        return llvm::make_error<llvm::StringError>("JIT not initialized",
-                                                   llvm::inconvertibleErrorCode());
-    }
-    const std::lock_guard<std::mutex> lock(sModulesMutex);
-    if (sGraceReaper) {
-        sGraceReaper->reap(false);
-    }
-    auto RT = JIT->getMainJITDylib().createResourceTracker();
-    if (auto err = JIT->addIRModule(RT, std::move(TSM))) {
-        llvm::consumeError(RT->remove());
-        return err;
-    }
-    return RT;
-}
-
-// NOLINTNEXTLINE(performance-unnecessary-value-param): a sink, the caller hands the tracker over
-void removeTransientModule(llvm::orc::ResourceTrackerSP RT) {
-    if (auto err = RT->remove()) {
-        log::error(log::jit, "could not remove module: {}", llvm::toString(std::move(err)));
-    }
-}
-
 // Erase a symbol, called from Scheme via llvm:erase-function and friends.
 // Symbols owned by a tracked module are queued and take effect when the next
 // module is added (see the notes above); anything else -- an absolute symbol

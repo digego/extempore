@@ -1227,14 +1227,14 @@ e.g.
 (define xtc:bind:initialize-closure-with-new-zone
   (lambda (func-name zone-size)
     (if (not (xtc:aot:currently-compiling?))
-        (let ((setter (llvm:get-function (string-append func-name "_setter"))))
-          (if setter
+        (let ((setter (string-append func-name "_setter")))
+          (if (llvm:get-function-pointer setter)
               (begin
                 (sys:push-memzone (sys:create-mzone zone-size))
-                (llvm:run setter)
+                (llvm:call-void-func setter)
                 ;; don't destroy - this happens in _setter func
                 (sys:pop-memzone))
-              (xtc:diagnostics:print-missing-identifier-error (string->symbol (string-append func-name "_setter")) 'closure-setter))))))
+              (xtc:diagnostics:print-missing-identifier-error (string->symbol setter) 'closure-setter))))))
 
 (define xtc:bind:create-scm-wrapper?
   (lambda (func-name)
@@ -1308,9 +1308,8 @@ e.g.
   (lambda (name)
     (if (xtc:aot:currently-compiling?)
         (xtc:diagnostics:print-not-during-aot-error)
-        (let ((f (llvm:get-function (string-append name "_getter"))))
-          (if f (llvm:run f)
-              '())))))
+        (or (llvm:call-ptr-func (string-append name "_getter"))
+            '()))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;

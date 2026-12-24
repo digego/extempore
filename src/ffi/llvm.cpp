@@ -49,11 +49,8 @@
 #include "llvm/Passes/OptimizationLevel.h"
 
 #include "llvm/IR/CallingConv.h"
-#include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DerivedTypes.h"
-#include "llvm/IR/IRBuilder.h"
-#include "llvm/IR/Instructions.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Verifier.h"
@@ -76,7 +73,6 @@
 #include "UNIV.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -356,6 +352,7 @@ pointer remove_symbol_and_global(scheme* Scheme, pointer Args) {
     return Scheme->F;
 }
 
+// Call a compiled function which takes no arguments and returns nothing.
 pointer llvm_call_void_native(scheme* Scheme, pointer Args) {
     const std::string name(argString(Scheme, Args, 1));
 
@@ -372,223 +369,13 @@ pointer llvm_call_void_native(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-std::atomic<uint64_t> CALL_STUB_COUNTER{0};
-
-pointer call_compiled(scheme* Scheme, pointer Args) {
-    // Get the llvm::Function* from the cptr argument
-    auto func = reinterpret_cast<llvm::Function*>(cptr_value(pair_car(Args)));
-    if (!func) [[unlikely]] {
-        log::error(log::jit, "call-compiled: no such function");
-        return Scheme->F;
-    }
-
-    auto funcType = func->getFunctionType();
-    Args = pair_cdr(Args);
-
-    unsigned lgth = list_length(Scheme, Args);
-    if (lgth != funcType->getNumParams()) [[unlikely]] {
-        log::error(log::jit, "call-compiled: wrong number of arguments for function");
-        return Scheme->F;
-    }
-
-    if (!extemp::jit::JIT) {
-        log::error(log::jit, "call-compiled: the JIT is not initialised");
-        return Scheme->F;
-    }
-
-    // Resolve the compiled function address (try with and without _native suffix)
-    const std::string name = func->getName().str();
-    auto addr = jit::getFunctionAddress(name);
+// Call a compiled function which takes no arguments and returns a pointer.
+pointer llvm_call_ptr_native(scheme* Scheme, pointer Args) {
+    const auto addr = jit::getFunctionAddress(argString(Scheme, Args, 1));
     if (!addr) {
-        addr = jit::getFunctionAddress(name + "_native");
-        if (!addr) {
-            return Scheme->F;
-        }
-    }
-
-    // Marshal arguments into raw values first (outside the JIT context).
-    struct ArgValue {
-        enum Kind : std::uint8_t { Int, Float, Double, Ptr } kind;
-        llvm::Type* ty;
-        uint64_t intVal;
-        double doubleVal;
-        float floatVal;
-        void* ptrVal;
-    };
-
-    std::vector<ArgValue> argValues;
-    argValues.reserve(lgth);
-
-    pointer argList = Args;
-    for (unsigned i = 0; i < lgth; ++i) {
-        auto argTy = funcType->getParamType(i);
-        pointer p = pair_car(argList);
-        argList = pair_cdr(argList);
-
-        switch (argTy->getTypeID()) {
-        case llvm::Type::IntegerTyID: {
-            if (!is_integer(p)) [[unlikely]] {
-                log::error(log::jit, "call-compiled: bad argument type at index {}", i);
-                return Scheme->F;
-            }
-            argValues.push_back(
-                {ArgValue::Int, argTy, static_cast<uint64_t>(ivalue(p)), 0.0, 0.0f, nullptr});
-            break;
-        }
-        case llvm::Type::FloatTyID: {
-            if (!is_real(p)) [[unlikely]] {
-                log::error(log::jit, "call-compiled: bad argument type at index {}", i);
-                return Scheme->F;
-            }
-            const float f = static_cast<float>(rvalue(p));
-            argValues.push_back({ArgValue::Float, argTy, 0u, 0.0, f, nullptr});
-            break;
-        }
-        case llvm::Type::DoubleTyID: {
-            if (!is_real(p)) [[unlikely]] {
-                log::error(log::jit, "call-compiled: bad argument type at index {}", i);
-                return Scheme->F;
-            }
-            argValues.push_back({ArgValue::Double, argTy, 0u, rvalue(p), 0.0f, nullptr});
-            break;
-        }
-        case llvm::Type::PointerTyID: {
-            void* rawPtr = nullptr;
-            if (is_string(p)) {
-                rawPtr = static_cast<void*>(string_value(p));
-            } else if (is_cptr(p)) {
-                rawPtr = cptr_value(p);
-            } else {
-                log::error(log::jit, "call-compiled: bad argument type at index {}", i);
-                return Scheme->F;
-            }
-            argValues.push_back({ArgValue::Ptr, argTy, 0u, 0.0, 0.0f, rawPtr});
-            break;
-        }
-        default:
-            log::error(log::jit, "call-compiled: unsupported argument type at index {}", i);
-            return Scheme->F;
-        }
-    }
-
-    const auto& DL = extemp::jit::JIT->getDataLayout();
-    std::string stubName = "__extemp_call_stub_" + std::to_string(CALL_STUB_COUNTER.fetch_add(1));
-    std::unique_ptr<llvm::Module> module;
-
-    // Build a tiny stub inside the thread-safe context.
-    extemp::jit::getThreadSafeContext().withContextDo([&](llvm::LLVMContext* ctx) {
-        auto ptrIntTy = llvm::Type::getIntNTy(*ctx, DL.getPointerSizeInBits());
-
-        std::vector<llvm::Value*> argConsts;
-        argConsts.reserve(lgth);
-
-        for (const auto& av : argValues) {
-            switch (av.kind) {
-            case ArgValue::Int:
-                argConsts.push_back(llvm::ConstantInt::get(av.ty, av.intVal));
-                break;
-            case ArgValue::Float:
-                argConsts.push_back(llvm::ConstantFP::get(av.ty, av.floatVal));
-                break;
-            case ArgValue::Double:
-                argConsts.push_back(llvm::ConstantFP::get(av.ty, av.doubleVal));
-                break;
-            case ArgValue::Ptr: {
-                auto ptrAsInt =
-                    llvm::ConstantInt::get(ptrIntTy, reinterpret_cast<uintptr_t>(av.ptrVal));
-                argConsts.push_back(llvm::ConstantExpr::getIntToPtr(ptrAsInt, av.ty));
-                break;
-            }
-            }
-        }
-
-        module = std::make_unique<llvm::Module>(stubName + "_module", *ctx);
-        module->setDataLayout(DL);
-
-        auto stubType = llvm::FunctionType::get(funcType->getReturnType(), false);
-        auto stubFunc = llvm::Function::Create(stubType, llvm::Function::ExternalLinkage, stubName,
-                                               module.get());
-        stubFunc->setCallingConv(func->getCallingConv());
-
-        auto entryBB = llvm::BasicBlock::Create(*ctx, "entry", stubFunc);
-        llvm::IRBuilder<> builder(entryBB);
-
-        auto targetAddrConst = llvm::ConstantInt::get(ptrIntTy, addr);
-        auto targetPtr =
-            llvm::ConstantExpr::getIntToPtr(targetAddrConst, llvm::PointerType::get(*ctx, 0));
-        const llvm::FunctionCallee callee(funcType, targetPtr);
-
-        auto callInst = builder.CreateCall(callee, argConsts);
-        callInst->setCallingConv(func->getCallingConv());
-
-        if (funcType->getReturnType()->isVoidTy()) {
-            builder.CreateRetVoid();
-        } else {
-            builder.CreateRet(callInst);
-        }
-    });
-
-    if (!module) {
         return Scheme->F;
     }
-
-    // JIT the stub; it is removed again once the call has returned.
-    auto TSM = llvm::orc::ThreadSafeModule(std::move(module), extemp::jit::getThreadSafeContext());
-    auto stubTracker = extemp::jit::addTransientModule(std::move(TSM));
-    if (!stubTracker) {
-        log::error(log::jit, "failed to JIT call stub: {}",
-                   llvm::toString(stubTracker.takeError()));
-        return Scheme->F;
-    }
-
-    pointer result = Scheme->F;
-    const auto stubAddr = jit::getFunctionAddress(stubName);
-    if (!stubAddr) {
-        log::error(log::jit, "failed to resolve call stub");
-    } else {
-        // Call the stub and marshal the result back to Scheme.
-        auto retTy = funcType->getReturnType();
-        switch (retTy->getTypeID()) {
-        case llvm::Type::FloatTyID: {
-            using StubFn = float (*)();
-            const float res = reinterpret_cast<StubFn>(stubAddr)();
-            result = mk_real(Scheme, res);
-            break;
-        }
-        case llvm::Type::DoubleTyID: {
-            using StubFn = double (*)();
-            const double res = reinterpret_cast<StubFn>(stubAddr)();
-            result = mk_real(Scheme, res);
-            break;
-        }
-        case llvm::Type::IntegerTyID: {
-            auto intTy = llvm::cast<llvm::IntegerType>(retTy);
-            const unsigned width = intTy->getBitWidth();
-            const uint64_t mask = (width >= 64) ? ~uint64_t(0) : ((uint64_t(1) << width) - 1);
-
-            using StubFn = uint64_t (*)();
-            const uint64_t res = reinterpret_cast<StubFn>(stubAddr)() & mask;
-            result = mk_integer(Scheme, res);
-            break;
-        }
-        case llvm::Type::PointerTyID: {
-            using StubFn = void* (*)();
-            void* res = reinterpret_cast<StubFn>(stubAddr)();
-            result = mk_cptr(Scheme, res);
-            break;
-        }
-        case llvm::Type::VoidTyID: {
-            using StubFn = void (*)();
-            reinterpret_cast<StubFn>(stubAddr)();
-            result = Scheme->T;
-            break;
-        }
-        default:
-            log::error(log::jit, "call-compiled: unsupported return type");
-        }
-    }
-    extemp::jit::removeTransientModule(std::move(*stubTracker));
-    return result;
+    return mk_cptr(Scheme, reinterpret_cast<void* (*)()>(addr)());
 }
 
 // A floating-point constant as a C99 hex literal (0x1.8p+1), which is exact and
@@ -1278,7 +1065,7 @@ std::span<const FFIEntry> llvmDefs() {
         FFI_DEF("llvm:remove-globalvar", remove_symbol_and_global, 1, 0, false),
         FFI_DEF("llvm:erase-function", remove_symbol_and_global, 1, 0, false),
         FFI_DEF("llvm:call-void-func", llvm_call_void_native, 1, 0, false),
-        FFI_DEF("llvm:run", call_compiled, 1, 0, true),
+        FFI_DEF("llvm:call-ptr-func", llvm_call_ptr_native, 1, 0, false),
         FFI_DEF("llvm:convert-float", llvm_convert_float_constant, 1, 0, false),
         FFI_DEF("llvm:convert-double", llvm_convert_double_constant, 1, 0, false),
         FFI_DEF("llvm:list-modules", list_modules, 0, 0, false),
