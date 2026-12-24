@@ -49,39 +49,10 @@ jobs:
           preset: ci
           cache-key-os: ${{ matrix.os }}
 
-      # No restore-keys: a partial hit would be an AOT cache built from
-      # different sources, and the touch below would then hide the staleness
-      # from Ninja. Only an exact hit is safe to reuse.
-      - name: Restore AOT cache
-        id: cache-aot
-        uses: actions/cache/restore@v6
-        with:
-          path: build/libs/aot-cache
-          key: ${{ matrix.os }}-aot-llvm-${{ env.LLVM_VERSION }}-${{ hashFiles('libs/base/**/*.xtm', 'libs/core/**/*.xtm', 'libs/external/**/*.xtm', 'libs/studio/*.xtm', 'runtime/**/*.xtm', 'runtime/**/*.ll', 'src/**', 'include/**', 'CMakeLists.txt', 'extras/cmake/**') }}
-
-      - name: Build extempore
-        run: cmake --build build --target extempore
-
-      # Checkout stamps the AOT inputs (and the build stamps the binary) newer
-      # than the restored outputs, so without this Ninja re-runs the whole AOT
-      # compile and the cache buys nothing. Safe only on an exact key hit.
-      - name: Refresh AOT cache timestamps
-        if: steps.cache-aot.outputs.cache-hit == 'true'
-        shell: bash
-        run: find build/libs/aot-cache -type f -exec touch {} +
-
-      # Parallelism is Ninja's default; the AOT compile is throttled by the
-      # `aot` job pool declared in CMakeLists.txt, which keeps the memory-hungry
-      # extempore+LLVM-JIT processes to two at a time on every runner.
+      # Parallelism is Ninja's default; the AOT compile has its own limit, the
+      # `aot` job pool declared in CMakeLists.txt.
       - name: Build
         run: cmake --build build
-
-      - name: Save AOT cache
-        if: steps.cache-aot.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: build/libs/aot-cache
-          key: ${{ matrix.os }}-aot-llvm-${{ env.LLVM_VERSION }}-${{ hashFiles('libs/base/**/*.xtm', 'libs/core/**/*.xtm', 'libs/external/**/*.xtm', 'libs/studio/*.xtm', 'runtime/**/*.xtm', 'runtime/**/*.ll', 'src/**', 'include/**', 'CMakeLists.txt', 'extras/cmake/**') }}
 
       - name: Test
         timeout-minutes: 30
