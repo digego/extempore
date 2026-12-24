@@ -856,6 +856,7 @@ when the first padsynth track is made; every later track shares the tables."
           (padsynth_twiddles tw PADSYNTH_N)
           (dotimes (tau PADSYNTH_TIMBRES)
             (dotimes (m (/ PADSYNTH_ZONES 2))
+              (sys_yield)
               (padsynth_build_pair tau m z tw l sr)))
           (free z)
           (free tw)

@@ -213,6 +213,10 @@ Three more things `<name>_make` can set:
   where `fx` is a closure which takes a stereo frame (`SAMPLE*`) and processes
   it in place.
 
+If `<name>_make` has more than a few milliseconds of work to do (computing
+tables, say), call `(sys_yield)` in its loops, so that the music plays on
+meanwhile. In Scheme that's `(sys:yield)`.
+
 ## xtlang traps
 
 The compiler is strict in ways that are easy to trip over.

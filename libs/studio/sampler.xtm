@@ -164,6 +164,7 @@ the two rates have more than 4096 fractional positions)"
             (set! w (halloc (* b ntaps)))
             (set! out (halloc (* (max nout 1) nchan)))
             (dotimes (p b)
+              (sys_yield)
               (set! f (/ (convert p double) (convert b double)))
               (set! sum 0.0)
               (dotimes (k ntaps)
@@ -179,6 +180,7 @@ the two rates have more than 4096 fractional positions)"
                 (pset! w (+ (* p ntaps) k)
                        (convert (/ (convert (pref w (+ (* p ntaps) k)) double) sum) SAMPLE))))
             (dotimes (o nout)
+              (sys_yield)
               (set! num (* o a))
               (set! ip (/ num b))
               (set! ph (% num b))
@@ -700,6 +702,7 @@ sample has no steady part long enough"
           (begin (pset! out 0 0) -1.0)
           (begin
             (dotimes (i nlags)
+              (sys_yield)
               (set! lag (+ lo i))
               (set! exx 0.0)
               (set! eyy 0.0)
@@ -768,6 +771,7 @@ sample has no steady part long enough"
                   (dotimes (j 16)
                     (set! ls (+ ls_min (/ (* (- ls_max ls_min) j) 15)))
                     (dotimes (m (+ 1 (* 2 hp)))
+                      (sys_yield)
                       (set! ld (+ (- len hp) m))
                       (set! exx 0.0)
                       (set! eyy 0.0)
@@ -1209,6 +1213,9 @@ parameters (the first seven are *sampler:params*)"
 
 (define sampler:buffer
   (lambda (path max-seconds)
+    ;; an instrument can have hundreds of files, and the music plays on
+    ;; between them
+    (sys:yield)
     (let* ((key (string-append path "@" (number->string max-seconds)))
            (cached (hash-table-ref *sampler:buffers* key)))
       (or cached
@@ -1637,6 +1644,7 @@ parameters (the first seven are *sampler:params*)"
 ;; Replaces whatever the track's sampler held. Notes still sounding play on.
 (define sampler-load
   (lambda (track-name sfz-path)
+    (sys:wait-turn) ;; what is running now may be loading samples too
     (let ((bank (sampler:track-bank track-name))
           (path (sampler:find-path sfz-path))
           (start (clock:clock)))
@@ -1653,6 +1661,7 @@ parameters (the first seven are *sampler:params*)"
 ;; The files are named by MIDI note number: 36.wav, 37.aif and so on.
 (define sampler-load-folder
   (lambda (track-name dir . mode)
+    (sys:wait-turn)
     (let ((bank (sampler:track-bank track-name))
           (path (sampler:find-path dir))
           (mode (if (null? mode) 'pitched (car mode)))
@@ -1684,7 +1693,7 @@ parameters (the first seven are *sampler:params*)"
   (lambda (bank proc)
     (let loop ((r 0))
       (if (< r (sampler_region_count bank))
-          (begin (proc r) (loop (+ r 1)))))))
+          (begin (sys:yield) (proc r) (loop (+ r 1)))))))
 
 ;; Sustain loops, found once for each sample however many regions share it
 ;; (the loop is mixed into the sample itself, so finding it twice would mix

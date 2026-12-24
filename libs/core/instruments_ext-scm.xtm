@@ -48,6 +48,7 @@
         (filename-parser (if (> (length args) 1) (cadr args) sampler-parse-filename))
         (cnt 0))
     (for-each (lambda (filename)
+                (sys:yield) ;; the music plays on between one file and the next
                 ;; skip hidden files... if you're using samples with hidden
                 ;; filenames then I don't know what's wrong with you
                 (if (not (regex:match? filename "^\\."))

@@ -662,6 +662,50 @@ class Studio(Session):
         self.assertEqual(self.value("(list (studio:load-instrument 'il-inst) (reverse seen))"),
                          "(il-inst (starts starts ends))")
 
+    def test_callbacks_run_while_an_instance_is_made(self) -> None:
+        self.value("""
+            (define il:going #t)
+            (define (il:again) (il:note 1) (if il:going (callback (now) 'il:again)))
+            (studio:load-instrument 'padsynth)""")  # which computes its tables once
+        self.assertEqual(
+            self.value("""
+                (begin (il:again)
+                       (yield-until (lambda () (> (length seen) 2)))
+                       (let ((before (length seen)))
+                         (studio:make-instance 'padsynth)
+                         (set! il:going #f)
+                         (> (length seen) before)))"""), "#t")
+
+    def test_a_callback_adds_a_track_while_an_eval_does(self) -> None:
+        self.value("""
+            (studio:load-instrument 'acid)
+            (studio:load-instrument 'chip)
+            (define (il:adds) (il:note 'asks) (track 'il-b 'chip) (il:note 'il-b))
+            (define (acid-setup inst)  ; the studio calls it in the middle of track
+              (callback (now) 'il:adds)
+              (yield-until-seen 1)
+              (il:note 'setup-ends))
+            (begin (track 'il-a 'acid) (il:note 'il-a))""")
+        self.assertEqual(self.value("(reverse seen)"), "(asks setup-ends il-a il-b)")
+        self.assertEqual(
+            self.value("""
+                (let ((both (map studio:track-instrument '(il-a il-b))))
+                  (untrack 'il-a) (untrack 'il-b)
+                  both)"""), "(acid chip)")
+
+    def test_a_callback_adds_the_track_which_an_eval_is_adding(self) -> None:
+        self.value("""
+            (studio:load-instrument 'acid)
+            (define (il:adds) (il:note 'asks) (track 'il-a 'acid) (il:note 'callback))
+            (define (acid-setup inst)
+              (il:note 'setup)
+              (callback (now) 'il:adds)
+              (yield-until-seen 2))
+            (begin (track 'il-a 'acid) (il:note 'eval))""")
+        # which made one instance of it, still playing
+        self.assertEqual(self.value("(begin (untrack 'il-a) (reverse seen))"),
+                         "(setup asks eval callback)")
+
     def test_a_callback_changes_the_music_while_an_at_cycle_keeps_changes(self) -> None:
         self.assertEqual(
             self.value("""

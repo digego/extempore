@@ -125,8 +125,8 @@
 ;; filter's coefficients and the mip levels. Anything large which is only used
 ;; now and then (the filter's coefficients, the sync warp's correction, the
 ;; envelope) is a function of its own and not expanded in the voice: that
-;; keeps the time to compile the instrument, which stalls a live set when it
-;; is first used, to about three seconds.
+;; keeps the time to compile the instrument, when it is first used, to about a
+;; second.
 ;;
 ;; This is an independent implementation, written from a functional
 ;; specification of a wavetable synth; its wavetables are generated from
@@ -428,6 +428,7 @@ length. The real part of that inverse transform is the waveform."
         (set! by_wave (or (= table 1) (= table 2) (= table 5)))
         (set! peak 0.0)
         (dotimes (m WAVETABLE_FRAMES)
+          (sys_yield)
           ;; the frame's harmonics
           (if by_wave
               (begin

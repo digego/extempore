@@ -82,6 +82,8 @@
 
 (define studio:instrument-text
   (lambda (name)
+    ;; a pack can have hundreds of instruments, and some callers read them all
+    (sys:yield)
     (let ((path (studio:instrument-file name)))
       (or (sys:slurp-file path)
           (sys:slurp-file (string-append (sys:share-dir) "/" path))))))
@@ -249,28 +251,37 @@
         (sys:pop-memzone)
         inst))))
 
+(define studio:track-plays?
+  (lambda (name instrument)
+    (let ((i (studio:track-index name)))
+      (and i (equal? (vector-ref *studio:tracks* i) (list name instrument))))))
+
 (define track
   (lambda (name instrument . preset-name)
     "Put an instrument on a track called name, loading it if need be: (track 'bass
      'acid). A preset name starts it from that preset: (track 'bass 'acid 'squelchy).
      Evaluating the same form again leaves the instrument playing."
     (if (studio:load-instrument instrument)
-        (let ((i (or (studio:track-index name) (studio:free-track-index))))
-          (cond ((not i)
-                 (studio:error "all" *studio:num-tracks* "tracks are in use"))
-                (else
-                 ;; re-evaluating the same (track ...) form leaves the
-                 ;; instrument playing, so it's safe to do mid-performance
-                 (if (not (equal? (vector-ref *studio:tracks* i) (list name instrument)))
-                     (begin
-                       (studio_set_instrument i (studio:make-instance instrument))
-                       (vector-set! *studio:tracks* i (list name instrument))
-                       (studio:publish-tracks)
-                       ;; a new track is silent if others are soloed
-                       (if (pair? *studio:solo*) (studio:apply-solo))))
-                 (if (not (null? preset-name))
-                     (preset name (car preset-name)))
-                 name)))
+        (begin
+          ;; callbacks run while an instance is being made, and this could be
+          ;; one: it mustn't choose the slot which that instance is for
+          (if (not (studio:track-plays? name instrument)) (sys:wait-turn))
+          (let ((i (or (studio:track-index name) (studio:free-track-index))))
+            (cond ((not i)
+                   (studio:error "all" *studio:num-tracks* "tracks are in use"))
+                  (else
+                   ;; re-evaluating the same (track ...) form leaves the
+                   ;; instrument playing, so it's safe to do mid-performance
+                   (if (not (studio:track-plays? name instrument))
+                       (begin
+                         (studio_set_instrument i (studio:make-instance instrument))
+                         (vector-set! *studio:tracks* i (list name instrument))
+                         (studio:publish-tracks)
+                         ;; a new track is silent if others are soloed
+                         (if (pair? *studio:solo*) (studio:apply-solo))))
+                   (if (not (null? preset-name))
+                       (preset name (car preset-name)))
+                   name))))
         #f)))
 
 (define *studio:solo* '())
