@@ -52,6 +52,11 @@ s7_pointer callDeeper(s7_scheme* sc, s7_pointer args) {
     return value;
 }
 
+s7_pointer swapBindings(s7_scheme* sc, s7_pointer args) {
+    s7_swap_let_temporarily(sc, s7_boolean(sc, s7_car(args)));
+    return s7_unspecified(sc);
+}
+
 // (stop): end the current evaluation, as the time limit and an interrupt do.
 s7_pointer stop(s7_scheme* sc, s7_pointer) {
     sStop = true;
@@ -78,6 +83,8 @@ class Isolated : public ::testing::Test {
                            s7_make_function(sc, "isolated", isolated, 1, 0, false, ""));
         s7_define_variable(sc, "call-deeper",
                            s7_make_function(sc, "call-deeper", callDeeper, 2, 0, false, ""));
+        s7_define_variable(sc, "swap-bindings",
+                           s7_make_function(sc, "swap-bindings", swapBindings, 1, 0, false, ""));
         s7_define_variable(sc, "stop", s7_make_function(sc, "stop", stop, 0, 0, false, ""));
         load("(define notes ())"
              "(define (note x) (set! notes (cons x notes)))"
@@ -386,4 +393,33 @@ TEST_F(Isolated, AContinuationInsideACatchLeavesItWhereItWas) {
                    "  (lambda (type info) (car info)))"),
               "\"further down\"");
     EXPECT_EQ(sReturns, 0);
+}
+
+// What sys:suspend does (runtime/scheme.xtm): leave the evaluation, with what
+// its let-temporarilies have set, and come back to it as it was.
+TEST_F(Isolated, LetTemporarilyOfAContinuationWhichComesBack) {
+    load("(define (suspend leave)"
+         "  (swap-bindings #t)"
+         "  (call/cc (lambda (c) (swap-bindings #f) (set! k c) (leave #f)))"
+         "  (swap-bindings #f))"
+         "(begin"
+         "  (call-with-exit (lambda (leave)"
+         "    (let-temporarily ((x 2) (y (begin (note 'evaluated) 'z)))"
+         "      (let-temporarily ((x 3))"
+         "        (suspend leave)"
+         "        (note (list 'back x y))"
+         "        (set! x 4)"
+         "        (set! y 'w)"
+         "        (suspend leave)"
+         "        (note (list 'again x y)))"
+         "      (note (list 'inner-one-done x y)))))"
+         "  (note (list 'outside x y)))");
+    EXPECT_EQ(eval("(reverse notes)"), "(evaluated (outside 1 y))");
+    load("(set! notes ()) (set! x 10) (gc)");
+    load("(k #f)");
+    EXPECT_EQ(eval("(reverse notes)"), "((back 3 z) (outside 10 y))");
+    load("(set! notes ()) (set! x 11) (set! y 'yy) (gc)");
+    load("(k #f)");
+    EXPECT_EQ(eval("(reverse notes)"), "((again 4 w) (inner-one-done 2 w) (outside 11 yy))");
+    EXPECT_EQ(errorText(), "");
 }

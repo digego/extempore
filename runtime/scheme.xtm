@@ -810,12 +810,18 @@
 
 (define (sys:suspend resume-later)
   (let ((input (current-input-port)))
-    (call/cc (lambda (cont)
-               (resume-later (lambda value
-                               (set-current-input-port input)
-                               (cont (if (pair? value) (car value) #t))))
-               (set-current-input-port *sys:no-input*)
-               (*sys:toplevel-continuation* 0)))))
+    ;; What a let-temporarily round the caller has set goes aside with it, in
+    ;; the continuation, and comes back when it does.
+    (sys:swap-bindings #t)
+    (let ((value (call/cc (lambda (cont)
+                            (sys:swap-bindings #f)
+                            (resume-later (lambda value
+                                            (set-current-input-port input)
+                                            (cont (if (pair? value) (car value) #t))))
+                            (set-current-input-port *sys:no-input*)
+                            (*sys:toplevel-continuation* 0)))))
+      (sys:swap-bindings #f)
+      value)))
 
 (define sys:wait
   (lambda (until-time)
@@ -837,7 +843,7 @@
 ;;
 ;; Code which compiles, or which changes what the compiler knows, calls this
 ;; first, before it has changed anything. As with sys:wait, the caller carries
-;; on later from here, so it can't be inside a let-temporarily.
+;; on later from here.
 (define (sys:wait-turn)
   (if (sys:interrupting-task?)
       (sys:suspend sys:call-in-turn)))

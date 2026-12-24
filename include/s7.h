@@ -681,6 +681,16 @@ void s7_run_isolated(s7_scheme *sc, void (*body)(void *context), void *context);
    *   [extempore-local addition to s7]
    */
 
+void s7_swap_let_temporarily(s7_scheme *sc, bool leave);
+
+  /* s7_swap_let_temporarily exchanges the value of each variable which the current evaluation has bound with let-temporarily
+   *   and the value it had before, which s7 keeps to restore.  leave is true to go back to the old values, and false to
+   *   bring the new ones back.  A continuation made in between has the new ones put aside with it, and calling this with
+   *   false once it is resumed gives them back to the variables, which s7 itself doesn't do.
+   *   The caller has to be a function s7 takes to be unsafe, as for s7_run_isolated.
+   *   [extempore-local addition to s7]
+   */
+
 bool s7_is_dilambda(s7_pointer obj);
 s7_pointer s7_dilambda(s7_scheme *sc,
 		       const char *name,

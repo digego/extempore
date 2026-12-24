@@ -241,6 +241,17 @@ class Exec(Scratch):
                     (begin ({load} "{file}") (println 'after))""")
                 self.assertEqual(p.stdout, "slept #t\nafter\n")
 
+    def test_a_sleep_in_a_let_temporarily(self) -> None:
+        # the variable has its old value meanwhile
+        p = run("exec", "--no-base", "-e", """
+            (begin (define x 'old)
+                   (callback (+ (now) 2205) (lambda () (println 'meanwhile x)))
+                   (let-temporarily ((x 'new))
+                     (sys:sleep 4410)
+                     (println 'inside x))
+                   (println 'afterwards x))""")
+        self.assertEqual(p.stdout, "meanwhile old\ninside new\nafterwards old\n")
+
     def test_quit_sets_the_status(self) -> None:
         self.assertEqual(run("exec", "--no-base", "-e", "(quit 7)").returncode, 7)
 

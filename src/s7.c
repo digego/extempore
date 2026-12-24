@@ -56459,8 +56459,8 @@ s7_pointer s7_call_with_location(s7_scheme *sc, s7_pointer func, s7_pointer args
   return(result);
 }
 
-/* s7_run_isolated [extempore-local addition to s7; re-apply on s7 upgrade -- see
- *   tests/nrepl/test_interleave.py]
+/* s7_swap_let_temporarily and s7_run_isolated [extempore-local additions to s7; re-apply on s7 upgrade -- see
+ *   tests/cpp-unit/s7_isolated_test.cpp]
  */
 static void swap_let_temporarily(s7_scheme *sc, s7_int op_loc)
 {
@@ -56476,9 +56476,12 @@ static void swap_let_temporarily(s7_scheme *sc, s7_int op_loc)
   else
     if ((op == OP_LET_TEMP_DONE) || (op == OP_LET_TEMP_DONE1) || (op == OP_LET_TEMP_INIT2))
       {
-	/* args: (settees-to-do all-settees old-values new-values), and a variable INIT2 hasn't reached has its old value still */
+	/* args: (settees-to-do all-settees old-values new-values), and a variable INIT2 hasn't reached has its old value still.
+	 *   A continuation's copy of the frame shares old-values, so this one gets a list of its own.
+	 */
 	const s7_pointer args = stack_args(sc->stack, op_loc), let = stack_let(sc->stack, op_loc);
 	s7_pointer settees = (op == OP_LET_TEMP_INIT2) ? cadr(args) : car(args);
+	set_caddr(args, copy_proper_list(sc, caddr(args)));
 	for (s7_pointer values = caddr(args); (is_pair(settees)) && (is_pair(values)); settees = cdr(settees), values = cdr(values))
 	  if (is_symbol(car(settees)))
 	    {
@@ -56489,6 +56492,14 @@ static void swap_let_temporarily(s7_scheme *sc, s7_int op_loc)
 		  slot_set_value(slot, car(values));
 		  set_car(values, value);
 		}}}
+}
+
+void s7_swap_let_temporarily(s7_scheme *sc, bool leave)
+{
+  if (leave)                                   /* the innermost first */
+    for (s7_int op_loc = stack_top(sc) - 1; op_loc > 0; op_loc -= 4) swap_let_temporarily(sc, op_loc);
+  else
+    for (s7_int op_loc = 3; op_loc < stack_top(sc); op_loc += 4) swap_let_temporarily(sc, op_loc);
 }
 
 void s7_run_isolated(s7_scheme *sc, void (*body)(void *context), void *context)
@@ -56512,8 +56523,7 @@ void s7_run_isolated(s7_scheme *sc, void (*body)(void *context), void *context)
       sc->spare_stack = s7_make_vector(sc, Initial_Stack_Size);
       set_full_type(sc->spare_stack, T_STACK);
     }
-  for (s7_int op_loc = stack_top(sc) - 1; op_loc > 0; op_loc -= 4) /* the innermost first */
-    swap_let_temporarily(sc, op_loc);
+  s7_swap_let_temporarily(sc, true);
 
   old_stack = sc->stack;
   temp_stack_top(old_stack) = stack_top(sc);   /* how much of it the GC marks */
@@ -56541,8 +56551,7 @@ void s7_run_isolated(s7_scheme *sc, void (*body)(void *context), void *context)
   sc->stack_start = stack_elements(old_stack);
   sc->stack_end = (s7_pointer *)(sc->stack_start + temp_stack_top(old_stack));
   sc->stack_resize_trigger = (s7_pointer *)(sc->stack_start + (old_size - Stack_Resize_Trigger));
-  for (s7_int op_loc = 3; op_loc < stack_top(sc); op_loc += 4)
-    swap_let_temporarily(sc, op_loc);
+  s7_swap_let_temporarily(sc, false);
 
   unstack_gc_protect(sc);
   op_stack = stack_end_args(sc);

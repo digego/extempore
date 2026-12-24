@@ -111,6 +111,12 @@ pointer callInTurn(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
+// (sys:swap-bindings leave): see s7_swap_let_temporarily. For sys:suspend.
+pointer swapBindings(scheme* Scheme, pointer Args) {
+    s7_swap_let_temporarily(Scheme->sc, argAt(Scheme, Args, 1) != Scheme->F);
+    return Scheme->T;
+}
+
 pointer noteFailure(scheme* Scheme, pointer Args) {
     univ::FAILED.store(true);
     return Scheme->T;
@@ -384,6 +390,7 @@ std::span<const FFIEntry> sysDefs() {
         FFI_DEF("sys:cmdarg", cmdarg, 1, 0, false),
         FFI_DEF("sys:interrupting-task?", interruptingTask, 0, 0, false),
         FFI_DEF("sys:call-in-turn", callInTurn, 1, 0, false),
+        FFI_DEF("sys:swap-bindings", swapBindings, 1, 0, false),
         FFI_DEF("sys:note-failure", noteFailure, 0, 0, false),
         FFI_DEF("sys:failed?", runFailed, 0, 0, false),
         FFI_DEF("sys:log-uncaught-error", logUncaughtError, 1, 0, false),
