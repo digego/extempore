@@ -194,6 +194,10 @@
                 'llvm_now
                 "now-alias")
 
+(xtmtest-result (xtc:desugar:first-transform '(pdref p) #t)
+                '(pointer-ref p 0)
+                "pdref")
+
 ;; free wrapping
 
 (xtmtest-result (xtc:desugar:first-transform '(free x) #t)

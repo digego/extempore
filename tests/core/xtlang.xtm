@@ -1377,3 +1377,13 @@
     (let ((short "zero") (long "zero\x0;one"))
       (+ (strlen short) (strlen (pref-ptr long 5))))))
 (xtmtest-result (test_string_with_a_zero) 7)
+
+;; (pdref p) is (pref p 0)
+(bind-func test_pdref
+  (lambda ()
+    (let ((x:i64* (salloc)) (y:i64** (salloc)) (t:<i64,double>* (salloc)))
+      (pset! x 0 5)
+      (pset! y 0 x)
+      (tset! t 1 2.0)
+      (+ (pdref x) (pdref (pdref y)) (convert (tref (pdref t) 1) i64)))))
+(xtmtest-result (test_pdref) 12)

@@ -2004,20 +2004,6 @@
 
 
 
-;; returns a ptr's value
-(define xtc:codegen:compiler:pdref
-  (lambda (ast types)
-    (let* ((os (xtc:emit:new-buffer))
-           (val-str (xtc:codegen:compiler (cadr ast) types))
-           (val (xtc:codegen:ssa-temp))
-           (type (- (xtc:codegen:get-type-from-str (cadr val)) *xtc:codegen:pointer*)))
-      (if (not (xtc:codegen:pointer? val))
-          (xtc:diagnostics:print-bad-type-error-with-ast val "ptrdef must take a pointer argument" ast))
-      (emit val-str os)
-      (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:get-type-str type)) " = load " (xtc:codegen:ir-pointee (cadr val)) ", ptr " (car val) "\n" os)
-      (xtc:codegen:strip-space os))))
-
-
 ;; returns a ptr to ptr
 (define xtc:codegen:compiler:pref
   (lambda (ast types)
@@ -4105,8 +4091,6 @@
                     (xtc:codegen:compiler:set! ast types))
                    ((equal? (car ast) 'pref)
                     (xtc:codegen:compiler:pref ast types))
-                   ((equal? (car ast) 'pdref)
-                    (xtc:codegen:compiler:pdref ast types))
                    ((equal? (car ast) 'bitcast)
                     (if (null? hint?)
                         (xtc:codegen:compiler:bitcast ast types hint?)

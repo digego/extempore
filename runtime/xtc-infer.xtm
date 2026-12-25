@@ -319,7 +319,7 @@
        (xtc:infer:collect-alloc ast bound))
       ((and (pair? ast) (eq? (car ast) 'ref))       (xtc:infer:collect-ref ast bound))
       ((and (pair? ast) (eq? (car ast) 'pref))      (xtc:infer:collect-pref ast bound))
-      ((and (pair? ast) (member (car ast) '(pointer-ref pdref)))
+      ((and (pair? ast) (eq? (car ast) 'pointer-ref))
        (xtc:infer:collect-deref ast bound))
       ((and (pair? ast) (eq? (car ast) 'pointer-ref-ptr))
        (xtc:infer:collect-pointer-ref-ptr ast bound))
@@ -1068,7 +1068,7 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;
 ;; The forms that read, write, allocate and build aggregate and pointer values.
-;; Two shapes recur.  A *deref* (pointer-ref / pdref) relates a pointer to its
+;; Two shapes recur.  A *deref* (pointer-ref) relates a pointer to its
 ;; pointee structurally: a fresh pointee variable E with the operand constrained
 ;; to E* (a star on E's symbol), the result E --- so when the operand resolves to
 ;; i64* the pointee falls out as i64, by ordinary unification.  A *projection*
@@ -1129,7 +1129,7 @@
     (let ((rc (xtc:infer:collect (cadr ast) bound)))
       (cons (xtc:infer:ptr-of (car rc)) (cdr rc)))))
 
-;; (pref p): one more pointer level on p; (pointer-ref p i) / (pdref p): one less
+;; (pref p): one more pointer level on p; (pointer-ref p i): one less
 ;; (the pointee), via a fresh pointee variable.
 (define xtc:infer:collect-pref
   (lambda (ast bound)

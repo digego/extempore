@@ -846,6 +846,7 @@ Continue executing `body' forms until `test-expression' returns #f"
         ((eq? head 'pfill!) (xtc:desugar:first-transform (xtc:desugar:pfill! (ast:call-args ast)) inbody?))
         ((eq? head 'tfill!) (xtc:desugar:first-transform (xtc:desugar:tfill! (ast:call-args ast)) inbody?))
         ((eq? head 'vfill!) (xtc:desugar:first-transform (xtc:desugar:vfill! (ast:call-args ast)) inbody?))
+        ((eq? head 'pdref) (xtc:desugar:first-transform (list 'pref (ast:call-arg ast 0) 0) inbody?))
         ((eq? head 'free)
          (list 'free (list 'bitcast (xtc:desugar:first-transform (ast:call-arg ast 0) inbody?) 'i8*)))
         ((eq? head 'vector_ref)
