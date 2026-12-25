@@ -222,7 +222,12 @@ bool SchemeProcess::start(bool subsume) {
         memset(&address, 0, sizeof(address));
         address.sin_family = AF_INET;
         address.sin_port = htons(m_serverPort);
-        address.sin_addr.s_addr = htonl(INADDR_ANY);  // set server's IP
+        const std::string host = univ::LEGACY_BIND == "localhost" ? "127.0.0.1" : univ::LEGACY_BIND;
+        if (inet_pton(AF_INET, host.c_str(), &address.sin_addr) != 1) {
+            log::error(log::server, "not an IPv4 address: {}", univ::LEGACY_BIND);
+            m_running = false;
+            return false;
+        }
         if (bind(m_serverSocket, reinterpret_cast<sockaddr*>(&address), sizeof(address)) < 0) {
             log::error(log::server, "could not bind server socket on port {}: {}", m_serverPort,
                        net::errorText(net::lastError()));

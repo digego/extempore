@@ -83,6 +83,10 @@ or you can connect to a remote process like this:
 (ipc:connect "192.168.1.1" "myproc" 7099)
 ```
 
+The remote Extempore has to be started with `--legacy-bind 0.0.0.0`: by default
+its eval server only listens on `127.0.0.1`. Anyone who can reach that port can
+run code on the machine, so do this only on a network you trust.
+
 Either way, _myproc_ is now a local name which defines a process running
 _somewhere_. IPC calls work regardless of whether the process is local or
 remote.

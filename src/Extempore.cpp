@@ -538,6 +538,9 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
         if (const auto host = Inv.get("telemetry-host")) {
             settings.telemetry_host = std::string(*host);
         }
+        if (const auto bind = Inv.get("legacy-bind")) {
+            univ::LEGACY_BIND = std::string(*bind);
+        }
         if (Inv.has("no-legacy-server")) {
             univ::LEGACY_SERVER = false;
         }

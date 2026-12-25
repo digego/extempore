@@ -167,9 +167,9 @@ and `--wait-for-save`; helix uses the language server, which needs neither.
 The original eval server (7099, with the utility process on the port below) is
 the legacy server. It stays on by default while editor plugins speak its
 protocol, with `--legacy-port N` to move it and `--no-legacy-server` to leave it
-out. nREPL and the language server replace it: it goes off by default once the
-Emacs mode and the VS Code extension use them, and is removed in a later
-release. The utility process itself stays; only its port goes.
+out. It listens on 127.0.0.1 unless `--legacy-bind ADDR` says otherwise. nREPL
+and the language server are what new clients should use, but there is no plan to
+remove it.
 
 ### Compatibility
 

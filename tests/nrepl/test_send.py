@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import select
+import socket
 import subprocess
 import sys
 import tempfile
@@ -217,6 +218,37 @@ class SessionRepl(unittest.TestCase):
             p = subprocess.run([str(BIN), "send", "--port", str(port), "(+ 1 2)"],
                                capture_output=True, text=True, timeout=60)
             self.assertEqual((p.returncode, p.stdout), (0, "3\n"))
+        finally:
+            xtm.stop()
+
+
+class LegacyBind(unittest.TestCase):
+    """The eval server runs any code it is sent, so other machines can't reach
+    it unless --legacy-bind says so."""
+
+    def reachable(self, xtm: Extempore, host: str) -> bool:
+        try:
+            socket.create_connection((host, xtm.eval_port), timeout=2).close()
+            return True
+        except OSError:
+            return False
+
+    # Linux and Windows answer on all of 127/8, so 127.0.0.2 stands in for the
+    # machine's other addresses; macOS has only 127.0.0.1.
+    def test_localhost_only_by_default(self) -> None:
+        xtm = Extempore()
+        try:
+            self.assertTrue(self.reachable(xtm, "127.0.0.1"))
+            self.assertFalse(self.reachable(xtm, "127.0.0.2"))
+        finally:
+            xtm.stop()
+
+    def test_legacy_bind(self) -> None:
+        xtm = Extempore("--legacy-bind", "0.0.0.0")
+        try:
+            self.assertTrue(self.reachable(xtm, "127.0.0.1"))
+            if sys.platform != "darwin":
+                self.assertTrue(self.reachable(xtm, "127.0.0.2"))
         finally:
             xtm.stop()
 
