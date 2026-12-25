@@ -34,6 +34,7 @@
  */
 
 #include "UNIV.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -44,11 +45,15 @@
 #include <sstream>
 #include <iosfwd>
 #include <iomanip>
+#include <vector>
 #include "SchemeFFI.h"
 #include "SchemeS7Private.h"
 #include "ext/FileUtil.h"
 #include "ext/ShareDir.h"
 #include "ExtemporeVersion.h"
+
+#include "llvm/ADT/ArrayRef.h"
+#include "llvm/Support/Base64.h"
 
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
@@ -64,203 +69,57 @@
 
 namespace {
 
-char base64_codesafe_encoding_table[] = {
-    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P',
-    'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'a', 'b', 'c', 'd', 'e', 'f',
-    'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v',
-    'w', 'x', 'y', 'z', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '_', '-'};
-
-char base64_std_encoding_table[] = {'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
-                                    'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-                                    'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm',
-                                    'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
-                                    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '/'};
-
-char* base64_std_decoding_table = nullptr;
-char* base64_codesafe_decoding_table = nullptr;
-int kBase64ModTable[] = {0, 2, 1};
-
-void base64_std_build_decoding_table() {
-
-    base64_std_decoding_table = (char*)malloc(256);
-
-    for (int i = 0; i < 64; i++)
-        base64_std_decoding_table[(unsigned char)base64_std_encoding_table[i]] = i;
-}
-
-void base64_codesafe_build_decoding_table() {
-
-    base64_codesafe_decoding_table = (char*)malloc(256);
-
-    for (int i = 0; i < 64; i++)
-        base64_codesafe_decoding_table[(unsigned char)base64_codesafe_encoding_table[i]] = i;
+// Bytes, NUL-terminated and malloc'd: what these C functions return, for the
+// caller to free.
+char* malloc_copy(std::string_view Bytes, size_t* Length) {
+    auto* copy = static_cast<char*>(malloc(Bytes.size() + 1));
+    if (copy) {
+        std::memcpy(copy, Bytes.data(), Bytes.size());
+        copy[Bytes.size()] = '\0';
+        *Length = Bytes.size();
+    }
+    return copy;
 }
 
 }  // namespace
 
+// The spelling of a type as part of an xtlang name: base64, but with the two
+// characters LLVM and xtlang allow in a name for + and /, and NULs for the
+// padding.
 EXPORT char* cname_encode(char* data, size_t input_length, size_t* output_length) {
-    *output_length = 4 * ((input_length + 2) / 3);
-
-    // char *encoded_data = (char*) malloc(*output_length);
-    char* encoded_data = (char*)malloc(*output_length + 1);
-    if (encoded_data == nullptr)
-        return nullptr;
-    encoded_data[*output_length] = 0;
-
-    for (unsigned i = 0, j = 0; i < input_length;) {
-
-        const uint32_t octet_a = i < input_length ? data[i++] : 0;
-        const uint32_t octet_b = i < input_length ? data[i++] : 0;
-        const uint32_t octet_c = i < input_length ? data[i++] : 0;
-
-        const uint32_t triple = (octet_a << 0x10) + (octet_b << 0x08) + octet_c;
-
-        encoded_data[j++] = base64_codesafe_encoding_table[(triple >> 3 * 6) & 0x3F];
-        encoded_data[j++] = base64_codesafe_encoding_table[(triple >> 2 * 6) & 0x3F];
-        encoded_data[j++] = base64_codesafe_encoding_table[(triple >> 1 * 6) & 0x3F];
-        encoded_data[j++] = base64_codesafe_encoding_table[(triple >> 0 * 6) & 0x3F];
-    }
-
-    for (int i = 0; i < kBase64ModTable[input_length % 3]; i++) {
-        encoded_data[*output_length - 1 - i] = 0;  //'$';
-    }
-
-    return encoded_data;
+    std::string name = llvm::encodeBase64(llvm::StringRef(data, input_length));
+    std::ranges::replace(name, '+', '_');
+    std::ranges::replace(name, '/', '-');
+    std::ranges::replace(name, '=', '\0');
+    return malloc_copy(name, output_length);
 }
 
 EXPORT char* cname_decode(char* data, size_t input_length, size_t* output_length) {
-    if (base64_codesafe_decoding_table == nullptr)
-        base64_codesafe_build_decoding_table();
-
-    // Pad with $'s to align to 4 bytes. pad_buf is separate from the outer
-    // scope so we always know which buffer to free at the end.
-    char* pad_buf = nullptr;
-    if (input_length % 4 != 0) {
-        const int lgthdiff = (4 - (input_length % 4));
-        pad_buf = (char*)malloc(input_length + lgthdiff);
-        memcpy(pad_buf, data, input_length);
-        input_length = input_length + lgthdiff;
-        for (int i = 0; i < lgthdiff; i++) {
-            pad_buf[input_length - 1 - i] = '$';
-        }
-        data = pad_buf;
-    }
-
-    if (input_length % 4 != 0) {
-        if (pad_buf)
-            free(pad_buf);
+    std::string name(data, input_length);
+    std::ranges::replace(name, '_', '+');
+    std::ranges::replace(name, '-', '/');
+    std::ranges::replace(name, '$', '=');
+    name.append((4 - name.size() % 4) % 4, '=');
+    std::vector<char> decoded;
+    if (auto error = llvm::decodeBase64(name, decoded)) {
+        llvm::consumeError(std::move(error));
         return nullptr;
     }
-    *output_length = input_length / 4 * 3;
-    if (data[input_length - 1] == '$')
-        (*output_length)--;
-    if (data[input_length - 2] == '$')
-        (*output_length)--;
-
-    char* decoded_data = (char*)malloc(*output_length + 1);
-    if (decoded_data == nullptr) {
-        if (pad_buf)
-            free(pad_buf);
-        return nullptr;
-    }
-    decoded_data[*output_length] = 0;
-
-    const auto fetch = [&](unsigned& i) -> uint32_t {
-        const unsigned char c = static_cast<unsigned char>(data[i++]);
-        return c == '$' ? 0u : base64_codesafe_decoding_table[c];
-    };
-
-    for (unsigned i = 0, j = 0; i < input_length;) {
-        const uint32_t sextet_a = fetch(i);
-        const uint32_t sextet_b = fetch(i);
-        const uint32_t sextet_c = fetch(i);
-        const uint32_t sextet_d = fetch(i);
-
-        const uint32_t triple =
-            (sextet_a << 3 * 6) + (sextet_b << 2 * 6) + (sextet_c << 1 * 6) + (sextet_d << 0 * 6);
-
-        if (j < *output_length)
-            decoded_data[j++] = (triple >> 2 * 8) & 0xFF;
-        if (j < *output_length)
-            decoded_data[j++] = (triple >> 1 * 8) & 0xFF;
-        if (j < *output_length)
-            decoded_data[j++] = (triple >> 0 * 8) & 0xFF;
-    }
-    if (pad_buf)
-        free(pad_buf);
-    return decoded_data;
+    return malloc_copy({decoded.data(), decoded.size()}, output_length);
 }
 
 EXPORT char* base64_encode(const unsigned char* data, size_t input_length, size_t* output_length) {
-    *output_length = 4 * ((input_length + 2) / 3);
-
-    char* encoded_data = (char*)malloc(*output_length + 1);
-    if (encoded_data == nullptr)
-        return nullptr;
-
-    encoded_data[*output_length] = 0;
-
-    for (unsigned i = 0, j = 0; i < input_length;) {
-
-        const uint32_t octet_a = i < input_length ? data[i++] : 0;
-        const uint32_t octet_b = i < input_length ? data[i++] : 0;
-        const uint32_t octet_c = i < input_length ? data[i++] : 0;
-
-        const uint32_t triple = (octet_a << 0x10) + (octet_b << 0x08) + octet_c;
-
-        encoded_data[j++] = base64_std_encoding_table[(triple >> 3 * 6) & 0x3F];
-        encoded_data[j++] = base64_std_encoding_table[(triple >> 2 * 6) & 0x3F];
-        encoded_data[j++] = base64_std_encoding_table[(triple >> 1 * 6) & 0x3F];
-        encoded_data[j++] = base64_std_encoding_table[(triple >> 0 * 6) & 0x3F];
-    }
-
-    for (int i = 0; i < kBase64ModTable[input_length % 3]; i++)
-        encoded_data[*output_length - 1 - i] = '=';
-
-    return encoded_data;
+    return malloc_copy(llvm::encodeBase64(llvm::ArrayRef(data, input_length)), output_length);
 }
 
 EXPORT unsigned char* base64_decode(const char* data, size_t input_length, size_t* output_length) {
-    if (base64_std_decoding_table == nullptr)
-        base64_std_build_decoding_table();
-
-    if (input_length % 4 != 0)
+    std::vector<char> decoded;
+    if (auto error = llvm::decodeBase64(llvm::StringRef(data, input_length), decoded)) {
+        llvm::consumeError(std::move(error));
         return nullptr;
-
-    *output_length = input_length / 4 * 3;
-    if (data[input_length - 1] == '=')
-        (*output_length)--;
-    if (data[input_length - 2] == '=')
-        (*output_length)--;
-
-    unsigned char* decoded_data = (unsigned char*)malloc(*output_length);
-    if (decoded_data == nullptr)
-        return nullptr;
-
-    const auto fetch = [&](unsigned& i) -> uint32_t {
-        const unsigned char c = static_cast<unsigned char>(data[i++]);
-        return c == '=' ? 0u : base64_std_decoding_table[c];
-    };
-
-    for (unsigned i = 0, j = 0; i < input_length;) {
-
-        const uint32_t sextet_a = fetch(i);
-        const uint32_t sextet_b = fetch(i);
-        const uint32_t sextet_c = fetch(i);
-        const uint32_t sextet_d = fetch(i);
-
-        const uint32_t triple =
-            (sextet_a << 3 * 6) + (sextet_b << 2 * 6) + (sextet_c << 1 * 6) + (sextet_d << 0 * 6);
-
-        if (j < *output_length)
-            decoded_data[j++] = (triple >> 2 * 8) & 0xFF;
-        if (j < *output_length)
-            decoded_data[j++] = (triple >> 1 * 8) & 0xFF;
-        if (j < *output_length)
-            decoded_data[j++] = (triple >> 0 * 8) & 0xFF;
     }
-
-    return decoded_data;
+    return reinterpret_cast<unsigned char*>(
+        malloc_copy({decoded.data(), decoded.size()}, output_length));
 }
 
 EXPORT const char* sys_sharedir() {
