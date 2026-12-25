@@ -1132,28 +1132,19 @@
                            syms))
              (newtype1 (regex:replace-everything type syms newsyms))
              (newtype (string->symbol (regex:replace-all newtype1 "___" "_")))
-             (newtypematch (map (lambda (k) (if (or (string-contains? k ":")
-                                                    (string-contains? k "{"))
-                                                ;; (car (regex:type-split k ":"))
-                                                (apply string-append (car (xtc:desugar:split-namedtype k))
-                                                       (make-list (xtc:codegen:get-ptr-depth k) "*"))
-                                                (if (and (> (string-length k) 2) (char=? (string-ref k 1) #\g))
-                                                    "_"
-                                                    (regex:replace-all k "\\!g[^,\\]\\>]*" "_"))))
-                                (xtc:codegen:get-pretty-closure-arg-strings (symbol->string newtype))))
              (arity (- (length (xtc:codegen:get-pretty-closure-arg-strings (symbol->string newtype))) 1))
              (newcode (list 'bind-func
                             (string->symbol (string-append (symbol->string name)
                                                            ":"
                                                            (symbol->string newtype)))
                             (caddr code))))
-        ;; (println 'newtype newtype 'newsyms newsyms 'newcode newcode 'newtypem newtypematch 'constraint type-constraint)
+        ;; (println 'newtype newtype 'newsyms newsyms 'newcode newcode 'constraint type-constraint)
         (let* ((name-str (symbol->string name))
                (entries (or (hashtable-ref *xtc:cache:genericfunc-cache* name-str) '()))
                (v (cl:remove-if (lambda (x)
                                   (or
                                    (<> arity (cadr x))
-                                   (not (equal? type-constraint (car (cdr (cddddr x)))))
+                                   (not (equal? type-constraint (list-ref x 4)))
                                    (member #f
                                            (map (lambda (xx yy)
                                                   ;; (println 'for x 'xx: xx 'yy: yy (car (cddddr x)))
@@ -1170,9 +1161,9 @@
                                                 (xtc:codegen:get-pretty-closure-arg-strings (symbol->string (caddr x)))))))
                                 entries)))
           (if (not (null? v))
-              (set-cdr! (car v) (list arity newtype newcode newtypematch type-constraint))
+              (set-cdr! (car v) (list arity newtype newcode type-constraint))
               (hashtable-set! *xtc:cache:genericfunc-cache* name-str
-                              (cons (list name arity newtype newcode newtypematch type-constraint) entries)))
+                              (cons (list name arity newtype newcode type-constraint) entries)))
           (set! *xtc:cache:genericfunc-needs-update* (cons (cons name arity) *xtc:cache:genericfunc-needs-update*))
           #t)))))
 
@@ -1187,222 +1178,19 @@
             (if (member (car arity) results) #t #f))))))
 
 
-(define xtc:codegen:genericfunc-stringify-generic-arg-strings
-  (lambda (args)
-    (string-join (map (lambda (a)
-                        (if (null? a)
-                            "_"
-                            (let ((r (xtc:codegen:pptype a)))
-                              (if (null? r)
-                                  "_"
-                                  r))))
-                      args) ",")))
-
-(define xtc:codegen:genericfunc-type-setup
-  (lambda (type)
-    ;; (println 'type: type)
-    (if (null? type)
-        '()
-        (map (lambda (x)
-               ;; (println 'x x)
-               (cond ((string? x)
-                      (let ((depth (xtc:codegen:get-ptr-depth x)))
-                        ;; (println 'depth_a: x depth)
-                        (if (string-contains? x "_poly_")
-                            (apply string-append (cadr (regex:matched x "%(.*)_poly_.*")) (make-list depth "*"))
-                            (apply string-append (cadr (regex:matched x "%([^-*]*)")) (make-list depth "*")))))
-                     ((and (symbol? x)
-                           (or (string-contains? (symbol->string x) ":")
-                               (string-contains? (symbol->string x) "{"))) ;; this is my last change here!!
-                      (let ((depth (xtc:codegen:get-ptr-depth x)))
-                        ;; (println 'depth_b: x depth)
-                        (apply string-append (car (xtc:desugar:split-namedtype x)) (make-list depth "*"))))
-                     ((xtc:codegen:closure? x)
-                      (let* ((depth (+ -1 (xtc:codegen:get-ptr-depth x)))
-                             (res (apply
-                                   string-append "[" (xtc:codegen:genericfunc-stringify-generic-arg-strings (cdr x)) "]"
-                                   (make-list depth "*"))))
-                        res))
-                     ((xtc:codegen:tuple? x)
-                      (let* ((depth (+ 0 (xtc:codegen:get-ptr-depth x)))
-                             (res (apply
-                                   string-append "<" (xtc:codegen:genericfunc-stringify-generic-arg-strings (cdr x)) ">"
-                                   (make-list depth "*"))))
-                        res))
-                     ((xtc:codegen:array? x)
-                      (if (xtc:codegen:type? x)
-                          (xtc:codegen:pretty-print-type x)
-                          (if (and (list? (caddr x))
-                                   (xtc:codegen:type? (car (caddr x))))
-                              (xtc:codegen:pretty-print-type (list (car x) (cadr x) (car (caddr x))))
-                              (xtc:diagnostics:print-compiler-error "Bad array for gen type" x))))
-                     ((xtc:codegen:vector? x)
-                      (if (xtc:codegen:type? x)
-                          (xtc:codegen:pretty-print-type x)
-                          (if (and (list? (caddr x))
-                                   (xtc:codegen:type? (car (caddr x))))
-                              (xtc:codegen:pretty-print-type (list (car x) (cadr x) (car (caddr x))))
-                              (xtc:diagnostics:print-compiler-error "Bad vector for gen type" x))))
-                     ((and (number? x)
-                           (= x *xtc:codegen:notype*))
-                      "notype")
-                     ((xtc:codegen:type? x)
-                      (xtc:codegen:pretty-print-type x))
-                     ((and (list? x) ;; if we have mulitple VALID type
-                           ;; options then just choose the first valid
-                           ;; type
-                           (member #t (map (lambda (xx) (xtc:codegen:type? xx)) x)))
-                      (xtc:codegen:pretty-print-type (car (cl:remove-if-not (lambda (xx) (xtc:codegen:type? xx)) x))))
-                     (else "_")))
-             (if (and (number? (car type))
-                      (xtc:codegen:closure? type))
-                 (cddr type)
-                 type)))))
-
-(define xtc:codegen:genericfunc-match-closure-types
-  (lambda (a b)
-    (let* ((t1 (if (or (string=? a "_")
-                       (not (char=? (string-ref a 0) #\[)))
-                   '()
-                   (xtc:codegen:get-pretty-closure-arg-strings a)))
-           (t2 (if (or (string=? b "_")
-                       (not (char=? (string-ref b 0) #\[)))
-                   '()
-                   (xtc:codegen:get-pretty-closure-arg-strings b))))
-      (if (<> (length t1) (length t2))
-          -1
-          (let ((weight (apply +
-                               (map (lambda (x y)
-                                      (cond ((string=? x "_") 0)
-                                            ((string=? x y) 1)
-                                            ((string=? y "_") 0)
-                                            (else -1)))
-                                    t1 t2))))
-            ;;(println 'a a 'b b 'weight (/ weight (length t1)))
-            (if (> weight 0) weight ;;(/ weight (length t1))
-                (if (< weight 0) -1
-                    1/4))))))) ;; give some slight weighting (more than 0) just for being a valid closure
-
-(define xtc:codegen:genericfunc-match-tuple-types
-  (lambda (a b)
-    (let ((t1 (xtc:codegen:get-pretty-tuple-arg-strings a))
-          (t2 (xtc:codegen:get-pretty-tuple-arg-strings b)))
-      (if (<> (length t1) (length t2))
-          -1
-          (let ((weight (apply +
-                               (map (lambda (x y)
-                                      (cond ((string=? x "_") 0)
-                                            ((string=? x y) 1)
-                                            ((string=? y "_") 0)
-                                            (else -1)))
-                                    t1 t2))))
-            (if (> weight 0) weight ;;(/ weight (length t1))
-                (if (< weight 0) -1
-                    1/4))))))) ;; give some slight weighting (more than 0) just for being a valid tuple
-
+;; The overload of the generic function NAME that TYPE, a pretty closure type, is
+;; an instance of: a list starting with its signature and its code, or #f. When
+;; several fit it's the most specific, and the first defined of equals. When TYPE
+;; is #f it's the first defined with that arity.
 (define xtc:cache:genericfunc-types
   (lambda (name arity type)
-    ;; (println 'name name 'arity arity 'type type)
-    (let ((arity_check_only (if (equal? type #f) #t #f))
-          (failed_constraint_check #f))
-      ;; (println 'poly: name 'a: arity 't: type)
-      (if (symbol? name) (set! name (symbol->string name)))
-      ;; (println 'type_a: type)
-      (cond ((and type (list? type))
-             (set! type (xtc:codegen:genericfunc-type-setup type))
-             ;; if lgth(type) = arity then we only have args
-             ;; and we should add a "_" return type
-             (if (= (length type) arity)
-                 (set! type (cons "_" type))))
-            ((and type (string? type))
-             (let ((ags (xtc:codegen:get-pretty-closure-arg-strings type)))
-               (set! type (map (lambda (x)
-                                 ;; (println 'x: x)
-                                 (if (or (char=? (string-ref x 0) (integer->char 91))
-                                         (char=? (string-ref x 0) (integer->char 60)))
-                                     x
-                                     (if (or (string-contains? x ":")
-                                             (string-contains? x "{"))
-                                         (apply string-append (car (xtc:desugar:split-namedtype x))
-                                                (make-list (xtc:codegen:get-ptr-depth x) "*"))
-                                         (if (char=? (string-ref x 0) #\!)
-                                             "_"
-                                             x))))
-                               ags))))
-            (else (set! type (make-list (+ 1 arity) "_"))))
-      ;; (println 'type_b: type)
-      (let* ((tmp (reverse (or (hashtable-ref *xtc:cache:genericfunc-cache* name) '())))
-             (res (cl:remove-if (lambda (x)
-                                  (or
-                                   (not (if (list-ref x 5)
-                                            (apply (eval (list-ref x 5))
-                                                   (map (lambda (x)
-                                                          (if (string? x)
-                                                              (if (string=? x "_")
-                                                                  *xtc:codegen:notype*
-                                                                  (xtc:codegen:get-type-from-pretty-str x))
-                                                              *xtc:codegen:notype*))
-                                                        type))
-                                            #t))
-                                   (<> arity (cadr x))))
-                                tmp)))
-        ;; (println 'res res 'tmp tmp)
-        ;; if we are searching for 'notype' (i.e. haven't really
-        ;; started looking yet) then we will just return the first
-        ;; thing with the correct arity.
-        (if (and (null? res)
-                 (member #t (map (lambda (x) (and (string? x) (string=? x "_"))) type)))
-            (let ((t2 (cl:remove-if (lambda (x) (<> arity (cadr x))) tmp)))
-              (if (not (null? t2))
-                  (set! res (list (car t2))))))
-
-        ;; if the initial type request was #f (i.e. arity only check) then...
-        ;; (if (and (null? res) arity_check_only) (set! res tmp))
-        ;; (println 'res: (map (lambda (gp) (car (cddddr gp))) res))
-        (if (null? res)
-            #f
-            (let* ((weights (map (lambda (gp)
-                                   ;; (println 'gp: (car (cddddr gp)) 'type type)
-                                   (cons (apply + (map (lambda (x y)
-                                                         ;; (println x '=? y)
-                                                         (cond ((string=? y "notype") 0)
-                                                               ((string=? x "_") 0)
-                                                               ((char=? (string-ref x 0) (integer->char 91))
-                                                                (if (string=? y "_") 0
-                                                                    (xtc:codegen:genericfunc-match-closure-types x y)))
-                                                               ((char=? (string-ref x 0) (integer->char 60))
-                                                                (if (string=? y "_") 0
-                                                                    (xtc:codegen:genericfunc-match-tuple-types x y)))
-                                                               ((string=? x y) 1)
-                                                               ;; ((string=? y "_") 0)
-                                                               (else -1)))
-                                                       (car (cddddr gp))
-                                                       type))
-                                         gp))
-                                 res))
-                   (constraint_chks (map (lambda (gp)
-                                           (let ((chk (cadr (cddddr gp))))
-                                             (if (not (list? chk))
-                                                 #t
-                                                 (apply (eval chk)
-                                                        (map (lambda (x)
-                                                               (if (and (string? x)
-                                                                        (string=? "_" x))
-                                                                   *xtc:codegen:notype*
-                                                                   x))
-                                                             type)))))
-                                         res))
-                   (filtered_weights (foldl (lambda (lst x)
-                                              (if (car x) (cons (cdr x) lst) lst))
-                                            '()
-                                            (map cons constraint_chks weights)))
-                   (w (apply max (map (lambda (x) (car x)) (if (null? filtered_weights) weights filtered_weights)))))
-              ;; (println '++++++++++++++ (length weights))
-              ;; (println (for-each (lambda (k)
-              ;;                      (println k))
-              ;;                    weights))
-              ;; (println 'best: w ': (length weights) '-> (assoc w weights))
-              (cdddr (assoc w weights))))))))
+    (let* ((name (if (symbol? name) (symbol->string name) name))
+           (entries (cl:remove-if (lambda (e) (<> arity (cadr e)))
+                                  (reverse (or (hashtable-ref *xtc:cache:genericfunc-cache* name) '()))))
+           (entry (if type
+                      (xtc:infer:most-specific-entry entries type)
+                      (and (pair? entries) (car entries)))))
+      (and entry (cddr entry)))))
 
 ;;;;;;;;;;;;;;;;;;;;
 ;; polymorphic types
