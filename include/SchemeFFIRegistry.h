@@ -40,6 +40,7 @@
 #include "UNIV.h"
 
 #include <cstdio>
+#include <ranges>
 #include <span>
 #include <string_view>
 
@@ -68,6 +69,21 @@ std::span<const FFIEntry> sysDspDefs();
 std::span<const FFIEntry> sysZoneDefs();
 std::span<const FFIEntry> telemetryDefs();
 std::span<const FFIEntry> utilityDefs();
+
+// A list of what Make makes of each of Items, in order. Nothing in it needs
+// protecting: s7 never frees the last few cells it allocated (gc_temps_size in
+// src/s7.c), and what is only held here, the head of the list and a new value,
+// is always among those. That is so while Make evaluates nothing, and because
+// the list is built from its end: s7_reverse reads a whole list while it
+// allocates another, and leaves its caller to protect the one it reads.
+template <std::ranges::bidirectional_range Range, class Fn>
+pointer makeList(scheme* Scheme, const Range& Items, Fn Make) {
+    pointer list = Scheme->NIL;
+    for (const auto& item : std::views::reverse(Items)) {
+        list = cons(Scheme, Make(item), list);
+    }
+    return list;
+}
 
 // Write Text to s7's current output port: stdout by default, a string port
 // inside with-output-to-string, and during an nREPL eval a port that copies it

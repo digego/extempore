@@ -387,10 +387,6 @@ pointer scmAddForeignFunc(scheme* sc, pointer Args) {
     char* symbol_name = argString(sc, Args, 1);
     foreign_func func = foreign_func(argCptr(sc, Args, 2));
     pointer ffunc = mk_foreign_func_named(sc, func, symbol_name);
-    // mk_symbol can allocate and trigger GC; without protection the fresh
-    // ffunc (referenced only from this frame) is collected and the symbol
-    // gets bound to a freed cell --- calls then die on whatever reuses it
-    const EnvInjector injector(sc, ffunc);
     scheme_define(sc, sc->global_env, mk_symbol(sc, symbol_name), ffunc);
     return ffunc;
 }

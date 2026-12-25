@@ -58,18 +58,6 @@ struct scheme {
 scheme* scheme_wrapper_from_s7(s7_scheme* raw_sc);
 void scheme_register_wrapper(s7_scheme* raw_sc, scheme* wrapper);
 
-struct EnvInjector {
-    s7_scheme* sc;
-    s7_int loc;
-
-    EnvInjector(scheme* Scheme, pointer Pointer) : sc(Scheme->sc) {
-        loc = s7_gc_protect(sc, Pointer);
-    }
-    ~EnvInjector() {
-        s7_gc_unprotect_at(sc, loc);
-    }
-};
-
 inline int list_length(scheme* sc, pointer a) {
     return static_cast<int>(s7_list_length(sc->sc, a));
 }

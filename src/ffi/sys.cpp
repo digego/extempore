@@ -48,6 +48,7 @@
 #include <iostream>
 #include <string>
 #include <system_error>
+#include <vector>
 
 // UNIV.h supplies <Windows.h> (behind WIN32_LEAN_AND_MEAN) for the DLL
 // helpers; the POSIX build needs dlfcn itself.
@@ -241,17 +242,15 @@ pointer dirlist(scheme* Scheme, pointer Args) {
     // against a filename pattern, not a path.
     std::error_code ec;
     const std::filesystem::path dir(argString(Scheme, Args, 1));
-    pointer list = Scheme->NIL;
+    std::vector<std::string> names;
     for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        const EnvInjector injector(Scheme, list);
-        pointer s = mk_string(Scheme, it->path().filename().string().c_str());
-        const EnvInjector injector2(Scheme, s);
-        list = cons(Scheme, s, list);
+        names.push_back(it->path().filename().string());
     }
     if (ec) {
         return Scheme->NIL;
     }
-    return reverse(Scheme, list);
+    return makeList(Scheme, names,
+                    [&](const std::string& name) { return mk_string(Scheme, name.c_str()); });
 }
 
 // (sys:find-file path) -> the absolute path of the file sys:slurp-file reads
@@ -267,18 +266,10 @@ pointer findFile(scheme* Scheme, pointer Args) {
 // TEXT define (forms::definitions), each with the line its form starts on.
 pointer definitions(scheme* Scheme, pointer Args) {
     const std::string text(argString(Scheme, Args, 1));
-    pointer list = Scheme->NIL;
-    for (const auto& definition : forms::definitions(text)) {
-        const EnvInjector keepList(Scheme, list);
+    return makeList(Scheme, forms::definitions(text), [&](const auto& definition) {
         pointer name = mk_string(Scheme, std::string(definition.name).c_str());
-        const EnvInjector keepName(Scheme, name);
-        pointer line = mk_integer(Scheme, long(definition.form.line));
-        const EnvInjector keepLine(Scheme, line);
-        pointer entry = cons(Scheme, name, line);
-        const EnvInjector keepEntry(Scheme, entry);
-        list = cons(Scheme, entry, list);
-    }
-    return reverse(Scheme, list);
+        return cons(Scheme, name, mk_integer(Scheme, long(definition.form.line)));
+    });
 }
 
 pointer pathExpansion(scheme* Scheme, pointer Args) {

@@ -28,9 +28,6 @@ void scheme_call(scheme* sc, pointer func, pointer args, uint64_t start_time,
                  uint64_t call_duration);
 void scheme_define(scheme* sc, pointer env, pointer symbol, pointer value);
 
-pointer reverse(scheme* sc, pointer a);
-pointer reverse_in_place(scheme* sc, pointer term, pointer list);
-
 EXPORT char* string_value(pointer p);
 EXPORT pointer list_ref(scheme* sc, int pos, pointer a);
 

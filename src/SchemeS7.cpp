@@ -446,14 +446,6 @@ void scheme_define(scheme* sc, pointer env, pointer symbol, pointer value) {
     s7_define(sc->sc, env, symbol, value);
 }
 
-pointer reverse(scheme* sc, pointer a) {
-    return s7_reverse(sc->sc, a);
-}
-
-pointer reverse_in_place(scheme* sc, pointer term, pointer list) {
-    return s7_reverse(sc->sc, list);
-}
-
 pointer cons(scheme* sc, pointer a, pointer b) {
     return s7_cons(sc->sc, a, b);
 }

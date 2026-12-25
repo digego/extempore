@@ -71,6 +71,24 @@
 ;; a zero-width pattern splits into single characters and terminates
 (xtmtest-result (regex:split "abc" "x*") '("a" "b" "c") "split-zero-width")
 
+;; A long list is right wherever the garbage collector runs while it is made.
+;; What (gc) leaves on s7's free list is used up until ALLOCATIONS cells remain,
+;; which is how far into regex:split the next collection comes.
+(define (regex-split-collecting-after allocations text)
+  (gc)
+  (let loop ()
+    (if (> (*s7* 'free-heap-size) allocations)
+        (begin (cons 1 2) (loop))))
+  (regex:split text " "))
+
+(xtmtest-result (let* ((words (make-list-with-proc 5000 number->string))
+                       (text (string-join words " ")))
+                  (cl:remove-if (lambda (allocations)
+                                  (equal? (regex-split-collecting-after allocations text) words))
+                                (make-list-with-proc 16 (lambda (i) (* 1000 (+ i 1))))))
+                '()
+                "split-long-list-while-collecting")
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; regex:replace -- first match only, $N for the Nth capture
 

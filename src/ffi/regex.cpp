@@ -37,8 +37,11 @@
 
 #include "EXTRegex.h"
 
+#include <algorithm>
+#include <ranges>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace extemp::ffi {
 
@@ -60,6 +63,14 @@ regex::PatternPtr cachedPattern(const char* Pattern, pointer Args) {
     return *re;
 }
 
+pointer makeString(scheme* Scheme, std::string_view Text) {
+    return mk_counted_string(Scheme, Text.data(), int(Text.size()));
+}
+
+pointer makeStrings(scheme* Scheme, const std::vector<std::string_view>& Texts) {
+    return makeList(Scheme, Texts, [&](std::string_view t) { return makeString(Scheme, t); });
+}
+
 int regexExec(const regex::PatternPtr& Re, const regex::MatchDataPtr& MatchData,
               std::string_view Data) {
     return regex::search(Re, MatchData, Data);
@@ -76,93 +87,48 @@ pointer regex_matched(scheme* Scheme, pointer Args) {
     const std::string_view data(argString(Scheme, Args, 1));
     const auto re(cachedPattern(argString(Scheme, Args, 2), Args));
     const auto matchData(matchDataFor(re));
-    const int rc = regexExec(re, matchData, data);
-    pointer list = Scheme->NIL;
-    if (rc < 1) {
-        return list;
-    }
+    const int groups = std::max(regexExec(re, matchData, data), 0);
     const PCRE2_SIZE* ovector = pcre2_get_ovector_pointer(matchData.get());
-    for (int i = 0; i < rc; ++i) {
+    return makeList(Scheme, std::views::iota(0, groups), [&](int i) {
         const PCRE2_SIZE start = ovector[2 * size_t(i)];
         const PCRE2_SIZE end = ovector[2 * size_t(i) + 1];
-        // cons itself can trigger GC before storing its arguments (new_cell
-        // -> try_to_call_gc), and the GC cannot see C-frame locals: BOTH the
-        // list and the just-allocated string need protection across the cons
-        const EnvInjector injector(Scheme, list);
-        pointer s = (start == PCRE2_UNSET)
-                        ? mk_string(Scheme, "")
-                        : mk_counted_string(Scheme, data.data() + start, int(end - start));
-        const EnvInjector injector2(Scheme, s);
-        list = cons(Scheme, s, list);
-    }
-    return reverse_in_place(Scheme, Scheme->NIL, list);
+        return makeString(Scheme, start == PCRE2_UNSET ? "" : data.substr(start, end - start));
+    });
 }
 
 pointer regex_match_all(scheme* Scheme, pointer Args) {
     std::string_view data(argString(Scheme, Args, 1));
     const auto re(cachedPattern(argString(Scheme, Args, 2), Args));
     const auto matchData(matchDataFor(re));
-    pointer list = Scheme->NIL;
-    while (!data.empty()) {
-        if (regexExec(re, matchData, data) < 1) {
-            break;
-        }
+    std::vector<std::string_view> found;
+    while (!data.empty() && regexExec(re, matchData, data) > 0) {
         const PCRE2_SIZE* ovector = pcre2_get_ovector_pointer(matchData.get());
-        const EnvInjector injector(Scheme, list);
-        pointer s =
-            mk_counted_string(Scheme, data.data() + ovector[0], int(ovector[1] - ovector[0]));
-        const EnvInjector injector2(Scheme, s);
-        list = cons(Scheme, s, list);
+        found.push_back(data.substr(ovector[0], ovector[1] - ovector[0]));
         // a zero-width match leaves the end offset where the search started,
         // so step at least one character or this never terminates
-        const size_t advance = (ovector[1] > 0) ? size_t(ovector[1]) : 1;
-        if (advance >= data.size()) {
-            break;
-        }
-        data.remove_prefix(advance);
+        data.remove_prefix(std::max<size_t>(ovector[1], 1));
     }
-    return reverse_in_place(Scheme, Scheme->NIL, list);
+    return makeStrings(Scheme, found);
 }
 
 pointer regex_split(scheme* Scheme, pointer Args) {
     std::string_view data(argString(Scheme, Args, 1));
     const auto re(cachedPattern(argString(Scheme, Args, 2), Args));
     const auto matchData(matchDataFor(re));
-    pointer list = Scheme->NIL;
-    while (true) {
-        if (data.empty() || regexExec(re, matchData, data) < 1) {
-            if (!data.empty())  // append remaining chars if any left
-            {
-                // mk_counted_string and cons can each trigger GC: without
-                // protection, `list` and the fresh string (referenced only
-                // from this C frame) are collected and the cons links freed
-                // cells, corrupting whatever reuses them
-                const EnvInjector injector(Scheme, list);
-                pointer s = mk_counted_string(Scheme, data.data(), int(data.size()));
-                const EnvInjector injector2(Scheme, s);
-                list = cons(Scheme, s, list);
-            }
-            return reverse_in_place(Scheme, Scheme->NIL, list);
+    std::vector<std::string_view> pieces;
+    while (!data.empty()) {
+        if (regexExec(re, matchData, data) < 1) {
+            pieces.push_back(data);  // what is left after the last match
+            break;
         }
         const PCRE2_SIZE* ovector = pcre2_get_ovector_pointer(matchData.get());
-        size_t piece = size_t(ovector[0]);
-        size_t advance = size_t(ovector[1]);
-        if (advance == 0) {
-            // zero-width match at the start of what's left: take one character
-            // into this piece, so the loop makes progress
-            piece = 1;
-            advance = 1;
-        }
-        const EnvInjector injector(Scheme, list);
-        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): the length is passed
-        pointer s = mk_counted_string(Scheme, data.data(), int(piece));
-        const EnvInjector injector2(Scheme, s);
-        list = cons(Scheme, s, list);
-        if (advance >= data.size()) {
-            return reverse_in_place(Scheme, Scheme->NIL, list);
-        }
-        data.remove_prefix(advance);
+        // a zero-width match at the start of what's left: take one character
+        // into this piece, so the loop makes progress
+        const bool stuck = ovector[1] == 0;
+        pieces.push_back(data.substr(0, stuck ? 1 : ovector[0]));
+        data.remove_prefix(stuck ? 1 : ovector[1]);
     }
+    return makeStrings(Scheme, pieces);
 }
 
 pointer regex_replace(scheme* Scheme, pointer Args) {

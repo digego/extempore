@@ -309,17 +309,12 @@ pointer get_function_args(scheme* Scheme, pointer Args) {
     if (!func) {
         return Scheme->F;
     }
-    pointer str = mk_string(Scheme, formatLLVMType(func->getReturnType()).c_str());
-    pointer p = cons(Scheme, str, Scheme->NIL);
-    for (const auto& arg : func->args()) {
-        // the injector must span the cons too: cons can itself trigger GC,
-        // and p is only referenced from this frame
-        const EnvInjector injector(Scheme, p);
-        str = mk_string(Scheme, formatLLVMType(arg.getType()).c_str());
-        const EnvInjector injector2(Scheme, str);
-        p = cons(Scheme, str, p);
-    }
-    return reverse_in_place(Scheme, Scheme->NIL, p);
+    std::vector<llvm::Type*> types{func->getReturnType()};
+    const auto params = func->getFunctionType()->params();
+    types.insert(types.end(), params.begin(), params.end());
+    return makeList(Scheme, types, [&](llvm::Type* type) {
+        return mk_string(Scheme, formatLLVMType(type).c_str());
+    });
 }
 
 pointer get_function_varargs(scheme* Scheme, pointer Args) {
@@ -521,23 +516,23 @@ pointer llvm_print_closure(scheme* Scheme, pointer Args)  // TODO
     return Scheme->T;
 }
 
-pointer llvm_closure_last_name(scheme* Scheme, pointer Args) {
-    std::string rgx(argString(Scheme, Args, 1));
-    rgx += "__[0-9]*";
+// The function the last compile of the closure Name gave it, or "".
+std::string closureLastName(const char* Name) {
+    const std::string rgx = std::string(Name) + "__[0-9]*";
     std::string last_name;
-    bool found = false;
     for (auto module : jit::getModules()) {
         for (const auto& func : module->getFunctionList()) {
             if (func.hasName() && rmatch(rgx.data(), func.getName().str().c_str())) {
                 last_name = func.getName().str();
-                found = true;
             }
         }
     }
-    if (found) {
-        return mk_string(Scheme, last_name.c_str());
-    }
-    return Scheme->F;
+    return last_name;
+}
+
+pointer llvm_closure_last_name(scheme* Scheme, pointer Args) {
+    const std::string name = closureLastName(argString(Scheme, Args, 1));
+    return name.empty() ? Scheme->F : mk_string(Scheme, name.c_str());
 }
 
 pointer llvm_disasm(scheme* Scheme, pointer Args) {
@@ -547,22 +542,21 @@ pointer llvm_disasm(scheme* Scheme, pointer Args) {
         log::warn(log::jit, "disassembly syntax must be 0 (at&t) or 1 (intel); using 1 (intel)");
         syntax = 1;
     }
-    pointer name(locked<llvm_closure_last_name>(Scheme, Args));
-    if (!is_string(name)) {
-        throw ScmRuntimeError(std::string("llvm:disassemble: no compiled closure named ") +
-                                  argString(Scheme, Args, 1),
+    const char* closure = argString(Scheme, Args, 1);
+    const std::string name = jit::getThreadSafeContext().withContextDo(
+        [&](llvm::LLVMContext*) { return closureLastName(closure); });
+    if (name.empty()) {
+        throw ScmRuntimeError(std::string("llvm:disassemble: no compiled closure named ") + closure,
                               Args);
     }
-    const EnvInjector injector(Scheme, name);
-    pointer lookupArgs = cons(Scheme, name, pair_cdr(Args));
-    const EnvInjector injector2(Scheme, lookupArgs);
-    pointer fp = get_function_pointer(Scheme, lookupArgs);
-    if (!is_cptr(fp)) {
-        throw ScmRuntimeError(
-            std::string("llvm:disassemble: no function pointer for ") + string_value(name), Args);
+    // Callbacks can run in here, so no Scheme value is held across it.
+    const auto address = functionAddress(Scheme, name);
+    if (!address) {
+        throw ScmRuntimeError("llvm:disassemble: no function pointer for " + name, Args);
     }
-    auto fptr(reinterpret_cast<unsigned char*>(cptr_value(fp)));
-    return mk_string(Scheme, extemp::jit::llvm_disassemble(fptr, syntax).c_str());
+    return mk_string(
+        Scheme,
+        extemp::jit::llvm_disassemble(reinterpret_cast<unsigned char*>(address), syntax).c_str());
 }
 
 // Map a symbol name to a process address for future compiles, replacing any
@@ -657,14 +651,8 @@ pointer get_named_type(scheme* Scheme, pointer Args) {
 
 pointer list_modules(scheme* Scheme, pointer Args) {
     // ORC keeps multiple modules. Expose the stored metadata clones.
-    pointer p = Scheme->NIL;
-    for (auto module : jit::getModules()) {
-        const EnvInjector injector(Scheme, p);
-        pointer c = mk_cptr(Scheme, module);
-        const EnvInjector injector2(Scheme, c);
-        p = cons(Scheme, c, p);
-    }
-    return reverse_in_place(Scheme, Scheme->NIL, p);
+    return makeList(Scheme, jit::getModules(),
+                    [&](llvm::Module* module) { return mk_cptr(Scheme, module); });
 }
 
 pointer export_llvmmodule_bitcode(scheme* Scheme, pointer Args) {
