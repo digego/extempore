@@ -936,46 +936,18 @@ struct EXTLLVMCleanupRegistrar {
 // exits is shown up to its first one) or after kDisassembleLimit bytes.
 std::string llvm_disassemble(const unsigned char* Code, int syntax) {
     constexpr size_t kDisassembleLimit = size_t{64} * 1024;
-    std::string Error;
+    const llvm::Target& target = TM->getTarget();
+    const llvm::Triple& triple = TM->getTargetTriple();
+    const llvm::MCSubtargetInfo& subtarget = TM->getMCSubtargetInfo();
+    const llvm::MCInstrInfo* instructions = TM->getMCInstrInfo();
 
-    // Get target triple from host
-    const std::string TripleName = llvm::sys::getProcessTriple();
-    const llvm::Triple Triple(TripleName);
-
-    // Look up target
-    const llvm::Target* TheTarget = llvm::TargetRegistry::lookupTarget(Triple, Error);
-    if (!TheTarget) {
-        return "Disassembler error: " + Error;
+    llvm::MCContext Ctx(triple, TM->getMCAsmInfo(), TM->getMCRegisterInfo(), subtarget);
+    const std::unique_ptr<llvm::MCDisassembler> DisAsm(target.createMCDisassembler(subtarget, Ctx));
+    const std::unique_ptr<llvm::MCInstPrinter> IP(target.createMCInstPrinter(
+        triple, syntax, TM->getMCAsmInfo(), *instructions, TM->getMCRegisterInfo()));
+    if (!DisAsm || !IP) {
+        return "no disassembler for " + triple.str();
     }
-
-    const std::unique_ptr<const llvm::MCRegisterInfo> MRI(TheTarget->createMCRegInfo(Triple));
-    if (!MRI)
-        return "Failed to create MCRegisterInfo";
-
-    const llvm::MCTargetOptions MCOptions;
-    const std::unique_ptr<const llvm::MCAsmInfo> AsmInfo(
-        TheTarget->createMCAsmInfo(*MRI, Triple, MCOptions));
-    if (!AsmInfo)
-        return "Failed to create MCAsmInfo";
-
-    const std::unique_ptr<const llvm::MCSubtargetInfo> STI(
-        TheTarget->createMCSubtargetInfo(Triple, "", ""));
-    if (!STI)
-        return "Failed to create MCSubtargetInfo";
-
-    const std::unique_ptr<const llvm::MCInstrInfo> MII(TheTarget->createMCInstrInfo());
-    if (!MII)
-        return "Failed to create MCInstrInfo";
-
-    llvm::MCContext Ctx(Triple, *AsmInfo, *MRI, *STI);
-    std::unique_ptr<llvm::MCDisassembler> DisAsm(TheTarget->createMCDisassembler(*STI, Ctx));
-    if (!DisAsm)
-        return "Failed to create MCDisassembler";
-
-    std::unique_ptr<llvm::MCInstPrinter> IP(
-        TheTarget->createMCInstPrinter(Triple, syntax, *AsmInfo, *MII, *MRI));
-    if (!IP)
-        return "Failed to create MCInstPrinter";
 
     IP->setPrintImmHex(true);
 
@@ -994,9 +966,9 @@ std::string llvm_disassemble(const unsigned char* Code, int syntax) {
         OS.write("0x", 2);
         OS.write_hex(size_t(Code) + index);
         OS.write(": ", 2);
-        IP->printInst(&Inst, 0, "", *STI, OS);
+        IP->printInst(&Inst, 0, "", subtarget, OS);
         OS << "\n";
-        if (MII->get(Inst.getOpcode()).isReturn()) {
+        if (instructions->get(Inst.getOpcode()).isReturn()) {
             break;
         }
         index += size;
@@ -1219,28 +1191,28 @@ llvm::Error defineAbsoluteSymbol(std::string_view Name, void* Addr) {
     });
     auto& JD = JIT->getMainJITDylib();
     auto sym = JIT->mangleAndIntern(name);
-    const auto define = [&]() {
-        llvm::orc::SymbolMap symbols;
-        symbols[sym] = {llvm::orc::ExecutorAddr::fromPtr(Addr), llvm::JITSymbolFlags::Exported};
-        return JD.define(llvm::orc::absoluteSymbols(std::move(symbols)));
-    };
-    auto err = define();
-    if (!err) {
-        return llvm::Error::success();
-    }
-    bool duplicate = false;
-    std::string message;
-    llvm::handleAllErrors(
-        std::move(err), [&](const llvm::orc::DuplicateDefinition&) { duplicate = true; },
-        [&](const llvm::ErrorInfoBase& e) { message = e.message(); });
-    if (!duplicate) {
-        return llvm::make_error<llvm::StringError>(message, llvm::inconvertibleErrorCode());
-    }
-    if (auto rerr = JD.remove({sym})) {  // an earlier absolute definition
-        return rerr;
-    }
-    return define();
+    llvm::consumeError(JD.remove({sym}));  // an earlier absolute definition, if any
+    return JD.define(llvm::orc::absoluteSymbols(
+        {{sym, {llvm::orc::ExecutorAddr::fromPtr(Addr), llvm::JITSymbolFlags::Exported}}}));
 }
+
+namespace {
+
+// Nothing runs without the JIT, so a failure to make it ends the process.
+void orExit(llvm::Error Failure) {
+    if (Failure) {
+        log::error(log::jit, "could not start LLVM: {}", llvm::toString(std::move(Failure)));
+        log::flush();
+        exit(1);
+    }
+}
+
+template <typename T> T orExit(llvm::Expected<T> Made) {
+    orExit(Made.takeError());
+    return std::move(*Made);
+}
+
+}  // namespace
 
 void initLLVM() {
     if (JIT) [[unlikely]] {
@@ -1271,52 +1243,28 @@ void initLLVM() {
     // Build LLJIT
     auto JITBuilder = llvm::orc::LLJITBuilder();
 
-    // Configure target machine
-    const std::string triple = llvm::sys::getProcessTriple();
-    const std::string cpu =
-        extemp::univ::CPU.empty() ? std::string(llvm::sys::getHostCPUName()) : extemp::univ::CPU;
-
-    // Get host features
-    auto HostFeatures = llvm::sys::getHostCPUFeatures();
-    std::vector<std::string> featureVec;
-    std::string featureString;
-    for (auto& feature : HostFeatures) {
-        std::string featureStr;
-        featureStr += (feature.getValue() ? "+" : "-");
-        featureStr += feature.getKey().str();
-        featureVec.push_back(featureStr);
-        if (!featureString.empty())
-            featureString += ',';
-        featureString += featureStr;
+    // This host's CPU, with all its features, unless --cpu names another.
+    auto JTMB = orExit(llvm::orc::JITTargetMachineBuilder::detectHost());
+    if (!univ::CPU.empty()) {
+        JTMB.setCPU(univ::CPU);
     }
-
-    // Store triple for later use.
-    if (extemp::univ::ARCH.empty()) {
-        extemp::univ::ARCH = triple;
+    JTMB.setCodeGenOptLevel(llvm::CodeGenOptLevel::Aggressive);
+    const std::string triple = JTMB.getTargetTriple().str();
+    const std::string cpu = JTMB.getCPU();
+    if (univ::ARCH.empty()) {
+        univ::ARCH = triple;  // what each module is compiled for
     }
-
-    // Set up target machine builder with actual CPU features.
-    llvm::orc::JITTargetMachineBuilder JTMB{llvm::Triple(triple)};
-    JTMB.setCPU(cpu).addFeatures(featureVec).setCodeGenOptLevel(llvm::CodeGenOptLevel::Aggressive);
 
     // Mirror LLJITBuilder's own linker choice (JITLink except on COFF, with the
     // code and relocation models it sets for JITLink), but supply memory
     // managers whose releases wait out kCodeGracePeriod -- see the module
     // ownership notes above.
-    const bool isCOFF = llvm::Triple(triple).isOSBinFormatCOFF();
-    const bool useJITLink = !isCOFF;
+    const bool useJITLink = !JTMB.getTargetTriple().isOSBinFormatCOFF();
     if (useJITLink) {
         JTMB.setCodeModel(llvm::CodeModel::Small);
         JTMB.setRelocationModel(llvm::Reloc::PIC_);
     }
-    auto TMResult = JTMB.createTargetMachine();
-    if (!TMResult) {
-        log::error(log::jit, "failed to create the target machine: {}",
-                   llvm::toString(TMResult.takeError()));
-        log::flush();
-        exit(1);
-    }
-    TM = std::move(*TMResult);
+    TM = orExit(JTMB.createTargetMachine());
     JITBuilder.setJITTargetMachineBuilder(std::move(JTMB));
     if (useJITLink) {
         JITBuilder.setMemoryManagerCreator(
@@ -1332,8 +1280,7 @@ void initLLVM() {
             });
     }
     JITBuilder.setObjectLinkingLayerCreator(
-        [useJITLink, isCOFF](llvm::orc::ExecutionSession& ES,
-                             llvm::jitlink::JITLinkMemoryManager& MemMgr)
+        [useJITLink](llvm::orc::ExecutionSession& ES, llvm::jitlink::JITLinkMemoryManager& MemMgr)
             -> llvm::Expected<std::unique_ptr<llvm::orc::ObjectLayer>> {
             if (useJITLink) {
                 return std::unique_ptr<llvm::orc::ObjectLayer>(
@@ -1347,21 +1294,12 @@ void initLLVM() {
                 ES, [](const llvm::MemoryBuffer&) {
                     return std::make_unique<llvm::SectionMemoryManager>(mapper);
                 });
-            if (isCOFF) {
-                layer->setOverrideObjectFlagsWithResponsibilityFlags(true);
-                layer->setAutoClaimResponsibilityForObjectSymbols(true);
-            }
+            layer->setOverrideObjectFlagsWithResponsibilityFlags(true);
+            layer->setAutoClaimResponsibilityForObjectSymbols(true);
             return std::unique_ptr<llvm::orc::ObjectLayer>(std::move(layer));
         });
 
-    // Create the JIT.
-    auto JITResult = JITBuilder.create();
-    if (!JITResult) {
-        log::error(log::jit, "failed to create LLJIT: {}", llvm::toString(JITResult.takeError()));
-        log::flush();
-        exit(1);
-    }
-    JIT = std::move(*JITResult);
+    JIT = orExit(JITBuilder.create());
     // ORC would print these to stderr itself (an unresolved symbol, say)
     JIT->getExecutionSession().setErrorReporter(
         [](llvm::Error Err) { log::error(log::jit, "{}", llvm::toString(std::move(Err))); });
@@ -1373,16 +1311,9 @@ void initLLVM() {
     // storage unset, and GCC's -Wmaybe-uninitialized (an error here) fires when
     // the move is inlined into this function. `Fn()` zeroes the storage.
     using DLSG = llvm::orc::DynamicLibrarySearchGenerator;
-    auto DLSGOrErr =
-        DLSG::GetForCurrentProcess(JIT->getDataLayout().getGlobalPrefix(), DLSG::SymbolPredicate(),
-                                   DLSG::AddAbsoluteSymbolsFn());
-    if (!DLSGOrErr) {
-        log::error(log::jit, "failed to create DynamicLibrarySearchGenerator: {}",
-                   llvm::toString(DLSGOrErr.takeError()));
-        log::flush();
-        exit(1);
-    }
-    MainJD.addGenerator(std::move(*DLSGOrErr));
+    MainJD.addGenerator(
+        orExit(DLSG::GetForCurrentProcess(JIT->getDataLayout().getGlobalPrefix(),
+                                          DLSG::SymbolPredicate(), DLSG::AddAbsoluteSymbolsFn())));
 
     if (univ::MODE == univ::Mode::Session) {
         // a release's version is its tag, vN.N.N; a dev build's says how far past
@@ -1402,14 +1333,7 @@ void initLLVM() {
         runtimeSymbols[JIT->mangleAndIntern(name)] = {llvm::orc::ExecutorAddr::fromPtr(addr),
                                                       llvm::JITSymbolFlags::Exported};
     }
-    if (auto err = MainJD.define(llvm::orc::absoluteSymbols(std::move(runtimeSymbols)))) {
-        log::error(log::jit, "failed to register runtime symbols with the JIT: {}",
-                   llvm::toString(std::move(err)));
-        log::flush();
-        exit(1);
-    }
-
-    return;
+    orExit(MainJD.define(llvm::orc::absoluteSymbols(std::move(runtimeSymbols))));
 }
 
 }  // namespace extemp::jit
