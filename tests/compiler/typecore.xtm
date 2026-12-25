@@ -348,3 +348,14 @@
                         (xtc:type:subst-since s3 other)))
                 (list '((2 . i32) (3 . float)) '() #f)
                 "subst-since")
+
+;;;;;;;;;;;;;;;
+;; rendering ;;
+;;;;;;;;;;;;;;;
+
+;; anything can turn up in the error which has a term in it
+(xtmtest-result (map xtc:type:term->string
+                     (list (xtc:type:ptr (xtc:type:napp "Pair" 'i64 'double))
+                           '(odd "term" 1)))
+                (list "Pair{i64,double}*" "(odd \"term\" 1)")
+                "term-to-string")

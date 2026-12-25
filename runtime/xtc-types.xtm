@@ -412,7 +412,7 @@
            (string-append "|" (xtc:type:term->string-list (cdr t)) "|"))
           ((xtc:type:vector? t)
            (string-append "/" (xtc:type:term->string-list (cdr t)) "/"))
-          (else (format #f "~a" t)))))
+          (else (sexpr->string t)))))
 
 (define xtc:type:term->string-list
   (lambda (ts)
