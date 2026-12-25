@@ -821,7 +821,7 @@
 
 ;; d1 to d8 are also the studio's pattern slots (libs/studio/pattern.xtm), which
 ;; keep the names when the studio is loaded.
-(if (not (defined? '*xtmlib-studio-pattern-loaded*))
+(if (not (sys:lib-loaded? 'studio-pattern))
     (begin
       (define d1 (- 62 36))
       (define d2 (- 62 24))

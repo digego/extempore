@@ -90,6 +90,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <unordered_map>
 #include <vector>
 
 // UNIV.h supplies <Windows.h> (behind WIN32_LEAN_AND_MEAN) for GetProcAddress;
@@ -851,6 +852,14 @@ llvm::Module* jitCompile(const std::string& irString, const CompileOptions& Opti
     llvm::Module* modulePtr = nullptr;
 
     jit::getThreadSafeContext().withContextDo([&](llvm::LLVMContext* ctx) {
+        // The libraries whose code is here, by code file. One which was stopped
+        // partway through loading compiles its IR again when it is next loaded.
+        static std::unordered_map<std::string, llvm::Module*> libraries;
+        if (const auto it = libraries.find(Options.codeFile); it != libraries.end()) {
+            modulePtr = it->second;
+            return;
+        }
+
         const std::string modname = std::format("xtmmodule_{}", ++llvm_emitcounter);
         auto mod = std::make_unique<llvm::Module>(modname, *ctx);
         if (!extemp::univ::ARCH.empty()) {
@@ -951,6 +960,9 @@ llvm::Module* jitCompile(const std::string& irString, const CompileOptions& Opti
             modulePtr = nullptr;
         } else {
             modulePtr = metadata;
+            if (!Options.codeFile.empty()) {
+                libraries.emplace(Options.codeFile, metadata);
+            }
 
             for (const auto& name : exportedNames) {
                 jit::registerAdhocAlias(name);

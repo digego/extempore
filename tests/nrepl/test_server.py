@@ -884,6 +884,26 @@ class Protocol(unittest.TestCase):
                         ["2"],
                     )
 
+    def test_a_library_whose_load_was_interrupted_loads_again(self) -> None:
+        (self.xtm.cwd / "stopped.xtm").write_text("""
+            (sys:load-preload-check 'stopped)
+            (xtc:aot:load-ir "xtmbase") ; which is there already
+            (let wait () (if (not (defined? 'stopped:go)) (wait)))
+            (define stopped:end 'reached)""")
+        load = '(sys:load "stopped.xtm")'
+        loaded = "(sys:lib-loaded? 'stopped)"
+        with self.xtm.client() as c:
+            session = c.request(op="clone")[0]["new-session"]
+            eval_id = c.send(op="eval", code=load, session=session)
+            time.sleep(0.5)
+            c.request(op="interrupt", session=session, **{"interrupt-id": eval_id})
+            self.assertIn("interrupted", statuses(list(c.responses(eval_id))))
+            self.assertEqual(values(c.request(op="eval", code=loaded)), ["#f"])
+            rs = c.request(op="eval", code=f"(define stopped:go #t) {load} stopped:end {loaded}")
+            self.assertEqual(values(rs)[1:], ["#t", "reached", "#t"], rs)
+            # and not a third time
+            self.assertEqual(values(c.request(op="eval", code=load)), ["#f"])
+
     def test_time_limit_stops_a_tight_loop(self) -> None:
         with self.xtm.client() as c:
             c.request(op="eval", code="(sys:set-default-timeout 44100)")
@@ -1038,7 +1058,7 @@ class Startup(unittest.TestCase):
         with Extempore() as xtm:
             with xtm.client() as c:
                 # base is still loading, or just has: either way the eval sees it
-                rs = c.request(op="eval", code="(defined? '*xtmlib-base-loaded*)")
+                rs = c.request(op="eval", code="(sys:lib-loaded? 'base)")
         self.assertEqual(values(rs), ["#t"])
 
 

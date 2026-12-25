@@ -1764,23 +1764,35 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Load which safely breaks on calling sys:load-escape
 ;;
-(define *sys:load-escape-stack* (list *sys:toplevel-continuation*))
+
+;; leaves the file being loaded: a continuation, which sys:load binds
+(define *sys:load-escape* *sys:toplevel-continuation*)
 
 (define sys:load-escape
-  (lambda (msg)
-    (let ((k (car *sys:load-escape-stack*)))
-      (if (not (equal? *sys:toplevel-continuation* k))
-          (set! *sys:load-escape-stack* (cdr *sys:load-escape-stack*)))
-      (k msg))))
+  (lambda (msg) (*sys:load-escape* msg)))
 
+;; The libraries which are loaded, and those being loaded: the names their files
+;; give sys:load-preload-check. sys:load moves a name to the first list at the
+;; end of the file. If the load is stopped before then the name is in neither, so
+;; the library can be loaded again.
+(define *sys:libs-loaded* '())
+(define *sys:libs-loading* '())
+
+(define sys:lib-loaded?
+  (lambda (lib)
+    (if (or (memq lib *sys:libs-loaded*) (memq lib *sys:libs-loading*)) #t #f)))
+
+;; The first form of a library's file: leaves the file if the library is loaded.
 (define sys:load-preload-check
   (lambda (libname)
     (if (not (or (symbol? libname) (string? libname)))
         (sys:load-escape "Error: lib-name must be symbol or string."))
     (if (not (string=? (ipc:get-process-name) "primary"))
         (sys:load-escape "Error: xtlang code must be compiled in the primary process."))
-    (if (defined? (string->symbol (string-append "*xtmlib-" (atom->string libname) "-loaded*")))
-        (sys:load-escape (string-append (atom->string libname) " already loaded")))))
+    (let ((lib (string->symbol (atom->string libname))))
+      (if (sys:lib-loaded? lib)
+          (sys:load-escape (string-append (atom->string libname) " already loaded")))
+      (set! *sys:libs-loading* (cons lib *sys:libs-loading*)))))
 
 
 (define filename-from-path
@@ -1818,70 +1830,69 @@
           own
           (string-append (sys:lib-dir) "/aot-cache/" name)))))
 
-(define *global-sysload-evals* (make-list-with-proc 10 (lambda (i) #f)))
-
 (define sys:load
   (lambda (path . quiet?)
     (sys:wait-turn)
-    (let ((file-string (or (sys:slurp-file path)
-                           (sys:slurp-file (string-append (sys:share-dir) "/" path)))))
-      ;; where the file's definitions are (runtime/index.xtm), unless the file
-      ;; is one the compiler wrote
-      (if (and file-string (not (regex:match? path "/aot-cache/")))
-          (index:scan file-string path 1))
-      (if (not file-string)
-          (if (or (null? quiet?) (not (car quiet?)))
-              (begin (log:error "sys:load: can't find" path)
-                     #f)
-              #f)
-          (let ((input (open-input-string file-string))
-                (msg (call/cc
-                      (lambda (k)
-                        (set! *sys:load-escape-stack* (cons k *sys:load-escape-stack*))
-                        ""))))
-            (if (string=? msg "")
-                ;; Each top-level form is evaluated inside its own catch: an
-                ;; error is reported (with the file's path, which the string
-                ;; port doesn't carry) and loading carries on with the next
-                ;; form, but the load as a whole then returns #f. The report
-                ;; is printed here rather than left to the error port so it
-                ;; appears in sequence with the file's own output, and at all
-                ;; in a batch run that quits before the enclosing eval returns.
-                ;; Under AOT compilation a failed form must instead abort
-                ;; the compile, so no cache is ever written from a partial
-                ;; load.
-                (let loop ((sexpr (read input))
-                           (ok #t))
-                  (if (eof-object? sexpr)
-                      (begin
-                        (close-input-port input)
-                        (set! *sys:load-escape-stack* (cdr *sys:load-escape-stack*))
-                        ok)
-                      (let ((line (+ 1 (port-line-number input)))) ;; where the form ends, as s7 reports it
-                        (set! *global-sysload-evals* (cons sexpr *global-sysload-evals*))
-                        (set! *global-sysload-evals* (list-head *global-sysload-evals* 10))
-                        (let ((form-ok
-                               (*s7-catch* #t
-                                           (lambda ()
-                                             (eval (car *global-sysload-evals*) (interaction-environment))
-                                             #t)
-                                           (lambda (tag info)
-                                             (log:emit 'error #f
-                                                       (sys:error-report-string
-                                                        tag (copy info)
-                                                        (string-append path ":" (number->string line))))
-                                             (if (and (defined? 'xtc:aot:currently-compiling?)
-                                                      (xtc:aot:currently-compiling?))
-                                                 (begin
-                                                   (log:error "AOT compilation failed while loading" path)
-                                                   (xtc:aot:abort-compilation)))
-                                             #f))))
-                          (loop (read input) (and form-ok ok))))))
-                (begin
-                  (if (or (null? quiet?) (not (car quiet?)))
-                      (log:debug "sys:load:" msg))
-                  (close-port input)
-                  #f)))))))
+    (let ((text (or (sys:slurp-file path)
+                    (sys:slurp-file (string-append (sys:share-dir) "/" path))))
+          (quiet? (and (pair? quiet?) (car quiet?))))
+      (cond ((not text)
+             (if (not quiet?)
+                 (log:error "sys:load: can't find" path))
+             #f)
+            (else
+             ;; where the file's definitions are (runtime/index.xtm), unless the file
+             ;; is one the compiler wrote
+             (if (not (regex:match? path "/aot-cache/"))
+                 (index:scan text path 1))
+             (let ((result (call/cc (lambda (leave) (sys:load-forms text path leave)))))
+               (cond ((string? result) ; what sys:load-escape was given
+                      (if (not quiet?)
+                          (log:debug "sys:load:" result))
+                      #f)
+                     (else result))))))))
+
+;; Evaluate the forms in TEXT, the contents of the file at PATH: #t unless one
+;; raised an error.
+;;
+;; Each top-level form is evaluated inside its own catch: an error is reported
+;; (with the file's path, which the string port doesn't carry) and loading
+;; carries on with the next form, but the load as a whole then returns #f. The
+;; report is printed here rather than left to the error port so it appears in
+;; sequence with the file's own output, and at all in a batch run that quits
+;; before the enclosing eval returns. Under AOT compilation a failed form must
+;; instead abort the compile, so no cache is ever written from a partial load.
+(define sys:load-forms
+  (lambda (text path leave)
+    (let-temporarily ((*sys:load-escape* leave)
+                      (*sys:libs-loading* *sys:libs-loading*))
+                     (let ((input (open-input-string text))
+                           (outer *sys:libs-loading*))
+                       (let loop ((form (read input))
+                                  (ok #t))
+                         (if (eof-object? form)
+                             (begin
+                               (set! *sys:libs-loaded*
+                                     (append (cl:set-difference *sys:libs-loading* outer) *sys:libs-loaded*))
+                               ok)
+                             (let* ((line (+ 1 (port-line-number input))) ; where the form ends, as s7 reports it
+                                    (form-ok
+                                     (*s7-catch* #t
+                                                 (lambda ()
+                                                   (eval form (interaction-environment))
+                                                   #t)
+                                                 (lambda (tag info)
+                                                   (log:emit 'error #f
+                                                             (sys:error-report-string
+                                                              tag (copy info)
+                                                              (string-append path ":" (number->string line))))
+                                                   (if (and (defined? 'xtc:aot:currently-compiling?)
+                                                            (xtc:aot:currently-compiling?))
+                                                       (begin
+                                                         (log:error "AOT compilation failed while loading" path)
+                                                         (xtc:aot:abort-compilation)))
+                                                   #f))))
+                               (loop (read input) (and form-ok ok)))))))))
 
 ;; load, wait and quit: with status 1 if a form in the file raised an error, or
 ;; if anything logged one in a run (see quit)

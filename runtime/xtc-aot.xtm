@@ -360,51 +360,45 @@
                  (output-dir (xtc:aot:sanitize-platform-path (sys:aot-cache-output-dir)))
                  (aot-compilation-file-path (xtc:aot:sanitize-platform-path (string-append output-dir "/" libname)))
                  (ll-path (xtc:aot:sanitize-platform-path (string-append output-dir "/" libname-no-extension ".ll"))))
-            (if (not (sys:load-preload-check (string->symbol libname-no-extension)))
-                (begin (log:emit 'error 'compiler "AOT-compilation file not written for" libname)
-                       (close-port *xtc:aot:current-output-port*)
-                       (set! *xtc:aot:current-output-port* #f))
+            ;; create the aot-cache dir if it doesn't exist
+            (sys:command (string-append (xtc:aot:unix-or-windows "mkdir -p \"" "md \"") output-dir "\""))
+            ;; remove old AOT file if present
+            (if (file-exists? aot-compilation-file-path)
+                (sys:command (string-append (xtc:aot:unix-or-windows "rm " "DEL ") aot-compilation-file-path)))
+            ;; remove old LL file if present
+            (if (file-exists? ll-path)
+                (sys:command (string-append (xtc:aot:unix-or-windows "rm " "DEL ") ll-path)))
+            ;; open output file, ready for writing
+            (set! *xtc:aot:current-output-port* (open-output-file aot-compilation-file-path))
+            (set! *xtc:aot:current-output-path* aot-compilation-file-path)
+            (if (xtc:aot:currently-compiling?)
                 (begin
-                  ;; if the preload check passes, create aot-cache dir
-                  ;; if it doesn't exist
-                  (sys:command (string-append (xtc:aot:unix-or-windows "mkdir -p \"" "md \"") output-dir "\""))
-                  ;; remove old AOT file if present
-                  (if (file-exists? aot-compilation-file-path)
-                      (sys:command (string-append (xtc:aot:unix-or-windows "rm " "DEL ") aot-compilation-file-path)))
-                  ;; remove old LL file if present
-                  (if (file-exists? ll-path)
-                      (sys:command (string-append (xtc:aot:unix-or-windows "rm " "DEL ") ll-path)))
-                  ;; open output file, ready for writing
-                  (set! *xtc:aot:current-output-port* (open-output-file aot-compilation-file-path))
-                  (set! *xtc:aot:current-output-path* aot-compilation-file-path)
-                  (if (xtc:aot:currently-compiling?)
+                  (llvm:optimize #t); // should this be restored later?
+                  ;; this is the 'success' branch
+                  (set! *xtc:aot:current-lib-name* libname-no-extension)
+                  ;; module name for globals
+                  (set! *xtc:globals:global-module-name* libname-no-extension)
+                  ;; (xtc:aot:insert-header libname-no-extension)
+                  (log:emit 'info 'compiler "Started compiling" lib-path)
+                  (sys:load lib-path)
+                  ;; an error which was logged and not raised (a file
+                  ;; sys:load can't find) fails the compile too
+                  (if (sys:failed?)
                       (begin
-                        (llvm:optimize #t); // should this be restored later?
-                        ;; this is the 'success' branch
-                        (set! *xtc:aot:current-lib-name* libname-no-extension)
-                        ;; module name for globals
-                        (set! *xtc:globals:global-module-name* libname-no-extension)
-                        ;; (xtc:aot:insert-header libname-no-extension)
-                        (log:emit 'info 'compiler "Started compiling" lib-path)
-                        (sys:load lib-path)
-                        ;; an error which was logged and not raised (a file
-                        ;; sys:load can't find) fails the compile too
-                        (if (sys:failed?)
-                            (begin
-                              (log:emit 'error 'compiler "AOT compilation failed:" lib-path)
-                              (xtc:aot:abort-compilation)))
-                        (log:emit 'info 'compiler "Finished compiling" lib-path)
-                        (log:emit 'info 'compiler "JIT-compiling IR")
-                        (sys:dump-string-to-file ll-path (xtc:emit:buffer->string *xtc:codegen:queued-llvm-ir-string*))
-                        (close-port *xtc:aot:current-output-port*)
-                        (set! *xtc:globals:global-module-name* #f)
-                        (set! *xtc:aot:current-lib-name* "xtmdylib")
-                        (if  *xtc:aot:current-output-port*
-                             (begin (set! *xtc:aot:current-output-port* #f)
-                                    (log:emit 'info 'compiler "Successfully wrote file to" aot-compilation-file-path)
-                                    (xtc:aot:print-compilation-details start-time)
-                                    (quit 0))
-                             (begin (log:emit 'error 'compiler "something went wrong in writing the output file" aot-compilation-file-path)
-                                    (quit 1))))
-                      (begin (log:emit 'error 'compiler "cannot write file at" aot-compilation-file-path)
-                             (quit 2))))))))))
+                        (log:emit 'error 'compiler "AOT compilation failed:" lib-path)
+                        (xtc:aot:abort-compilation)))
+                  (log:emit 'info 'compiler "Finished compiling" lib-path)
+                  (log:emit 'info 'compiler "JIT-compiling IR")
+                  (sys:dump-string-to-file ll-path (xtc:emit:buffer->string *xtc:codegen:queued-llvm-ir-string*))
+                  (close-port *xtc:aot:current-output-port*)
+                  (set! *xtc:globals:global-module-name* #f)
+                  (set! *xtc:aot:current-lib-name* "xtmdylib")
+                  (if  *xtc:aot:current-output-port*
+                       (begin (set! *xtc:aot:current-output-port* #f)
+                              (log:emit 'info 'compiler "Successfully wrote file to" aot-compilation-file-path)
+                              (xtc:aot:print-compilation-details start-time)
+                              (quit 0))
+                       (begin (log:emit 'error 'compiler "something went wrong in writing the output file" aot-compilation-file-path)
+                              (quit 1))))
+                (begin (log:emit 'error 'compiler "cannot write file at" aot-compilation-file-path)
+                       (quit 2))))))))

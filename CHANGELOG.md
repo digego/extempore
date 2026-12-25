@@ -97,6 +97,9 @@ logged or an assertion has failed, and `(quit 0)` still gives 0.
 `sys:load-then-quit` gives 1 for an error in a callback, where it saw only those
 raised while the file loaded.
 
+A library whose load was interrupted can be loaded again. It counted as loaded,
+with some of its functions missing, until Extempore was restarted.
+
 Interrupting an evaluation no longer spoils the function it was defining. The
 name could stay unusable for the rest of the session, another function could get
 the wrong string, and Extempore could crash, sometimes seconds later. After an

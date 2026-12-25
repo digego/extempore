@@ -96,7 +96,7 @@
              (close-port port)
              #t))
           ;; the library is loaded already: nothing to do
-          ((defined? (string->symbol (string-append "*xtmlib-" name "-loaded*"))) #f)
+          ((sys:lib-loaded? (string->symbol name)) #f)
           (else
            (let ((note (and *xtc:globals:with-cache* (studio:aot:read-note name))))
              (cond ((not note) #f)
