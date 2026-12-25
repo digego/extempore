@@ -40,6 +40,7 @@
 #include <EXTRuntime.h>
 #include <UNIV.h>
 
+#include <atomic>
 #include <vector>
 #include <string>
 #include <string_view>
@@ -121,7 +122,7 @@ llvm::Expected<std::unique_ptr<llvm::MemoryBuffer>> generateCode(llvm::Module& M
 llvm::Error addTrackedModule(std::unique_ptr<llvm::MemoryBuffer> Object, ModuleSymbols Symbols,
                              std::unique_ptr<llvm::Module> Metadata);
 
-extern int64_t LLVM_COUNT;
+extern std::atomic<int64_t> LLVM_COUNT;
 extern bool OPTIMIZE_COMPILES;
 extern bool VERIFY_COMPILES;
 extern int OPTIMIZATION_LEVEL;  // 0=O0, 1=O1, 2=O2, 3=O3

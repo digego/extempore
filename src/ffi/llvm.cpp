@@ -90,7 +90,6 @@
 #include <optional>
 #include <string>
 #include <system_error>
-#include <unordered_map>
 #include <vector>
 
 // UNIV.h supplies <Windows.h> (behind WIN32_LEAN_AND_MEAN) for GetProcAddress;
@@ -455,8 +454,7 @@ pointer llvm_count_set(s7_scheme* Scheme, pointer Args) {
 }
 
 pointer llvm_count_inc(s7_scheme* Scheme, pointer Args) {
-    ++jit::LLVM_COUNT;
-    return llvm_count(Scheme, Args);
+    return mk_integer(Scheme, ++jit::LLVM_COUNT);
 }
 
 pointer callClosure(s7_scheme* Scheme, pointer Args) {
@@ -609,33 +607,6 @@ pointer update_mapping(s7_scheme* Scheme, pointer Args) {
     // The previous address is not tracked under ORC; "old" is always 0.
     defineJITSymbol(sym, ptr);
     return mk_cptr(Scheme, nullptr);
-}
-
-// Written from whichever scheme process thread is compiling, so both ends take
-// the lock and the reader copies out.
-std::mutex LLVM_ALIAS_TABLE_MUTEX;
-std::unordered_map<std::string, std::string> LLVM_ALIAS_TABLE;
-
-pointer add_llvm_alias(s7_scheme* Scheme, pointer Args) {
-    std::string alias(argString(Scheme, Args, 1));
-    std::string target(argString(Scheme, Args, 2));
-    const std::lock_guard<std::mutex> lock(LLVM_ALIAS_TABLE_MUTEX);
-    LLVM_ALIAS_TABLE[std::move(alias)] = std::move(target);
-    return s7_t(Scheme);
-}
-
-pointer get_llvm_alias(s7_scheme* Scheme, pointer Args) {
-    const std::string alias(argString(Scheme, Args, 1));
-    std::string target;
-    {
-        const std::lock_guard<std::mutex> lock(LLVM_ALIAS_TABLE_MUTEX);
-        const auto iter(LLVM_ALIAS_TABLE.find(alias));
-        if (iter == LLVM_ALIAS_TABLE.end()) {
-            return s7_f(Scheme);
-        }
-        target = iter->second;
-    }
-    return mk_string(Scheme, target.c_str());
 }
 
 pointer get_named_type(s7_scheme* Scheme, pointer Args) {
@@ -1114,8 +1085,6 @@ std::span<const FFIEntry> llvmDefs() {
         FFI_DEF("llvm:disassemble", llvm_disasm, 1, 1, false),
         FFI_DEF("llvm:bind-symbol", bind_symbol, 2, 0, false),
         FFI_DEF("llvm:update-mapping", update_mapping, 2, 0, false),
-        FFI_DEF("llvm:add-llvm-alias", add_llvm_alias, 2, 0, false),
-        FFI_DEF("llvm:get-llvm-alias", get_llvm_alias, 1, 0, false),
         FFI_DEF("llvm:get-named-type", locked<get_named_type>, 1, 0, false),
         FFI_DEF("llvm:export-module", locked<export_llvmmodule_bitcode>, 2, 0, false),
     };

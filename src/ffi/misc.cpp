@@ -49,10 +49,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <mutex>
 #include <string>
-#include <unordered_map>
-#include <utility>
 
 namespace extemp::ffi {
 
@@ -383,46 +380,6 @@ pointer scmAddForeignFunc(s7_scheme* sc, pointer Args) {
     return s7_name_to_value(sc, name);
 }
 
-using entry_type = std::pair<std::string, std::string>;
-
-// The codegen dictionary is written from whichever scheme process thread is
-// compiling, so every access takes the lock and copies out --- handing back a
-// pointer into the map would outlive the lock.
-std::mutex sImpCirDictMutex;
-entry_type sDictHistory[2];
-std::unordered_map<std::string, entry_type> sImpCirDict;
-
-entry_type getEntry(const char* Key) {
-    const std::lock_guard<std::mutex> lock(sImpCirDictMutex);
-    if (!strcmp(Key, "current")) {
-        return sDictHistory[0];
-    }
-    if (!strcmp(Key, "previous")) {
-        return sDictHistory[1];
-    }
-    return sImpCirDict[Key];
-}
-
-pointer impcirGetName(s7_scheme* Scheme, pointer Args) {
-    return mk_string(Scheme, getEntry(argString(Scheme, Args, 1)).first.c_str());
-}
-
-pointer impcirGetType(s7_scheme* Scheme, pointer Args) {
-    return mk_string(Scheme, getEntry(argString(Scheme, Args, 1)).second.c_str());
-}
-
-pointer impcirAdd(s7_scheme* Scheme, pointer Args) {
-    const std::string key(argString(Scheme, Args, 1));
-    entry_type entry(argString(Scheme, Args, 2), argString(Scheme, Args, 3));
-
-    const std::lock_guard<std::mutex> lock(sImpCirDictMutex);
-    entry_type& slot = sImpCirDict[key];
-    slot = std::move(entry);
-    sDictHistory[1] = std::move(sDictHistory[0]);
-    sDictHistory[0] = slot;
-    return s7_t(Scheme);
-}
-
 }  // namespace
 
 std::span<const FFIEntry> miscDefs() {
@@ -459,9 +416,6 @@ std::span<const FFIEntry> miscDefs() {
         FFI_DEF("log:level", logLevel, 0, 1, false),
         FFI_DEF("log:styled", logStyled, 3, 0, false),
         FFI_DEF("mk-ff", scmAddForeignFunc, 2, 0, false),
-        FFI_DEF("xtc:codegen:getname", impcirGetName, 1, 0, false),
-        FFI_DEF("xtc:codegen:gettype", impcirGetType, 1, 0, false),
-        FFI_DEF("xtc:codegen:addtodict", impcirAdd, 3, 0, false),
     };
     return defs;
 }

@@ -67,3 +67,11 @@
 (bind-func system_test_times_7 (lambda (x:i64) (* x 7)))
 (ipc:bind-func "test-process" 'system_test_times_7)
 (xtmtest-result (ipc:call "test-process" 'system_test_times_7 6) 42)
+
+;; a string in an xtlang function is the one it was compiled with, whichever
+;; process compiled it
+(bind-func system_test_text (lambda () "compiled in the first process"))
+(ipc:eval "test-process" (bind-func system_test_other_text (lambda () "compiled in the second")))
+(ipc:define "test-process" 'other-text (lambda () (cptr->string (system_test_other_text))))
+(xtmtest-result (ipc:call "test-process" 'other-text) "compiled in the second")
+(xtmtest-result (cptr->string (system_test_text)) "compiled in the first process")

@@ -397,7 +397,7 @@ llvm::orc::ThreadSafeContext& getThreadSafeContext() {
 }
 
 std::vector<llvm::Module*> Ms;
-int64_t LLVM_COUNT = 0l;
+std::atomic<int64_t> LLVM_COUNT = 0;
 bool OPTIMIZE_COMPILES = true;
 bool VERIFY_COMPILES = true;
 int OPTIMIZATION_LEVEL = 2;  // Default to O2

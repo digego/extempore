@@ -1349,22 +1349,21 @@
                         (string-append (if (< n 16) "\\0" "\\") (number->string n 16)))))
                 (string->list str)))))
 
+;; The string constants this interpreter has compiled: the text of each, and the
+;; name of its global. The JIT is one namespace for every interpreter in the
+;; process, so the number in a name comes from their shared counter.
+(define *xtc:codegen:string-constants* (make-hashtable 1024))
+
 (define xtc:codegen:make-const-string
   (lambda (ast)
-    (let ((os (xtc:emit:new-buffer))
-          (bytes (xtc:codegen:escape-string ast)))
-      (if (not (llvm:get-llvm-alias bytes))
-          (let ((name (string-append "@gs"
-                                     (if (string? *xtc:globals:global-module-name*) *xtc:globals:global-module-name* "")
-                                     (number->string *xtc:codegen:gstrcnt*))))
-            ;; first, as an interrupt can come once the name is used
-            (set! *xtc:codegen:gstrcnt* (+ *xtc:codegen:gstrcnt* 1))
-            (llvm:compile-ir (string-append name " = hidden constant ["
-                                            (number->string (+ (string-length ast) 1)) " x i8] c\""
-                                            bytes "\\00\""))
-            (llvm:add-llvm-alias bytes name)))
-      (xtc:codegen:ssa-temp "var" (llvm:get-llvm-alias bytes) "i8*")
-      (xtc:codegen:strip-space os))))
+    (if (not (hashtable-ref *xtc:codegen:string-constants* ast))
+        (let ((name (string-append "@gs" (or *xtc:globals:global-module-name* "") (number->string (llvm:count++)))))
+          (llvm:compile-ir (string-append name " = hidden constant ["
+                                          (number->string (+ (string-length ast) 1)) " x i8] c\""
+                                          (xtc:codegen:escape-string ast) "\\00\""))
+          (hashtable-set! *xtc:codegen:string-constants* ast name)))
+    (xtc:codegen:ssa-temp "var" (hashtable-ref *xtc:codegen:string-constants* ast) "i8*")
+    ""))
 
 ;; This looks scary but it's basically all just
 ;; making and filling an environment structure
@@ -2017,46 +2016,39 @@
       (emit "store " (xtc:codegen:ir-type (cadr val)) " " (car val) ", ptr " (car (xtc:codegen:ssa-temp)))
       (xtc:codegen:strip-space os))))
 
+;; The values codegen has named, by the name each was given: a value is a list
+;; (IR TYPE), how the IR refers to it (%val12, @gs3, a literal) and its type.
+;; They are this interpreter's own: a session has two (primary and utility),
+;; and both can be compiling.
+(define *xtc:codegen:values* (make-hashtable 64))
+(define *xtc:codegen:value* (list "" ""))
+(define *xtc:codegen:previous-value* (list "" ""))
+
 ;; xtc:codegen:ssa-temp
 ;; usage:
-;; (gname [previous name]) ;; find distance to this
-;; (gname "fred" type) ;; set current name
-;; (gname "fred" "%fredxxx" type) ;; set current
-;; (gname) ;; get current name
-;; (gname 2) ;; get name 2 previous
-;; (gname -2) ;; revert to name 2 previous
+;; (xtc:codegen:ssa-temp "fred" type) ;; name a new value %fredN, and return %fredN
+;; (xtc:codegen:ssa-temp "fred" "%fredxxx" type) ;; name an existing one
+;; (xtc:codegen:ssa-temp) ;; the value named last
+;; (xtc:codegen:ssa-temp 1) ;; the one named before it
+;; (xtc:codegen:ssa-temp "fred") ;; the last value named fred
 (define xtc:codegen:ssa-temp
   (lambda args
-    (if (null? args)
-        (list (xtc:codegen:getname "current")
-              (xtc:codegen:gettype "current"))
-        (if (> (length args) 1)
-            (if (> (length args) 2)
-                (xtc:codegen:addtodict (car args) (cadr args) (caddr args))
-                (let ((str (if (or (number? (string->atom (car args)))
-                                   (regex:match? (car args) "^[-+]?(0x|inf|qnan)"))
-                               (car args)
-                               (if (regex:match? (car args) "^@")
-                                   (car args)
-                                   (string-append "%" (car args)
-                                                  (number->string (llvm:count++)))))))
-                  (xtc:codegen:addtodict (car args) str (cadr args))
-                  str))
-            (if (number? (car args))
-                (if (<> (abs (car args)) 1)
-                    (log-error "Only allowed 1 or -1 in xtc:codegen:ssa-temp")
-                    (if (< (car args) 0)
-                        (begin (xtc:codegen:addtodict "current"
-                                                      (xtc:codegen:getname "previous")
-                                                      (xtc:codegen:getname "previous"))
-                               (list (xtc:codegen:getname "current")
-                                     (xtc:codegen:gettype "current")))
-                        (list (xtc:codegen:getname "previous")
-                              (xtc:codegen:gettype "previous"))))
-                (if (xtc:codegen:getname (car args))
-                    (begin (list (xtc:codegen:getname (car args))
-                                 (xtc:codegen:gettype (car args))))
-                    (log-error "Could not locate name " (car args) "in xtc:codegen:ssa-temp")))))))
+    (let ((name! (lambda (name ir type)
+                   (set! *xtc:codegen:previous-value* *xtc:codegen:value*)
+                   (set! *xtc:codegen:value* (list ir type))
+                   (hashtable-set! *xtc:codegen:values* name *xtc:codegen:value*))))
+      (case (length args)
+        ((0) (copy *xtc:codegen:value*))
+        ((1) (copy (if (equal? (car args) 1)
+                       *xtc:codegen:previous-value*
+                       (hashtable-ref *xtc:codegen:values* (car args)))))
+        ((2) (let ((ir (if (or (number? (string->atom (car args)))
+                               (regex:match? (car args) "^([-+]?(0x|inf|qnan)|@)"))
+                           (car args)
+                           (string-append "%" (car args) (number->string (llvm:count++))))))
+               (name! (car args) ir (cadr args))
+               ir))
+        ((3) (name! (car args) (cadr args) (caddr args)))))))
 
 
 (define xtc:codegen:compile:eval-var

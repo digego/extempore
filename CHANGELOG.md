@@ -46,7 +46,9 @@ as in `(- 2.0 z)`, which didn't compile.
 
 An xtlang string can hold any character: one with a `"` in it, or two
 backslashes in a row, didn't compile. A backslash and two digits are no longer
-the byte with that number in hex, which is written `\x41;`.
+the byte with that number in hex, which is written `\x41;`. In a function which
+a second process (`ipc:new`, or the utility one) compiled, a string could be one
+from the first process's code.
 
 `pdref` works, where it hung the compiler. `(llvm:ir f)` and `(llvm:asm f)` print
 what a function compiled to, where they always failed.
