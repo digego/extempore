@@ -38,15 +38,9 @@
 #include "SchemeProcess.h"
 #include "HangReport.h"
 #include "SchemeFFI.h"
-#include "SchemeFFIRegistry.h"
 #include "ext/UdpSocket.h"
-#include "ExtemporeVersion.h"
-#include "AudioDevice.h"
 #include "NreplServer.h"
 
-#include <iosfwd>
-#include <iomanip>
-#include <stdexcept>
 #include <cerrno>
 #include <algorithm>
 #include <charconv>
@@ -56,7 +50,6 @@
 #include <chrono>
 #include <cstdlib>
 #include <format>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <thread>

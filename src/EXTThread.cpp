@@ -34,7 +34,6 @@
  */
 
 #include <cerrno>
-#include <cstdio>
 #include <cstring>
 #include <optional>
 

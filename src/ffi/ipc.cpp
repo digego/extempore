@@ -39,7 +39,6 @@
 #include "SchemeREPL.h"
 #include "UNIV.h"
 
-#include <iostream>
 #include <string>
 
 namespace extemp::ffi {

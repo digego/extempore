@@ -34,10 +34,8 @@
  */
 
 #include <algorithm>
-#include <iostream>
 #include <cstring>
 #include <cerrno>
-#include <cinttypes>
 
 #include "AudioDevice.h"
 #include "Log.h"
@@ -48,8 +46,6 @@
 #include "SchemeProcess.h"
 
 #include <chrono>
-#include <condition_variable>
-#include <mutex>
 #include <array>
 #include <semaphore>
 #include <thread>
@@ -63,7 +59,6 @@
 
 #include <cstdlib>
 #include <cmath>
-#include <algorithm>
 #include <cstdio>
 #include <atomic>
 #include <vector>

@@ -47,8 +47,6 @@
 #include "llvm/ExecutionEngine/Orc/ThreadSafeModule.h"
 #include "llvm/ExecutionEngine/SectionMemoryManager.h"
 
-#include "llvm/IR/CallingConv.h"
-#include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/DiagnosticInfo.h"
@@ -59,7 +57,6 @@
 #include "llvm/IR/Verifier.h"
 
 #include "llvm/Passes/PassBuilder.h"
-#include "llvm/Passes/OptimizationLevel.h"
 
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/SourceMgr.h"
@@ -85,15 +82,11 @@
 #include <bit>
 #include <charconv>
 #include <random>
-#include <fstream>
 #include <mutex>
-#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
-#include <set>
 #include <cmath>
 #include <cstdlib>
-#include <cstdarg>
 #include <ctime>
 
 #include <AudioDevice.h>

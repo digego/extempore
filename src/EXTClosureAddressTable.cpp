@@ -2,7 +2,6 @@
 #include <EXTLLVM.h>
 #include <Log.h>
 
-#include <cstdio>
 #include <cstdlib>
 #include <string_view>
 
