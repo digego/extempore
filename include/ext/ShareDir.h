@@ -19,7 +19,8 @@ namespace extemp::share_dir {
 // build generated in build/libs/.
 //
 // The lib dir is read-only in an installed tree, so AOT compilation writes to a
-// per-user cache dir instead. In a source build the two are one directory.
+// per-user cache dir instead, and so does loading a library, which keeps the
+// machine code made for this CPU. In a source build the two are one directory.
 struct Dirs {
     std::string share;
     std::string lib;

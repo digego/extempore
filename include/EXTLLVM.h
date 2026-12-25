@@ -90,6 +90,10 @@ extern std::unique_ptr<llvm::orc::ThreadSafeContext> TSC;
 // and code is generated for. It belongs to the context's lock.
 extern std::unique_ptr<llvm::TargetMachine> TM;
 
+// What the machine code made from a module's IR depends on besides that IR:
+// this build of extempore and the target machine.
+extern std::string CODE_VERSION;
+
 llvm::orc::ThreadSafeContext& getThreadSafeContext();
 
 // Erase a symbol defined by an earlier module (lazily, see EXTLLVM.cpp) or an

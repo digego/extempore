@@ -57,6 +57,7 @@
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/raw_ostream.h"
+#include "llvm/Support/xxhash.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/IPO/StripDeadPrototypes.h"
 #include "llvm/Transforms/Utils/Cloning.h"
@@ -80,6 +81,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iostream>
@@ -87,6 +89,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <unordered_map>
 #include <vector>
 
@@ -104,6 +107,7 @@ struct CompileOptions {
     bool optimize = jit::OPTIMIZE_COMPILES;
     bool verify = jit::VERIFY_COMPILES;
     int level = jit::OPTIMIZATION_LEVEL;
+    std::string codeFile;  // where the AOT cache keeps the machine code
 };
 
 llvm::Module* jitCompile(const std::string& String, const CompileOptions& Options);
@@ -215,9 +219,13 @@ void instrumentForASan(llvm::Module& M) {
 }
 #endif
 
+// (llvm:jit-compile-ir-string IR [CODE-FILE])
 pointer jitCompileIRString(s7_scheme* Scheme, pointer Args) {
     const std::string ir(argString(Scheme, Args, 1));
-    const CompileOptions options;
+    CompileOptions options;
+    if (list_length(Scheme, Args) > 1) {
+        options.codeFile = argString(Scheme, Args, 2);
+    }
     llvm::Module* modulePtr = nullptr;
     jit::offThread(*SchemeProcess::I(), [&] { modulePtr = jitCompile(ir, options); });
     if (!modulePtr) {
@@ -834,6 +842,40 @@ std::unique_ptr<llvm::Module> optimised(const llvm::Module& M, const CompileOpti
     return copy;
 }
 
+// LLVM can take seconds to make a library's machine code, and it makes the same
+// code every time, so the AOT cache keeps it. Source is all that the code is
+// made from. The file is the code followed by a hash of both, so one which is
+// out of date, damaged or still being written doesn't match.
+std::string codeSeal(std::string_view Source, std::string_view Code) {
+    const std::string all = std::format("{}{}", Source, Code);
+    const auto hash = llvm::xxh3_128bits(llvm::arrayRefFromStringRef(all));
+    return std::format("{:016x}{:016x}", hash.high64, hash.low64);
+}
+
+std::unique_ptr<llvm::MemoryBuffer> readCode(const std::string& File, std::string_view Source) {
+    constexpr std::size_t kSealSize = 32;
+    const auto contents = file_util::readFile(File);
+    if (!contents || contents->size() <= kSealSize) {
+        return nullptr;
+    }
+    const auto code = std::string_view(*contents).substr(0, contents->size() - kSealSize);
+    if (!contents->ends_with(codeSeal(Source, code))) {
+        return nullptr;
+    }
+    return llvm::MemoryBuffer::getMemBufferCopy(code, File);
+}
+
+void writeCode(const std::string& File, std::string_view Source, std::string_view Code) {
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(File).parent_path(), ec);
+    std::ofstream out(File, std::ios::binary);
+    out << Code << codeSeal(Source, Code);
+    out.close();
+    if (!out) {
+        log::debug(log::jit, "could not write {}", File);
+    }
+}
+
 llvm::Module* jitCompile(const std::string& irString, const CompileOptions& Options) {
     llvm::Module* modulePtr = nullptr;
 
@@ -896,6 +938,15 @@ llvm::Module* jitCompile(const std::string& irString, const CompileOptions& Opti
             }
         }
 
+        // The machine code the AOT cache has, if it was made from this IR.
+        std::string source;
+        std::unique_ptr<llvm::MemoryBuffer> code;
+        if (!Options.codeFile.empty()) {
+            source = std::format("{} {} {}\n{}", jit::CODE_VERSION, Options.optimize, Options.level,
+                                 fullIR);
+            code = readCode(Options.codeFile, source);
+        }
+
         // Others read the module's IR. The functions it declares and doesn't use
         // are no part of that: bind-lib takes one which is there for one which is
         // bound.
@@ -905,8 +956,7 @@ llvm::Module* jitCompile(const std::string& irString, const CompileOptions& Opti
         auto symbols = jit::collectModuleSymbols(*metadata);
         const auto exportedNames = symbols.exports;
 
-        std::unique_ptr<llvm::MemoryBuffer> code;
-        if (!symbols.exports.empty()) {
+        if (!code && !symbols.exports.empty()) {
             const auto copy = optimised(*mod, Options);
 #ifdef EXTEMPORE_ASAN
             instrumentForASan(*copy);
@@ -918,6 +968,9 @@ llvm::Module* jitCompile(const std::string& irString, const CompileOptions& Opti
                 return;
             }
             code = std::move(*made);
+            if (!Options.codeFile.empty()) {
+                writeCode(Options.codeFile, source, code->getBuffer());
+            }
         }
 
         auto err = jit::addTrackedModule(std::move(code), std::move(symbols), std::move(mod));
@@ -1028,7 +1081,7 @@ std::span<const FFIEntry> llvmDefs() {
     static const FFIEntry defs[] = {
         FFI_DEF("llvm:optimize", optimizeCompiles, 1, 0, false),
         FFI_DEF("llvm:optimization-level", optimizationLevel, 0, 1, false),
-        FFI_DEF("llvm:jit-compile-ir-string", jitCompileIRString, 1, 0, false),
+        FFI_DEF("llvm:jit-compile-ir-string", jitCompileIRString, 1, 1, false),
         FFI_DEF("llvm:ffi-set-name", ff_set_name, 1, 1, false),
         FFI_DEF("llvm:ffi-get-name", ff_get_name, 1, 0, false),
         FFI_DEF("llvm:get-function", locked<get_function>, 1, 0, false),

@@ -485,7 +485,76 @@ class Compile(Scratch):
         )
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("can't find libs/core/no-such-file.xtm", p.stderr)
-        self.assertEqual([f for f in cache.rglob("*") if f.is_file()], [])
+        self.assertEqual(list(cache.rglob("*incomplete*")), [])
+
+
+class LibraryCode(Scratch):
+    """The machine code of a library, which the AOT cache keeps."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.cache = self.dir / "cache"
+        self.kept = self.cache / "aot-cache" / "xtmrational.o"
+
+    def start(self, before: str = "") -> subprocess.Popen[str]:
+        """Load a library, then print a result of its code, and the code itself
+        less the addresses, which change from run to run."""
+        code = (
+            f'{before} (sys:load "libs/core/rational.xtm")'
+            "(bind-func call_it (lambda () (rtod (Rational_reduce (Rat 6 -8)))))"
+            "(println (call_it))"
+            "(define asm (with-output-to-string (lambda () (llvm:asm Rat))))"
+            r'(println (regex:replace-all asm "0x[0-9a-f]+" ""))'
+            "(llvm:ir Rat)"
+        )
+        return subprocess.Popen(
+            [str(BIN), "exec", "-e", code],
+            cwd=REPO,
+            env={**os.environ, "EXTEMPORE_CACHE_DIR": str(self.cache)},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+
+    def finish(self, p: subprocess.Popen[str]) -> str:
+        out, err = p.communicate(timeout=120)
+        self.assertEqual((p.returncode, err), (0, ""))
+        self.assertTrue(out.startswith("-0.75\n"), out)
+        return out
+
+    def load(self, before: str = "") -> str:
+        return self.finish(self.start(before))
+
+    def test_it_is_used_again(self) -> None:
+        first = self.load()
+        written = self.kept.stat().st_mtime_ns
+        self.assertEqual(self.load(), first)
+        self.assertEqual(self.kept.stat().st_mtime_ns, written)
+
+    def test_it_is_made_again_when_damaged(self) -> None:
+        first = self.load()
+        code = self.kept.read_bytes()
+        half = len(code) // 2
+        for damaged in (b"", code[:half], code[:half] + bytes(64) + code[half + 64 :]):
+            self.kept.write_bytes(damaged)
+            self.assertEqual(self.load(), first)
+            self.assertEqual(len(self.kept.read_bytes()), len(code))
+
+    def test_it_is_made_again_for_another_optimisation_level(self) -> None:
+        first = self.load()
+        self.assertNotEqual(self.load("(llvm:optimization-level 0)"), first)
+        self.assertEqual(self.load(), first)
+
+    def test_several_processes_can_make_it_at_once(self) -> None:
+        loads = [self.start() for _ in range(4)]
+        self.assertEqual(len({self.finish(p) for p in loads}), 1)
+        self.assertEqual(
+            [f.name for f in self.cache.rglob("xtmrational*")], ["xtmrational.o"]
+        )
+
+    def test_a_library_loads_where_it_cannot_be_kept(self) -> None:
+        self.cache.write_text("a file, where the cache directory would be")
+        self.load()
 
 
 class Fmt(Scratch):

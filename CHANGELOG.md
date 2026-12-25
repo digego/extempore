@@ -5,6 +5,15 @@ really bad at keeping a changelog. But hopefully we'll be better in the future.
 
 ## Unreleased
 
+Extempore starts, and loads its libraries, several times faster after the first
+time. Starting takes a tenth of a second where it took half of one,
+`libs/core/instruments.xtm` a third where it took nearly four, and the studio
+under half where it took over three. The machine code which LLVM makes for a
+library is now kept, in the AOT cache of a source build, and otherwise in
+`~/.cache/extempore` on Linux, `~/Library/Caches/extempore` on macOS or
+`%LOCALAPPDATA%\extempore` on Windows. It is made again when the library,
+Extempore or the CPU changes.
+
 The eval server on port 7099 (and the utility process's on 7098, and those of
 `ipc:new`) turns other machines away until you call `(ipc:allow-remote)`. It
 runs whatever code it is sent, and used to take connections from any machine

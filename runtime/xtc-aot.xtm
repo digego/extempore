@@ -229,13 +229,8 @@
   (lambda (libname)
     (if (output-port? *xtc:aot:current-output-port*)
         (begin
-          (write `(xtc:aot:report-unbound-declarations ,libname) *xtc:aot:current-output-port*)
-          (newline *xtc:aot:current-output-port*)
-          (write `(llvm:compile-ir (sys:slurp-file (sys:aot-cache-path ,(string-append libname ".ll"))))
-                 *xtc:aot:current-output-port*)
-          (display (string-append ";; flush the JIT-compilation queue, so we only get this file's code in the module\n"
-                                  "(xtc:codegen:flush-jit-compilation-queue)\n")
-                   *xtc:aot:current-output-port*)))))
+          (write `(xtc:aot:load-ir ,libname) *xtc:aot:current-output-port*)
+          (newline *xtc:aot:current-output-port*)))))
 
 (define xtc:aot:insert-footer
   (lambda (libname)
@@ -333,6 +328,15 @@
                                       "which" ll-name "declares: none of the shared libraries loaded for it has the symbol")))
                       names)
             (hashtable-set! *xtc:aot:external-declarations* ll-name #f))))))
+
+;; JIT-compile LL-NAME's IR: what a library's .xtm file in the AOT cache does.
+;; LLVM's machine code for it is kept in the cache dir, and used again while
+;; nothing it was made from has changed.
+(define xtc:aot:load-ir
+  (lambda (ll-name)
+    (xtc:aot:report-unbound-declarations ll-name)
+    (llvm:jit-compile-ir-string (sys:slurp-file (sys:aot-cache-path (string-append ll-name ".ll")))
+                                (string-append (sys:aot-cache-output-dir) "/" ll-name ".o"))))
 
 ;; aot compile llvm bitcode (bc)
 ;; cache-name, if given, names the cache in place of the library file's own

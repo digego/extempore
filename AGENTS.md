@@ -76,7 +76,8 @@ runtime finds them beside the binary (`sys:lib-dir`). Don't edit them. An
 installed tree (`cmake --install`, the release archives) has another layout and
 writes AOT output to a per-user cache: `include/ext/ShareDir.h` describes both,
 and `ctest -L install` tests it. Code that reads the AOT cache goes through
-`sys:aot-cache-path`.
+`sys:aot-cache-path`. The first load of a library keeps its machine code there
+too (`.o`), and later loads use that until the library or the binary changes.
 
 ```bash
 cmake --build build --target aot_core            # AOT compile the core stdlib

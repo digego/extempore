@@ -1799,7 +1799,8 @@
 ;; platform-shlibs/, build/libs/ for a source build and lib/extempore/ in an
 ;; installed tree, where it is read-only. AOT compilation writes to the cache
 ;; dir (sys:cache-dir) instead: a per-user directory for an installed tree, and
-;; the lib dir again for a source build.
+;; the lib dir again for a source build. Loading a library from the AOT cache
+;; keeps its machine code there too.
 
 ;; path, relative to the lib dir
 (define sys:lib-path

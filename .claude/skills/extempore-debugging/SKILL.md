@@ -48,7 +48,9 @@ xtc:codegen:flush-jit-compilation-queue
 6. `base.xtm` triggers AOT cache loading via
    `xtc:aot:insert-header`/`xtc:aot:import-ll`
 7. AOT cache files (e.g. `build/libs/aot-cache/base.xtm`) call
-   `llvm:compile-ir` with `.ll` files
+   `xtc:aot:load-ir`, which compiles the library's `.ll` file. The machine code
+   is kept beside it (`xtmbase.o`) and used again until the library, the binary
+   or the optimisation level changes; delete the `.o` to time a first load
 
 ## Key flags
 
@@ -253,7 +255,7 @@ Key runtime functions to instrument:
 ./extempore exec --no-base -e "(begin (llvm:jit-compile-ir-string \"define i64 @test() { ret i64 42 }\") (println (llvm:get-function \"test\")))"
 
 # Test AOT cache loading
-./extempore exec --no-base -e "(llvm:compile-ir (sys:slurp-file (sys:aot-cache-path \"xtmbase.ll\")))"
+./extempore exec --no-base -e "(xtc:aot:load-ir \"xtmbase\")"
 ```
 
 ## C++ debug output

@@ -496,6 +496,7 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/libs DESTINATION share/extempore
 install(DIRECTORY ${EXTEMPORE_AOT_CACHE_DIR} ${EXT_PLATFORM_SHLIBS_DIR}
     DESTINATION lib/extempore
     OPTIONAL
+    PATTERN "*.o" EXCLUDE     # the libraries' machine code, made for this CPU
     PATTERN "*.exp" EXCLUDE)  # MSVC export files, a by-product of linking
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/assets DESTINATION share/extempore
     COMPONENT assets

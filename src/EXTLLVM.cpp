@@ -82,7 +82,10 @@
 #include <algorithm>
 #include <bit>
 #include <charconv>
+#include <filesystem>
+#include <format>
 #include <random>
+#include <system_error>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -351,6 +354,7 @@ namespace extemp::jit {
 std::unique_ptr<llvm::orc::LLJIT> JIT = nullptr;
 std::unique_ptr<llvm::orc::ThreadSafeContext> TSC = nullptr;
 std::unique_ptr<llvm::TargetMachine> TM = nullptr;
+std::string CODE_VERSION;
 
 namespace {
 
@@ -1272,6 +1276,13 @@ void initLLVM() {
         JTMB.setRelocationModel(llvm::Reloc::PIC_);
     }
     TM = orExit(JTMB.createTargetMachine());
+    // Every build of a modified tree has the same version, so the time that the
+    // executable was written tells them apart.
+    std::error_code ec;
+    const auto built = std::filesystem::last_write_time(univ::executable_file(), ec);
+    CODE_VERSION = std::format("{} {} {} {} {}", EXTEMPORE_VERSION,
+                               static_cast<int64_t>(built.time_since_epoch().count()), univ::ARCH,
+                               cpu, TM->getTargetFeatureString().str());
     JITBuilder.setJITTargetMachineBuilder(std::move(JTMB));
     if (useJITLink) {
         JITBuilder.setMemoryManagerCreator(
