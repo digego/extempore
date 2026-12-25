@@ -248,6 +248,20 @@ class Interleaving(Session):
             "(#f #t #t)",
         )
 
+    def test_an_interrupt_puts_back_bindings_and_zones(self) -> None:
+        now = "(list il:binding *xtc:globals:message:level* (sexpr->string (sys:peek-memzone)))"
+        before = self.value(f"(define il:binding 'outside) {now}")
+        session = self.client.request(op="clone")[0]["new-session"]
+        running = self.client.send(op="eval", session=session, code="""
+            (let-temporarily ((il:binding 'inside))
+              (sys:push-memzone (sys:create-mzone 1024))
+              (println 'il:inside)
+              (sys:with-quiet-compiler (let loop () (loop))))""")
+        self.xtm.wait_for("il:inside\n")
+        self.client.request(op="interrupt", session=session, **{"interrupt-id": running})
+        self.assertIn("interrupted", statuses(list(self.client.responses(running))))
+        self.assertEqual(self.value(now), before)
+
     def test_a_callback_runs_where_xtlang_yields(self) -> None:
         self.value("""
             (bind-val il_raised i64 0)

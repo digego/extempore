@@ -59,6 +59,9 @@ EXPORT bool llvm_ptr_in_zone(llvm_zone_t* zone, void* ptr);
 EXPORT bool llvm_ptr_in_current_zone(void* ptr);
 llvm_zone_stack* llvm_threads_get_zone_stack();
 void llvm_threads_set_zone_stack(llvm_zone_stack* Stack);
+// Pop the zones pushed since this thread's stack was Base. They aren't destroyed,
+// as a closure may own one.
+void llvm_threads_unwind_zone_stack(const llvm_zone_stack* Base);
 void llvm_push_zone_stack(llvm_zone_t* Zone);
 llvm_zone_t* llvm_peek_zone_stack();
 EXPORT llvm_zone_t* llvm_pop_zone_stack();

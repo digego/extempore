@@ -191,6 +191,7 @@ class SchemeProcess {
     void evalForClient(const SchemeTask& Task);
     void runDueCallbacks();
     void runInTask(const SchemeTask& Callback);
+    void dropZonesIfStopped();
     // The task thread is the sole consumer of m_taskQueue, but producers (the
     // server thread and the scheduler/REPL callbacks) push under m_guardMutex --
     // so the consumer's emptiness checks must take the same lock too, or they

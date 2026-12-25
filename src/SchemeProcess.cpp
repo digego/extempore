@@ -476,6 +476,14 @@ void SchemeProcess::runDueCallbacks() {
     m_nextCallbacks = end + std::min<clock::duration>(end - start, kTaskShare);
 }
 
+// An evaluation which was stopped never pops the zones it has pushed. One may be
+// a closure's, and is freed when that is defined again.
+void SchemeProcess::dropZonesIfStopped() {
+    if (m_scheme->stop_reason != Interpreter::StopReason::None) {
+        zones::llvm_threads_unwind_zone_stack(m_zoneBase);
+    }
+}
+
 // Run Callback in the middle of the running task, which carries on afterwards
 // as if nothing had happened. What the interpreter keeps for the task is
 // s7_run_isolated's to save, and the rest is saved here.
@@ -498,6 +506,7 @@ void SchemeProcess::runInTask(const SchemeTask& Callback) {
         m_taskType.store(int(Callback.getType()));
         m_taskStart.store(std::max<uint64_t>(began, 1));
         sc->running_serial = 0;  // an interrupt is for the task
+        sc->stop_reason = Interpreter::StopReason::None;
 
         struct Call {
             SchemeProcess* process;
@@ -511,6 +520,7 @@ void SchemeProcess::runInTask(const SchemeTask& Callback) {
                 c->process->runCallback(*c->callback);
             },
             &call);
+        dropZonesIfStopped();
     }
     m_taskStart.store(taskStart);
     m_taskType.store(taskType);
@@ -563,8 +573,13 @@ void* SchemeProcess::taskImpl() {
     // can't be called (see Begin_Hook_Interval in s7.c). So it is set once the
     // runtime has loaded: the xtlang compiler keeps those fast paths, and what
     // is defined after it can always be stopped.
-    s7_set_begin_hook(m_scheme->sc, [](s7_scheme*, bool* Stop) {
+    s7_set_begin_hook(m_scheme->sc, [](s7_scheme* Scheme, bool* Stop) {
         *Stop = scheme_should_stop(sm_current->m_scheme);
+        if (*Stop) {
+            // s7 drops the evaluation without unwinding it, so put back what
+            // its let-temporarily forms have set
+            s7_swap_let_temporarily(Scheme, true);
+        }
     });
     // only load extempore.xtm in primary process
     if (m_name == "primary") {
@@ -625,8 +640,10 @@ void* SchemeProcess::taskImpl() {
             m_currentSerial = task.getSerial();
             m_nextCallbacks = {};
             m_zoneBase = zones::llvm_threads_get_zone_stack();
+            m_scheme->stop_reason = Interpreter::StopReason::None;
             scheme_note_ports(m_scheme);
             runTask(task);
+            dropZonesIfStopped();
             m_current = Current::Other;
             m_taskStart.store(0);
         }

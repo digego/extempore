@@ -1093,7 +1093,6 @@ void runRequest(Interpreter* Scheme, Request* Req, std::uint64_t MaxDuration) {
     }
     t_request = req.get();
     const log::ScopedForward forward(forwardLog, req.get());
-    Scheme->stop_reason = Interpreter::StopReason::None;
     Scheme->running_serial = req->serial;
 
     s7_pointer previous = s7_current_output_port(s7);

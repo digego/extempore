@@ -184,6 +184,17 @@ void llvm_threads_set_zone_stack(llvm_zone_stack* Stack) {
     tls_llvm_zone_stack = Stack;
 }
 
+void llvm_threads_unwind_zone_stack(const llvm_zone_stack* Base) {
+    for (const auto* zone = tls_llvm_zone_stack; zone != Base; zone = zone->tail) {
+        if (!zone) {  // Base has been popped, so none of these were pushed since
+            return;
+        }
+    }
+    while (tls_llvm_zone_stack != Base) {
+        llvm_pop_zone_stack();
+    }
+}
+
 void llvm_push_zone_stack(llvm_zone_t* Zone) {
     auto stack(reinterpret_cast<llvm_zone_stack*>(malloc(sizeof(llvm_zone_stack))));
     stack->head = Zone;

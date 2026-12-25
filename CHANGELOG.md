@@ -42,9 +42,10 @@ the byte with that number in hex, which is written `\x41;`.
 `pdref` works, where it hung the compiler. `(llvm:ir f)` and `(llvm:asm f)` print
 what a function compiled to, where they always failed.
 
-Interrupting a compile no longer spoils what it was defining. The name could stay
-unusable for the rest of the session, another function could get the wrong
-string, or calling the function could crash Extempore.
+Interrupting an evaluation no longer spoils the function it was defining. The
+name could stay unusable for the rest of the session, another function could get
+the wrong string, and Extempore could crash, sometimes seconds later. After an
+`at-cycle` form was interrupted, the studio made no more changes to the music.
 
 An `i1` argument which Scheme passes to an xtlang function arrives as it was
 sent: `1` used to arrive as false. `get-closure-env` returns the closure's

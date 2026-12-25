@@ -133,7 +133,7 @@ std::vector<llvm_zone_t*> zones() {
 }
 
 // A zone stack for one test: a root zone and three more.
-class ZonesSetAside : public ::testing::Test {
+class ZoneStack : public ::testing::Test {
   protected:
     using Stack = std::vector<llvm_zone_t*>;
     Zone root{0}, a{0}, b{0}, c{0};
@@ -157,8 +157,27 @@ class ZonesSetAside : public ::testing::Test {
         return extemp::zones::llvm_threads_get_zone_stack();
     }
 };
+using ZonesSetAside = ZoneStack;
 
 }  // namespace
+
+TEST_F(ZoneStack, UnwindsToTheBase) {
+    push(root);
+    push(a);
+    const llvm_zone_stack* base = top();
+    extemp::zones::llvm_threads_unwind_zone_stack(base);
+    EXPECT_EQ(zones(), (Stack{a.z, root.z}));
+    push(b);
+    push(c);
+    extemp::zones::llvm_threads_unwind_zone_stack(base);
+    EXPECT_EQ(zones(), (Stack{a.z, root.z}));
+    EXPECT_NE(llvm_zone_malloc(b.z, 8), nullptr);  // it is still there
+    pop();
+    extemp::zones::llvm_threads_unwind_zone_stack(base);  // which has been popped
+    EXPECT_EQ(zones(), (Stack{root.z}));
+    extemp::zones::llvm_threads_unwind_zone_stack(nullptr);
+    EXPECT_EQ(zones(), Stack{});
+}
 
 TEST_F(ZonesSetAside, TheOnesPushedSinceAreOutOfTheWay) {
     push(root);
