@@ -56,6 +56,9 @@ element had eight bytes, whatever its type, so filling the memory wrote past its
 end. With a size of 0, the pointer is null. `examples/core/midi_synth.xtm` could
 crash without its keyboard, because it expected that.
 
+Infinities and NaN can be written in xtlang code: they were compiled as zero, as
+was the fraction in `(bind-val x float 1/3)`.
+
 An `i1` argument which Scheme passes to an xtlang function arrives as it was
 sent: `1` used to arrive as false. `get-closure-env` returns the closure's
 environment, where it always returned `()`. `(io:osc:start-server)` and

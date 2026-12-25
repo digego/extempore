@@ -399,19 +399,25 @@ pointer llvm_call_ptr_native(s7_scheme* Scheme, pointer Args) {
 // A floating-point constant as a C99 hex literal (0x1.8p+1), which is exact and
 // which IR takes at float and at double: the compiler can spell a literal
 // before it knows which of the two it will be used as. `In` is a decimal
-// number or one of these literals, and is rounded to `Semantics` first.
+// number or one of these literals, and is rounded to `Semantics` first. IR has
+// no hex literal for infinity or NaN, which Scheme writes as +inf.0 and +nan.0.
 std::string floatConstant(const char* In, const llvm::fltSemantics& Semantics) {
-    // TODO: if necessary, checks for inf/nan can be done here
-    llvm::APFloat value(Semantics, llvm::StringRef(In));
+    const llvm::StringRef in(In);
+    if (in.contains("nan")) {
+        return "+qnan";
+    }
+    if (in.contains("inf")) {
+        return in.starts_with("-") ? "-inf" : "+inf";
+    }
+    llvm::APFloat value(Semantics, in);
     bool losesInfo = false;
     value.convert(llvm::APFloat::IEEEdouble(), llvm::APFloat::rmNearestTiesToEven, &losesInfo);
     const uint64_t bits = value.bitcastToAPInt().getZExtValue();
     const char* sign = (bits >> 63) ? "-" : "";
     const auto exponent = int((bits >> 52) & 0x7ff);
     const uint64_t mantissa = bits & ((uint64_t(1) << 52) - 1);
-    if (exponent == 0x7ff) {
-        // IR wants the sign on these, and has no hex literal for them
-        return std::string((bits >> 63) ? "-" : "+") + (mantissa ? "qnan" : "inf");
+    if (exponent == 0x7ff) {  // too large for Semantics
+        return *sign ? "-inf" : "+inf";
     }
     if (exponent == 0) {  // zero or subnormal
         return std::format("{}0x0.{:013x}p{:+d}", sign, mantissa, mantissa ? -1022 : 0);

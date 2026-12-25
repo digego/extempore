@@ -41,6 +41,20 @@
     (if (< x 1e-9) 1 0)))
 (xtmtest-result (literal_float_compare 0.0) 1 "float-literal-compare")
 
+;; infinities and NaN
+(bind-func literal_infinity (lambda () +inf.0))
+(xtmtest-result (literal_infinity) +inf.0 "double-literal-infinity")
+
+(bind-func literal_float_infinity (lambda (x:float) (* x -inf.0)))
+(xtmtest-result (literal_float_infinity 1.0) -inf.0 "float-literal-infinity")
+
+(bind-func literal_nan (lambda () +nan.0))
+(xtmtest-result (nan? (literal_nan)) #t "double-literal-nan")
+
+(bind-val literal_global_infinity double +inf.0)
+(bind-func literal_global_infinity_get (lambda () literal_global_infinity))
+(xtmtest-result (literal_global_infinity_get) +inf.0 "double-global-infinity")
+
 ;; ordinary spellings still round-trip
 (bind-func literal_plain (lambda () 1.5))
 (xtmtest-result (literal_plain) 1.5 "double-literal-plain")
@@ -56,6 +70,10 @@
 (bind-val literal_global_tiny double 1e-9)
 (bind-func literal_global_tiny_get (lambda () literal_global_tiny))
 (xtmtest-result (literal_global_tiny_get) 1e-9 "double-global-tiny")
+
+(bind-val literal_global_fraction float 1/4)
+(bind-func literal_global_fraction_get (lambda () literal_global_fraction))
+(xtmtest-result (literal_global_fraction_get) 0.25 "float-global-fraction")
 
 (bind-val literal_global_plain double 1.5)
 (bind-func literal_global_plain_get (lambda () literal_global_plain))
