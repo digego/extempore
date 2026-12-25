@@ -1438,6 +1438,12 @@
       (+ (pdref x) (pdref (pdref y)) (convert (tref (pdref t) 1) i64)))))
 (xtmtest-result (test_pdref) 12)
 
+;; a form which takes one argument
+(xtmtest-compile-fails (bind-func test_pdref_two (lambda (x:i64*) (pdref x 1))))
+(xtmtest-compile-fails (bind-func test_not_two (lambda (x:i1 y:i1) (not x y))))
+(xtmtest-compile-fails (bind-func test_not_none (lambda () (not))))
+(xtmtest-compile-fails (bind-func test_free_two (lambda (x:i64*) (free x 1))))
+
 ;; llvm:ir and llvm:asm show what a function last compiled to
 (define (test-shows? text form)
   (if (string-contains? (with-output-to-string (lambda () (eval form))) text) #t #f))

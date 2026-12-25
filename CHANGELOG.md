@@ -58,7 +58,8 @@ literal can come first in a comparison or a bitwise operation of any type:
 
 A `bind-func`'s zone size is used: `(bind-func f 1000000 ...)` allocates that
 much for `f` when it is compiled, where only a library compiled ahead of time
-did.
+did. `not`, `free`, `pdref` and `quote` with two arguments are an error, where
+the second was ignored.
 
 `pdref` works, where it hung the compiler. `(llvm:ir f)` and `(llvm:asm f)` print
 what a function compiled to, where they always failed.

@@ -821,6 +821,13 @@ Continue executing `body' forms until `test-expression' returns #f"
             (xtc:desugar:first-transform (cdr ast) inbody?))))
         (else #f)))))
 
+;; the argument of a form which takes one
+(define xtc:desugar:only-arg
+  (lambda (ast)
+    (if (<> (length ast) 2)
+        (xtc:diagnostics:print-bad-arity-error ast))
+    (ast:call-arg ast 0)))
+
 (define xtc:desugar:transform-special-form
   (lambda (ast inbody?)
     (let ((head (ast:call-head ast)))
@@ -833,8 +840,8 @@ Continue executing `body' forms until `test-expression' returns #f"
         ((eq? head '<=) (xtc:desugar:first-transform (xtc:desugar:lteq ast) inbody?))
         ((eq? head 'and) (xtc:desugar:first-transform (xtc:desugar:and (ast:call-args ast)) inbody?))
         ((eq? head 'or) (xtc:desugar:first-transform (xtc:desugar:or (ast:call-args ast)) inbody?))
-        ((eq? head 'not) (xtc:desugar:first-transform (xtc:desugar:not (ast:call-arg ast 0)) inbody?))
-        ((eq? head 'quote) (xtc:desugar:first-transform (xtc:desugar:quote (ast:call-arg ast 0)) inbody?))
+        ((eq? head 'not) (xtc:desugar:first-transform (xtc:desugar:not (xtc:desugar:only-arg ast)) inbody?))
+        ((eq? head 'quote) (xtc:desugar:first-transform (xtc:desugar:quote (xtc:desugar:only-arg ast)) inbody?))
         ((eq? head 'list) (xtc:desugar:first-transform (xtc:desugar:list (ast:call-args ast)) inbody?))
         ((or (eq? head 'strln) (eq? head 'strj))
          (xtc:desugar:first-transform (xtc:desugar:format (ast:call-args ast)) inbody?))
@@ -846,9 +853,9 @@ Continue executing `body' forms until `test-expression' returns #f"
         ((eq? head 'pfill!) (xtc:desugar:first-transform (xtc:desugar:pfill! (ast:call-args ast)) inbody?))
         ((eq? head 'tfill!) (xtc:desugar:first-transform (xtc:desugar:tfill! (ast:call-args ast)) inbody?))
         ((eq? head 'vfill!) (xtc:desugar:first-transform (xtc:desugar:vfill! (ast:call-args ast)) inbody?))
-        ((eq? head 'pdref) (xtc:desugar:first-transform (list 'pref (ast:call-arg ast 0) 0) inbody?))
+        ((eq? head 'pdref) (xtc:desugar:first-transform (list 'pref (xtc:desugar:only-arg ast) 0) inbody?))
         ((eq? head 'free)
-         (list 'free (list 'bitcast (xtc:desugar:first-transform (ast:call-arg ast 0) inbody?) 'i8*)))
+         (list 'free (list 'bitcast (xtc:desugar:first-transform (xtc:desugar:only-arg ast) inbody?) 'i8*)))
         ((eq? head 'vector_ref)
          (xtc:desugar:first-transform `(let ((v1 (alloc)) (v2 (vector ,@(ast:call-args ast)))) (pset! v1 0 v2) v1) inbody?))
         ((eq? head 'array_ref)
