@@ -502,7 +502,7 @@ pointer llvm_print_closure(s7_scheme* Scheme, pointer Args)  // TODO
                 llvm::raw_string_ostream ss(str);
                 ss << func;
                 if (ss.str().contains('{')) {
-                    std::cout << str << std::endl;
+                    schemeWrite(Scheme, str + "\n");
                 }
             }
         }
@@ -512,7 +512,7 @@ pointer llvm_print_closure(s7_scheme* Scheme, pointer Args)  // TODO
 
 // The function the last compile of the closure Name gave it, or "".
 std::string closureLastName(const char* Name) {
-    const std::string rgx = std::string(Name) + "__[0-9]*";
+    const std::string rgx = jit::resolveAdhocAlias(Name) + "__[0-9]*";
     std::string last_name;
     for (auto module : jit::getModules()) {
         for (const auto& func : module->getFunctionList()) {

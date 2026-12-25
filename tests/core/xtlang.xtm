@@ -1387,3 +1387,14 @@
       (tset! t 1 2.0)
       (+ (pdref x) (pdref (pdref y)) (convert (tref (pdref t) 1) i64)))))
 (xtmtest-result (test_pdref) 12)
+
+;; llvm:ir and llvm:asm show what a function last compiled to
+(define (test-shows? text form)
+  (if (string-contains? (with-output-to-string (lambda () (eval form))) text) #t #f))
+(bind-func test_shown (lambda (x:i64) (* x 12345)))
+(xtmtest-result (test-shows? "12345" '(llvm:ir test_shown)) #t "llvm:ir")
+(xtmtest-result (test-shows? "ret" '(llvm:asm test_shown)) #t "llvm:asm")
+(bind-func test_shown (lambda (x:i64) (* x 54321)))
+(xtmtest-result (test-shows? "54321" '(llvm:ir test_shown)) #t "llvm:ir-after-redefinition")
+(bind-func test_shown (lambda (x:double) (* x 2.0)))
+(xtmtest-result (test-shows? "54321" '(llvm:ir test_shown [i64,i64]*)) #t "llvm:ir-of-one-overload")

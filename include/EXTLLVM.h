@@ -76,6 +76,9 @@ namespace extemp::jit {
 
 uint64_t getFunctionAddress(std::string_view name);
 void registerAdhocAlias(std::string_view fullName);
+// The name which a counter-less adhoc name was last compiled under. Any other
+// name comes back as it is.
+std::string resolveAdhocAlias(std::string_view name);
 
 // ORC JIT
 extern std::unique_ptr<llvm::orc::LLJIT> JIT;

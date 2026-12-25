@@ -39,7 +39,8 @@ An xtlang string can hold any character: one with a `"` in it, or two
 backslashes in a row, didn't compile. A backslash and two digits are no longer
 the byte with that number in hex, which is written `\x41;`.
 
-`pdref` works, where it hung the compiler.
+`pdref` works, where it hung the compiler. `(llvm:ir f)` and `(llvm:asm f)` print
+what a function compiled to, where they always failed.
 
 An `i1` argument which Scheme passes to an xtlang function arrives as it was
 sent: `1` used to arrive as false. `get-closure-env` returns the closure's

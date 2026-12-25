@@ -437,16 +437,11 @@ void registerAdhocAlias(std::string_view fullName) {
     }
 }
 
-namespace {
-
-// Full name registered for a counter-less adhoc alias, or empty.
-std::string lookupAdhocAlias(std::string_view name) {
+std::string resolveAdhocAlias(std::string_view name) {
     const std::shared_lock<std::shared_mutex> lock(sAdhocAliasesMutex);
     const auto it = sAdhocAliases.find(std::string(name));
-    return it == sAdhocAliases.end() ? std::string() : it->second;
+    return it == sAdhocAliases.end() ? std::string(name) : it->second;
 }
-
-}  // namespace
 
 // Get function address - main lookup function
 uint64_t getFunctionAddress(std::string_view name) {
@@ -458,8 +453,8 @@ uint64_t getFunctionAddress(std::string_view name) {
     if (!sym) {
         llvm::consumeError(sym.takeError());
         // Fall back to counter-less adhoc alias lookup
-        const auto full = lookupAdhocAlias(name);
-        if (!full.empty()) {
+        const auto full = resolveAdhocAlias(name);
+        if (full != name) {
             auto sym2 = JIT->lookup(full);
             if (sym2)
                 return sym2->getValue();
