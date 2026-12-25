@@ -60,7 +60,8 @@ endfunction()
 # the directories, and a core library loaded from the installed AOT cache
 run_extempore("the directory check"
     exec -e "(sys:load \"libs/core/math.xtm\") (println (sys:share-dir)) (println (sys:lib-dir)) (println (sys:cache-dir)) (println (sys:aot-cache-path \"math.xtm\"))")
-string(REPLACE "\\" "/" out "${out}")
+# println writes a backslash as two
+string(REPLACE "\\\\" "/" out "${out}")
 file(TO_CMAKE_PATH "${prefix}" prefix_path)
 file(TO_CMAKE_PATH "${cache}" cache_path)
 foreach(expected

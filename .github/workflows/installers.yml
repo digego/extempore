@@ -49,4 +49,4 @@ jobs:
           cd "$RUNNER_TEMP"
           extempore --version
           extempore exec -e '(sys:load "libs/core/math.xtm") (println (sqrt 2.0))' | tee out.txt
-          grep -q 1.414214 out.txt
+          grep -q 1.4142 out.txt

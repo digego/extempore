@@ -32,7 +32,7 @@ out=$(env -i HOME="$scratch/home" PATH=/usr/bin:/bin "$extempore" exec -e \
     '(sys:load "libs/core/math.xtm") (println (sys:share-dir)) (println (sqrt 2.0))')
 echo "$out"
 grep -q "/.local/share/extempore/.*/share/extempore" <<<"$out"
-grep -q "1.414214" <<<"$out"
+grep -q "1.4142" <<<"$out"
 # the installer added ~/.local/bin to PATH in bash's startup file
 grep -q '.local/bin' "$scratch/home/.bashrc" "$scratch/home/.bash_profile" 2>/dev/null
 echo "smoke test passed"

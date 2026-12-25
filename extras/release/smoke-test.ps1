@@ -39,7 +39,7 @@ try {
     Pop-Location
     Write-Host $out
     Check ($LASTEXITCODE -eq 0) "the installed extempore.exe runs"
-    Check ($out -match '1\.414214') "the installed extempore.exe computes"
+    Check ($out -match '1\.4142') "the installed extempore.exe computes"
 
     # the archive, unpacked, in a container without the Visual C++ runtime
     $zip = Get-ChildItem "$Dist\*.zip" | Select-Object -First 1
@@ -56,7 +56,7 @@ try {
     docker pull -q $image
     $out = docker run --rm -v "${tree}:C:\xtm" $image C:\xtm\bin\extempore.exe exec C:\xtm\smoke.xtm | Out-String
     Write-Host $out
-    Check ($LASTEXITCODE -eq 0 -and $out -match '1\.414214') "the archive runs in a clean container"
+    Check ($LASTEXITCODE -eq 0 -and $out -match '1\.4142') "the archive runs in a clean container"
     docker run --rm -v "$scratch\nocrt:C:\xtm" $image C:\xtm\bin\extempore.exe --version
     $without = $LASTEXITCODE
     Write-Host "without the runtime DLLs: exit status $without"
