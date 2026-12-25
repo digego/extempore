@@ -150,7 +150,7 @@ against an installed tree's sources, say --- name it explicitly:
 ### macOS
 
 Extempore's macOS builds target arm64 (Apple Silicon) with a minimum deployment
-target of macOS 13.3 Ventura. CI builds and tests on macOS 15 and macOS 26.
+target of macOS 13.3 Ventura. CI builds and tests on macOS 15, 26 and 27.
 
 Apple requires distributed binaries to be signed & notarised, and the Extempore
 core team haven't got an Apple Developer account set up for that. The install

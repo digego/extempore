@@ -61,7 +61,9 @@ jobs:
           - os: ubuntu-24.04-arm
             name: Linux aarch64
             artifact: extempore-linux-aarch64
-          - os: macos-15
+          # macOS 27. CMAKE_OSX_DEPLOYMENT_TARGET is what lets the binary run on
+          # older ones.
+          - os: xcode-27
             name: macOS aarch64
             artifact: extempore-macos-aarch64
           - os: windows-2025

@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, ubuntu-26.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, ubuntu-26.04, macos-15, xcode-27, windows-2025]
     steps:
       - name: Install (macOS, Linux)
         if: runner.os != 'Windows'
