@@ -51,6 +51,11 @@ the wrong string, and Extempore could crash, sometimes seconds later. After an
 (typo 5))` bound `x` to zero and said nothing, and `x` couldn't be bound again.
 Nor could it after `(bind-val x i64 1.5)`, which is now an error as well.
 
+`(bind-val p <i64,double>* 1000)` allocates room for a thousand tuples. Each
+element had eight bytes, whatever its type, so filling the memory wrote past its
+end. With a size of 0, the pointer is null. `examples/core/midi_synth.xtm` could
+crash without its keyboard, because it expected that.
+
 An `i1` argument which Scheme passes to an xtlang function arrives as it was
 sent: `1` used to arrive as false. `get-closure-env` returns the closure's
 environment, where it always returned `()`. `(io:osc:start-server)` and

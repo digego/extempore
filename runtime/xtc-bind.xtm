@@ -801,11 +801,12 @@
          (expression (cond (string-literal? value)
                            ((not pointer?)
                             (and value (not (number? value)) `(convert ,value ,type)))
+                           ((equal? value 0) #f) ;; null, as it is already
                            ((or (not value) (integer? value))
+                            ;; at least 8 bytes each: smaller elements have always
+                            ;; had that much, and code may have come to need it
                             `(cast (malloc ,(* (or value 1)
-                                               (if (xtc:codegen:number? t)
-                                                   (xtc:codegen:get-type-size t)
-                                                   (/ (sys:pointer-size) 8))))
+                                               (max 8 (xtc:codegen:get-type-size (xtc:codegen:strip-ptr-depth t)))))
                                    ,type))
                            (else value))))
     ;; this next line looks superflous but isn't!

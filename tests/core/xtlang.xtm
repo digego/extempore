@@ -758,6 +758,24 @@
     (aref g_ptr1 3)))
 (xtmtest-result (test_g_ptr1) 81) ;; should also print 35.000000 :: 35
 
+;; filled to the end, and with something allocated after it
+(bind-val g_ptr3 <i64,double>* 1000)
+(bind-val g_ptr4 <i64,double>* 1000)
+(bind-func test_g_ptr3
+  (lambda ()
+    (let ((i 0) (total 0))
+      (dotimes (i 1000)
+        (tfill! (pref-ptr g_ptr3 i) i 0.5)
+        (tfill! (pref-ptr g_ptr4 i) 1 0.5))
+      (dotimes (i 1000)
+        (set! total (+ total (tref (pref-ptr g_ptr3 i) 0) (tref (pref-ptr g_ptr4 i) 0))))
+      total)))
+(xtmtest-result (test_g_ptr3) 500500)
+
+(bind-val g_ptr5 double* 0)
+(bind-func test_g_ptr5 (lambda () (null? g_ptr5)))
+(xtmtest-result (test_g_ptr5) 1)
+
 ;; a value which doesn't compile is an error, and its name can be bound again
 (define (compile-error form)
   (*s7-catch* #t
@@ -1364,13 +1382,21 @@
 (xtmtest-result (llvm:get-native-closure "no_such_closure") '())
 
 ;; llvm:bind-symbol puts a library's function in the place of a compiled one
-;; with its name, here one whose machine code hasn't been generated yet
+;; with its name, here one whose machine code hasn't been linked yet
 (bind-dylib test-libm (list "libm.so.6" "/usr/lib/libSystem.B.dylib" "ucrtbase.dll"))
 (llvm:jit-compile-ir-string "define double @fdim(double %x, double %y) { ret double %x }")
 (xtmtest-result (llvm:bind-symbol test-libm "fdim") #t)
 (bind-lib test-libm fdim [double,double,double]*)
 (bind-func test_bound_over_compiled (lambda (x:double y) (fdim x y)))
 (xtmtest-result (test_bound_over_compiled 5.0 2.0) 3.0)
+
+;; bind-lib leaves a function which is there already as it is, so one which is
+;; declared and not used isn't there: it can still be bound to another library.
+;; Nor is a helper which each module has its own copy of
+(llvm:jit-compile-ir-string "declare double @declared_only(double)")
+(xtmtest-result (llvm:get-function "declared_only") #f)
+(bind-func test_uses_a_helper (lambda (x:double) (dtoi64 x)))
+(xtmtest-result (begin (test_uses_a_helper 2.5) (llvm:get-function "dtoi64")) #f)
 
 ;; sys_slurp_file reads a file to its last byte, and puts a zero after that
 (bind-func test_sys_slurp_file

@@ -392,10 +392,8 @@ exactly where delta crosses a power of two."
       j)))
 
 ;; all eight tables, one after another, built the first time an instance
-;; is made. (A pointer bind-val isn't null before it's set, so a flag records
-;; whether the tables are there.)
+;; is made
 (bind-val wavetable_data SAMPLE* 0)
-(bind-val wavetable_built i64 0)
 
 (bind-func wavetable_build_tables
   "build the eight wavetables (19 MB, on the heap).
@@ -486,7 +484,6 @@ length. The real part of that inverse transform is the waveform."
       (free c_im)
       (free factor)
       (set! wavetable_data data)
-      (set! wavetable_built 1)
       void)))
 
 (bind-macro
@@ -1219,7 +1216,7 @@ untouched."
     (let ((inst (inst_make "wavetable" 6 (wavetable_nparams)))
           (i:i64 0))
       ;; the tables are built once, by the first instance, and shared
-      (if (= wavetable_built 0) (wavetable_build_tables))
+      (if (null? wavetable_data) (wavetable_build_tables))
       (wavetable_defaults (inst_params inst))
       (dotimes (i 6)
         (inst_set_voice inst i (wavetable_voice_c (inst_voice_params inst i))))
