@@ -958,7 +958,7 @@ class Protocol(unittest.TestCase):
                 {
                     "op": "eval",
                     "id": "flood",
-                    "code": "(dotimes (i 120000) (println (make-string 200 #\\x)))",
+                    "code": "(dotimes (i 120000) (println (make-string 500 #\\x)))",
                 }
             )
         )
@@ -975,7 +975,9 @@ class Protocol(unittest.TestCase):
         except OSError:
             pass
         s.close()
-        self.assertLess(received, 120000 * 201)  # cut off, not delivered in full
+        # Cut off, not delivered in full. The server holds 16 MiB for a client, and
+        # Windows can take as much again in one send.
+        self.assertLess(received, 120000 * 501)
 
     def test_the_old_eval_server_still_works(self) -> None:
         with socket.create_connection(
