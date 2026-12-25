@@ -129,9 +129,7 @@ declare ptr @extitoa(i64) nounwind
 declare i64 @string_hash(ptr) nounwind
 declare void @llvm_schedule_callback(i64, ptr) nounwind
 declare void @llvm_send_udp(ptr, i32, ptr, i32) nounwind
-declare i64 @next_prime(i64) nounwind
 declare void @free_after_delay(ptr, double) nounwind
-declare ptr @llvm_disassemble(ptr, i32) nounwind
 
 ; Thread functions
 declare ptr @thread_fork(ptr, ptr) nounwind

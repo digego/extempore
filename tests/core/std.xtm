@@ -45,6 +45,16 @@
          (hashtable-keys *xtc:cache:nativefunc-cache*))
  '() "each-c-function-is-declared")
 
+;; and a definition, but for two which Windows doesn't have
+(xtmtest-result
+ (sort! (filter (lambda (name)
+                  (and (regex:match? test-declarations (string-append "\ndeclare .*@" name "\\("))
+                       (not (llvm:get-function-pointer name))))
+                (hashtable-keys *xtc:cache:nativefunc-cache*))
+        string<?)
+ (if (string=? (sys:platform) "Windows") '("dlsym" "setenv") '())
+ "each-c-function-is-defined")
+
 ;; so a value can't have the name of one
 (xtmtest-compile-fails (bind-val rename i64 1))
 

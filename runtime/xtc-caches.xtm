@@ -424,7 +424,7 @@
             ("cosh" . #((213 0 0) "" ())) ;; libm
             ("coshf" . #((213 1 1) "" ())) ;; libm
             ;;    ("cptr_value" . #((213 108 108) "" ())) ;; internal
-            ("dlsym" . #((213 108 108 108) "" ())) ;; libdl (!WIN32) - could be implemented on WIN32 - just used for OpenGL(?)
+            ("dlsym" . #((213 108 108 108) "" ())) ;; libdl (not on Windows)
             ("dtof" . #((213 1 0) "" ())) ;; xtlang
             ("dtoi1" . #((213 10 0) "" ())) ;; xtlang
             ("dtoi16" . #((213 6 0) "" ())) ;; xtlang
@@ -689,7 +689,6 @@
             ;; ("llvm_zone_ptr_set_size" . #((213 -1 108 2) "" ())) ;; internal
             ("llvm_zone_ptr_size" . #((213 2 108) "" ())) ;; internal (for zcopy)
             ("llvm_zone_reset" . #((213 "%mzone*" "%mzone*") "" ())) ;; internal (for reset_zone)
-            ("llvm_disassemble" . #((213 i8* i8* i32) "" ())) ;; xtlang
             ("log1p" . #((213 0 0) "" ())) ;; libm
             ("log1pf" . #((213 1 1) "" ())) ;; libm
             ("log2f" . #((213 1 1) "" ())) ;; libm
@@ -727,7 +726,6 @@
             ("nan" . #((213 0 108) "" ()))
             ("nanf" . #((213 1 108) "" ()))
             ("new_address_table" . #((213 "%clsvar*") "" ()))
-            ("next_prime" . #((213 2 2) "" ()))
             ("nextafter" . #((213 0 0 0) "" ()))
             ("nextafterf" . #((213 1 1 1) "" ()))
             ("perror" . #((213 -1 108) "" ()))
@@ -761,7 +759,7 @@
             ("scalbnf" . #((213 1 1 4) "" ()))
             ("sscanf" . #(varargs "" ())) ;; libc
             ("setbuf" . #((213 -1 108 108) "" ()))
-            ("setenv" . #((213 4 108 108 4) "" ()))
+            ("setenv" . #((213 4 108 108 4) "" ())) ;; libc (not on Windows)
             ("setvbuf" . #((213 4 108 108 4 2) "" ()))
             ("sinh" . #((213 0 0) "" ())) ;; libm
             ("sinhf" . #((213 1 1) "" ())) ;; libm
