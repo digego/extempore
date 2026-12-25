@@ -122,17 +122,18 @@
                       (define LC loopcnt)
                       (define LP totaldur)
                       (define LL beats)
-                      (set! ,tagtime (now))
                       (rmap_helper ',name beats offset ,f beat dur loopcnt totaldur ,@lsts)
                       (if ,(if (equal? run 'stop) #t #f)
                           (begin
                             (log:emit 'info 'pattern "Pattern stopping" ',name)
                             (eval '(define ,name #f) (interaction-environment))
                             #f)
-                          (callback-unreported (*metro* (+ beat (* .5 dur))) ',name (+ beat dur)
-                                               (if (= (+ totaldur dur) beats) 0 (+ totaldur dur))
-                                               (if (= (+ totaldur dur) beats) (+ loopcnt 1) loopcnt)
-                                               ,(if (> beats 1) 1/2 (/ beats 2))))))
+                          (let ((next (*metro* (+ beat (* .5 dur)))))
+                            (set! ,tagtime next)
+                            (callback-unreported next ',name (+ beat dur)
+                                                 (if (= (+ totaldur dur) beats) 0 (+ totaldur dur))
+                                                 (if (= (+ totaldur dur) beats) (+ loopcnt 1) loopcnt)
+                                                 ,(if (> beats 1) 1/2 (/ beats 2)))))))
                  (interaction-environment))
            (if (equal? run 'start)
                (eval `(begin
@@ -151,6 +152,8 @@
    beats: (:> pat-1 2 0 (play syn1 @1 80 dur) '(60 58 60 63))."
   (let ((tagtime (string->symbol (string-append (symbol->string tag) "_tagtime"))))
     (if (not (defined? tagtime)) (eval `(define ,tagtime (now)) (interaction-environment)))
+    ;; tagtime is when the pattern's next step is due: one which is two seconds
+    ;; late isn't running (an error in its lists ends a pattern)
     (if (< (eval tagtime) (- (now) (* 2 *second*)))
         (eval `(define ,tag #f) (interaction-environment)))
     (if (and (defined? tag) (closure? (eval tag)))
@@ -163,9 +166,8 @@
    pattern is stopped by changing its :> to :|: (:| pat-1 2 0 (play syn1 @1 80 dur) '(60
    58 60 63))."
   (let ((tagtime (string->symbol (string-append (symbol->string tag) "_tagtime"))))
-    (if (defined? tag)
-        (begin (callback (+ (now) *second*) eval `(define ,tag #f) (interaction-environment))
-               `(rmap-loop-runner ,tag ,tagtime stop ,@args)))))
+    (if (and (defined? tag) (closure? (eval tag)))
+        `(rmap-loop-runner ,tag ,tagtime stop ,@args))))
 (index:describe ':| '(name beats offset expr . lists) #f)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

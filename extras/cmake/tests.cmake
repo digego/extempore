@@ -124,6 +124,7 @@ file(GLOB _studio_tests CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
 # excluded from auto-registration (handled specially below, or fixtures)
 set(_xtm_special_tests
     tests/core/system.xtm              # IPC test, run in a session
+    tests/core/pattern-timing.xtm      # rendered, for its clock
     tests/core/aot-compilation.xtm     # two-phase AOT round-trip
     tests/core/aot-compilation-lib.xtm) # fixture library for the AOT test
 
@@ -141,6 +142,15 @@ endforeach()
 
 # system.xtm exercises inter-process eval, so it needs a session's servers
 extempore_add_ipc_test(tests/core/system.xtm libs-core 17099)
+
+# a render's clock goes as fast as the evaluation does
+add_test(NAME tests/core/pattern-timing.xtm
+    COMMAND extempore render tests/core/pattern-timing.xtm --duration 12
+        -o ${CMAKE_CURRENT_BINARY_DIR}/pattern-timing.wav)
+set_tests_properties(tests/core/pattern-timing.xtm PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    TIMEOUT ${EXTEMPORE_TEST_TIMEOUT}
+    LABELS libs-core)
 
 # failing.xtm is the quarantine for known-broken tests (see docs/reference/
 # testing.md). Registered as an EXPECTED failure: ctest stays green while the

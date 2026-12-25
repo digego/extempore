@@ -53,6 +53,10 @@ from the first process's code.
 `pdref` works, where it hung the compiler. `(llvm:ir f)` and `(llvm:asm f)` print
 what a function compiled to, where they always failed.
 
+A pattern stopped with `:|` and started again within a second plays on, where it
+went silent. One which was changed while it waited for its first beat could be
+started twice, with every note doubled from then on.
+
 Interrupting an evaluation no longer spoils the function it was defining. The
 name could stay unusable for the rest of the session, another function could get
 the wrong string, and Extempore could crash, sometimes seconds later. After an

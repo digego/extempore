@@ -1,0 +1,62 @@
+;;; tests/core/pattern-timing.xtm -- starting, changing and stopping patterns
+
+;; Author: Ben Swift
+;; Keywords: extempore
+;; Required dylibs:
+
+;;; Commentary:
+
+;; Run with `extempore render`, whose clock goes as fast as the evaluation does:
+;; the 12 seconds of patterns here take well under one. An error is status 1.
+
+;;; Code:
+
+(sys:load "libs/core/pattern-language.xtm" 'quiet)
+(*metro* 'set-tempo 60 0 0) ; so a beat is a second
+
+(define *notes* (make-hash-table))
+
+;; Evaluate the forms in SCRIPT on a pattern called NAME, which has a note on
+;; each beat: each step of the script is (beat operator version [list]). By beat
+;; 11.5 the notes should have been these, as (version beat).
+(define (check-pattern name script notes)
+  (for-each
+   (lambda (step)
+     (callback (*metro* (car step))
+               (lambda ()
+                 (*s7-catch* #t
+                             (lambda ()
+                               (eval `(,(cadr step) ,name 1 0
+                                       (hash-table-set! *notes* ',name
+                                                        (cons (list ,(caddr step) beat)
+                                                              (or (hash-table-ref *notes* ',name) ())))
+                                       ,(if (null? (cdddr step)) ''(1) (cadddr step)))
+                                     (rootlet)))
+                             (lambda (type info) 'an-error-in-its-list)))))
+   script)
+  (callback (*metro* 11.5)
+            (lambda ()
+              (let ((got (reverse (or (hash-table-ref *notes* name) ()))))
+                (if (not (equal? got notes))
+                    (error 'pattern-timing "~A: expected ~A, got ~A" name notes got))))))
+
+(check-pattern 'stopped
+               '((1 :> 1) (6.5 :| 1))
+               '((1 4) (1 5) (1 6) (1 7)))
+;; the next step is a pattern's last, unless :> comes before it
+(check-pattern 'started-before-it-stops
+               '((1 :> 1) (6.5 :| 1) (6.6 :> 2))
+               '((1 4) (1 5) (1 6) (2 7) (2 8) (2 9) (2 10) (2 11)))
+(check-pattern 'started-just-after-it-stops
+               '((1 :> 1) (6.5 :| 1) (7.3 :> 2))
+               '((1 4) (1 5) (1 6) (1 7) (2 8) (2 9) (2 10) (2 11)))
+(check-pattern 'stopped-twice
+               '((1 :> 1) (6.5 :| 1) (7.2 :| 1) (7.3 :> 2))
+               '((1 4) (1 5) (1 6) (1 7) (2 8) (2 9) (2 10) (2 11)))
+;; a pattern waits for a multiple of four beats, which can be a while
+(check-pattern 'changed-before-its-first-note
+               '((0.1 :> 1) (3 :> 2) (3.5 :> 3))
+               '((1 4) (3 5) (3 6) (3 7) (3 8) (3 9) (3 10) (3 11)))
+(check-pattern 'started-with-an-error
+               '((0.1 :> 1 (car ())) (4.1 :> 2))
+               '((2 8) (2 9) (2 10) (2 11)))
