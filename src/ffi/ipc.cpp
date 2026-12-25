@@ -68,11 +68,11 @@ pointer newSchemeProcess(s7_scheme* Scheme, pointer Args) {
     const std::string proc_name(argString(Scheme, Args, 1));
     const int port = int(argInt(Scheme, Args, 2));
     SchemeProcess* sp = new SchemeProcess(univ::SHARE_DIR, proc_name, port);
-    // A failed start means another process holds the port.
-    if (!sp->start()) {
+    if (!sp->listen()) {
         delete sp;
         return s7_f(Scheme);
     }
+    sp->start();
     return pair_car(Args);
 }
 

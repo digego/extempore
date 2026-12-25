@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 from urllib.request import url2pathname
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "nrepl"))
-from harness import BIN, REPO, Extempore, _free  # noqa: E402
+from harness import BIN, REPO, Extempore, is_free  # noqa: E402
 from test_telemetry import Listener
 
 URI = "file:///tmp/extempore-lsp-test/song.xtm"
@@ -1860,7 +1860,7 @@ class Buffers(unittest.TestCase):
 
 class Reconnect(unittest.TestCase):
     def test_an_extempore_which_starts_later_has_the_editors_buffers(self) -> None:
-        port = next(p for p in range(46000, 46999) if _free(p))
+        port = next(p for p in range(46000, 46999) if is_free(p))
         editor = Editor(options={"port": port}, name="early", hints=True)
         self.addCleanup(editor.stop)
         editor.open("(define a 1)\n")
@@ -1890,7 +1890,7 @@ class Reconnect(unittest.TestCase):
             self.assertEqual(editor.marks(), [])
 
     def test_it_finds_extempore_again_after_a_restart(self) -> None:
-        port = next(p for p in range(47000, 47999) if _free(p))
+        port = next(p for p in range(47000, 47999) if is_free(p))
         xtm = Extempore(nrepl_port=port)
         editor = Editor(options={"port": port})
         self.addCleanup(editor.stop)

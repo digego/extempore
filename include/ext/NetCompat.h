@@ -94,6 +94,17 @@ inline void setNonBlocking(SOCKET Socket) {
 #endif
 }
 
+// Let a server have its port again straight after the last one to have it ends,
+// though not while that still runs. Windows does so without an option: there,
+// SO_REUSEADDR would share the port, and SO_EXCLUSIVEADDRUSE would keep it from
+// the next server while a client of the last one is still connected.
+inline void setReuseAddress([[maybe_unused]] SOCKET Socket) {
+#ifndef _WIN32
+    const int on = 1;
+    ::setsockopt(Socket, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
+#endif
+}
+
 // The errno of the socket API. Winsock keeps its own per-thread code rather
 // than setting errno.
 inline int lastError() {

@@ -9,7 +9,7 @@ import time
 import unittest
 from pathlib import Path
 
-from harness import Extempore, client, out, statuses, values
+from harness import BANNER, Extempore, client, is_free, out, statuses, values
 
 bencode = client.bencode
 
@@ -1047,6 +1047,39 @@ class Startup(unittest.TestCase):
                     s.recv(4096)
                     s.sendall(b"(+ 1 2)\r\n")
                     self.assertEqual(s.recv(4096), b"3\0")
+
+    def test_a_second_extempore_on_the_next_port_up(self) -> None:
+        with Extempore() as first:
+            port = first.eval_port + 1
+            if not is_free(port):
+                self.skipTest(f"port {port} is in use")
+            # its utility process would have the first one's port
+            with Extempore(eval_port=port, ready=None) as second:
+                second.port = int(second.wait_for(BANNER, 60).group(1))
+                second.wait_for(rf"Ready: .* legacy server on {port}\b", 60)
+                with second.client() as c:
+                    made = c.request(op="clone", **{"extempore/process": "utility"})
+                    rs = c.request(op="eval", code="(ipc:get-process-name)",
+                                   session=made[0]["new-session"])
+                    self.assertEqual(values(rs), ['"utility"'])
+
+    def test_an_explicit_legacy_port_in_use_is_fatal(self) -> None:
+        with Extempore() as first:
+            with Extempore(eval_port=first.eval_port, ready=None) as second:
+                self.assertEqual(second.proc.wait(timeout=60), 1)
+                self.assertIn("could not listen", second.console_text())
+            # and so is one which only the first one's utility process has
+            with Extempore(eval_port=first.eval_port - 1, ready=None) as second:
+                self.assertEqual(second.proc.wait(timeout=60), 1)
+
+    def test_a_restart_with_an_editor_still_connected(self) -> None:
+        with Extempore() as first:
+            port = first.eval_port
+            editor = socket.create_connection(("127.0.0.1", port), timeout=60)
+            editor.sendall(b"(quit)\r\n")
+            first.proc.wait(timeout=60)
+        with editor, Extempore(eval_port=port, ready=None) as second:
+            second.wait_for(rf"Ready: .* legacy server on {port}\b", 60)
 
     def test_no_nrepl(self) -> None:
         with Extempore(

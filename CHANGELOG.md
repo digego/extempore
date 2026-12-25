@@ -119,11 +119,16 @@ logged or an assertion has failed, and `(quit 0)` still gives 0.
 `sys:load-then-quit` gives 1 for an error in a callback, where it saw only those
 raised while the file loaded.
 
-A library whose load was interrupted can be loaded again. It counted as loaded,
-with some of its functions missing, until Extempore was restarted. A library of
-your own which is compiled ahead of time can start with
+A library or an instrument whose load was interrupted can be loaded again. It
+counted as loaded, with some of its functions missing, until Extempore was
+restarted. A library of your own which is compiled ahead of time can start with
 `(xtc:aot:load-cache "name")`, and then needs neither its `*xtmlib-name-loaded*`
 nor an `xtc:aot:insert-footer`. One which still has them loads as it did.
+
+A second Extempore starts when the first one has the default ports, though
+without its servers. It also starts when only the utility process's port is
+taken, so `--legacy-port 7100` works beside an Extempore on 7099. A
+`--legacy-port` which is taken ends it with an error, where it could crash.
 
 Interrupting an evaluation no longer spoils the function it was defining. The
 name could stay unusable for the rest of the session, another function could get

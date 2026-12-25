@@ -132,6 +132,7 @@ class SchemeProcess {
     Interpreter* m_scheme;
     uint64_t m_maxDuration;
     SOCKET m_serverSocket;
+    bool m_listening = false;
     task_queue_type m_taskQueue;  // in order of serial number
     uint64_t m_lastSerial = 0;
     std::atomic<int> m_callbacksQueued{0};
@@ -287,7 +288,10 @@ class SchemeProcess {
     // its turn if it had waited for one.
     void callInTurn(pointer Func);
     void stop();  // asks both threads to exit; they are joined by the destructor
-    bool start(bool subsume = false);
+    // Take the eval server's port, for start() to serve, if this run has eval
+    // servers. Returns false, having logged why, if it can't.
+    bool listen();
+    void start(bool subsume = false);
 
     static SchemeProcess* I() {
         return sm_current;

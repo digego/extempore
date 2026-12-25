@@ -23,7 +23,7 @@ BIN = Path(os.environ.get("EXTEMPORE_BIN", REPO / "build" / "extempore")).resolv
 Client = client.Client
 
 
-def _free(port: int) -> bool:
+def is_free(port: int) -> bool:
     with socket.socket() as s:
         try:
             s.bind(("127.0.0.1", port))
@@ -41,7 +41,7 @@ def free_port_pair() -> int:
     take one between this check and extempore's bind."""
     for _ in range(100):
         p = random.randrange(20000, 32768)
-        if _free(p) and _free(p - 1):
+        if is_free(p) and is_free(p - 1):
             return p
     raise RuntimeError("no free port pair")
 
@@ -54,7 +54,7 @@ class Extempore:
     output is collected in `console` (a list of lines).
 
     The constructor waits for `ready` in the console (the nREPL banner by
-    default) and for the primary eval server to listen; `ready=None` returns
+    default, by when the eval servers are listening too); `ready=None` returns
     at once. Another process can take the eval ports between choosing them and
     extempore binding them, so a start that dies before it is ready is retried
     with fresh ports."""
@@ -63,6 +63,7 @@ class Extempore:
         self,
         *args: str,
         nrepl_port: int | None = 0,
+        eval_port: int | None = None,
         cwd: Path | None = None,
         ready: re.Pattern | str | None = BANNER,
         timeout: float = 120,
@@ -70,6 +71,7 @@ class Extempore:
         self.cwd = cwd or Path(tempfile.mkdtemp(prefix="xtm-nrepl-"))
         self.port = 0
         for attempt in range(3):
+            self.eval_port = eval_port or free_port_pair()
             self._launch(args, nrepl_port)
             if ready is None:
                 return
@@ -77,14 +79,12 @@ class Extempore:
                 m = self.wait_for(ready, timeout)
                 if ready is BANNER:
                     self.port = int(m.group(1))
-                self._wait_until_listening(timeout)
                 return
             except RuntimeError:
                 if attempt == 2:
                     raise
 
     def _launch(self, args: tuple[str, ...], nrepl_port: int | None) -> None:
-        self.eval_port = free_port_pair()
         cmd = [str(BIN), "--no-audio", "--color", "never", "--share-dir", str(REPO),
                "--legacy-port", str(self.eval_port)]
         if nrepl_port is not None:
@@ -97,19 +97,6 @@ class Extempore:
         self._exited = threading.Event()
         self._pumping = threading.Thread(target=self._pump, daemon=True)
         self._pumping.start()
-
-    def _wait_until_listening(self, timeout: float) -> None:
-        """The primary eval server binds just after the nREPL banner."""
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if self._exited.is_set():
-                raise RuntimeError("extempore exited:\n" + self.console_text())
-            try:
-                socket.create_connection(("127.0.0.1", self.eval_port), timeout=1).close()
-                return
-            except OSError:
-                time.sleep(0.05)
-        raise TimeoutError("extempore never listened:\n" + self.console_text())
 
     def _pump(self) -> None:
         assert self.proc.stdout

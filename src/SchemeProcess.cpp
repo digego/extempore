@@ -119,8 +119,7 @@ SchemeProcess::SchemeProcess(const std::string& LoadPath, const std::string& Nam
     int flag = 1;
     setsockopt(m_serverSocket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&flag),
                sizeof(flag));
-    setsockopt(m_serverSocket, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<char*>(&flag),
-               sizeof(flag));
+    net::setReuseAddress(m_serverSocket);
     s7_define_variable(m_scheme->sc, "*callback*",
                        mk_cptr(m_scheme->sc, mk_cb(this, SchemeProcess, schemeCallback)));
     m_extemporeCallback = mk_cb(this, SchemeProcess, extemporeCallback);
@@ -167,59 +166,51 @@ SchemeProcess* SchemeProcess::find(const std::string& Name) {
 namespace {
 
 // The session's last startup line: where an editor can send code.
-std::string readyMessage(int LegacyPort) {
+std::string readyMessage(std::optional<int> LegacyPort) {
     const std::uint16_t nreplPort = nrepl::boundPort();
-    if (nreplPort != 0 && univ::LEGACY_SERVER) {
+    if (nreplPort != 0 && LegacyPort) {
         return std::format(
             "Ready: connect your editor to nREPL port {} (or the legacy server on {})", nreplPort,
-            LegacyPort);
+            *LegacyPort);
     }
     if (nreplPort != 0) {
         return std::format("Ready: connect your editor to nREPL port {}", nreplPort);
     }
-    if (univ::LEGACY_SERVER) {
-        return std::format("Ready: connect your editor to port {}", LegacyPort);
+    if (LegacyPort) {
+        return std::format("Ready: connect your editor to port {}", *LegacyPort);
     }
     return "Ready";
 }
 
 }  // namespace
 
-bool SchemeProcess::start(bool subsume) {
-    const bool serve = univ::MODE == univ::Mode::Session && univ::LEGACY_SERVER;
-    if (serve) {
-        log::debug(log::server, "starting {} process", m_name);
-        // set socket options
-        int t_reuse = 1;
-        setsockopt(m_serverSocket, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<char*>(&t_reuse),
-                   sizeof(t_reuse));
-        struct sockaddr_in address;
-        memset(&address, 0, sizeof(address));
-        address.sin_family = AF_INET;
-        address.sin_port = htons(m_serverPort);
-        address.sin_addr.s_addr = htonl(INADDR_ANY);  // serverImpl checks who connects
-        if (bind(m_serverSocket, reinterpret_cast<sockaddr*>(&address), sizeof(address)) < 0) {
-            log::error(log::server, "could not bind server socket on port {}: {}", m_serverPort,
-                       net::errorText(net::lastError()));
-            m_running = false;
-            return false;
-        }
-        if (listen(m_serverSocket, 5) < 0) {
-            log::error(log::server, "could not listen on port {}: {}", m_serverPort,
-                       net::errorText(net::lastError()));
-            m_running = false;
-            return false;
-        }
-        log::debug(log::server, "the {} process is listening on TCP port {}", m_name, m_serverPort);
+bool SchemeProcess::listen() {
+    if (univ::MODE != univ::Mode::Session || !univ::LEGACY_SERVER) {
+        return true;
     }
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(m_serverPort);
+    address.sin_addr.s_addr = htonl(INADDR_ANY);  // serverImpl checks who connects
+    if (bind(m_serverSocket, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
+        ::listen(m_serverSocket, 5) != 0) {
+        log::error(log::server, "could not listen on port {}, for the {} process ({})",
+                   m_serverPort, m_name, net::errorText(net::lastError()));
+        return false;
+    }
+    m_listening = true;
+    log::debug(log::server, "the {} process is listening on TCP port {}", m_name, m_serverPort);
+    return true;
+}
+
+void SchemeProcess::start(bool subsume) {
     if (subsume) {
         m_threadTask.setSubsume();
     }
-    if (serve) {
+    if (m_listening) {
         m_threadServer.start();
     }
     m_threadTask.start();
-    return true;
 }
 
 void SchemeProcess::stop() {
@@ -598,9 +589,10 @@ void* SchemeProcess::taskImpl() {
         }
         // the base library is in, and the servers are listening
         if (univ::MODE == univ::Mode::Session) {
-            pushTask(SchemeTask(
-                startupBudget, new std::string("(log:info \"" + readyMessage(m_serverPort) + "\")"),
-                "file_init", SchemeTask::Type::LOCAL_PROCESS_STRING));
+            const std::string ready =
+                readyMessage(m_listening ? std::optional<int>(m_serverPort) : std::nullopt);
+            pushTask(SchemeTask(startupBudget, new std::string("(log:info \"" + ready + "\")"),
+                                "file_init", SchemeTask::Type::LOCAL_PROCESS_STRING));
         }
         if (!m_initExpr.empty()) {
             if (univ::MODE == univ::Mode::Session) {

@@ -333,13 +333,7 @@ class Server {
             m_error = "could not create a socket";
             return false;
         }
-        int on = 1;
-#ifdef _WIN32
-        setsockopt(m_listen, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<char*>(&on),
-                   sizeof(on));
-#else
-        setsockopt(m_listen, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
-#endif
+        net::setReuseAddress(m_listen);
         sockaddr_in address{};
         address.sin_family = AF_INET;
         address.sin_port = htons(Port);

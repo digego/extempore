@@ -19,9 +19,10 @@ nREPL server started on port 7888 on host 127.0.0.1 - nrepl://127.0.0.1:7888
 | `--no-nrepl`        | don't start the server                                                 |
 
 If 7888 is taken (by a second extempore, say), extempore prints a warning and
-runs without the server. A taken `--nrepl-port` is an error.
+runs without the server. A taken `--nrepl-port` is an error. The eval server on
+7099 is the same, and `--legacy-port N` moves it.
 
-`--no-legacy-server` starts a session without the eval server on 7099, for when
+`--no-legacy-server` starts a session without the eval server, for when
 everything which talks to it speaks nREPL. The eval server turns other machines
 away until something calls
 [`(ipc:allow-remote)`](/reference/concurrency/#two-machines).

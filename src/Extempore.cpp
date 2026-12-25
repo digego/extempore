@@ -149,6 +149,7 @@ void install_signal_handlers() {
 struct Settings {
     std::string initexpr;
     int primary_port = 7099;
+    bool primary_port_given = false;
     bool nrepl = true;
     std::uint16_t nrepl_port = extemp::nrepl::DEFAULT_PORT;
     bool nrepl_port_given = false;
@@ -504,6 +505,7 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
         if (Inv.has("nrepl-port")) {
             settings.nrepl_port_given = true;
         }
+        settings.primary_port_given = Inv.has("legacy-port");
         if (!set_whole(Inv, "nrepl-port", settings.nrepl_port) ||
             !set_whole(Inv, "legacy-port", settings.primary_port)) {
             status = 2;
@@ -698,20 +700,22 @@ EXPORT int extempore_init(int argc, char** argv) {
     }
 
     // a session: utility + primary processes with server threads
+    //
+    // A default port being taken (usually by another extempore) costs only its
+    // server; a port asked for by name is worth stopping for, and so is a --repl
+    // with no server to talk to. The utility process's threads are already
+    // running, so end the process as (quit) does: exit() would run static
+    // destructors under them.
     auto* utility = new extemp::SchemeProcess(extemp::univ::SHARE_DIR, utility_name, utility_port);
-    if (!utility->start()) {
-        extemp::log::error("the utility process failed to start");
-        extemp::log::flush();
-        exit(1);
-    }
+    utility->listen();
+    utility->start();
     auto* primary = new extemp::SchemeProcess(extemp::univ::SHARE_DIR, primary_name, primary_port,
                                               settings.initexpr);
+    if (!primary->listen() && settings.primary_port_given) {
+        extemp::log::flush();
+        std::_Exit(1);
+    }
 
-    // The default port being taken (usually by another extempore) costs only
-    // the nREPL server; a port asked for by name is worth stopping for, and so
-    // is a --repl with no server to talk to. The utility process's threads are
-    // already running, so end the process as (quit) does: exit() would run
-    // static destructors under them.
     const bool serving =
         settings.nrepl && extemp::nrepl::start(settings.nrepl_bind, settings.nrepl_port);
     if (settings.nrepl && !serving && (settings.nrepl_port_given || settings.repl_mode)) {
