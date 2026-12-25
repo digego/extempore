@@ -759,11 +759,23 @@
  "bind an xtlang named type"
  '(name type optional-docstring))
 
+;; A bind-val binds its name before it sets its value. If that fails, unbind it.
+(define xtc:bind:set-val
+  (lambda (name set-value)
+    (*s7-catch* #t
+                set-value
+                (lambda (kind info)
+                  (let ((info (copy info))) ;; s7 uses the list again
+                    (llvm:remove-globalvar name)
+                    (xtc:cache:remove-globalvar name)
+                    (apply error kind info))))))
+
 ;; bind-val takes an optional argument, the meaning of which depends
 ;; on the type of the val, and also an optional docstring
 (define-macro (bind-val symbol type . args)
   (sys:wait-turn)
-  (let* ((string-literal? (and (equal? 'i8* type)
+  (let* ((name (symbol->string symbol))
+         (string-literal? (and (equal? 'i8* type)
                                (not (null? args))
                                (string? (car args))))
          (value (if string-literal?
@@ -777,7 +789,25 @@
                         ""
                         (car (reverse args))))
          (t (xtc:codegen:get-type-from-pretty-str (atom->string type)))
-         (oldt (xtc:cache:get-globalvar-type (symbol->string symbol))))
+         (pointer? (xtc:codegen:pointer? t))
+         (oldt (xtc:cache:get-globalvar-type name))
+         ;; a number goes straight into the IR, and xtlang sets anything else
+         (initial (cond ((or pointer? (not (number? value))) "zeroinitializer")
+                        ((equal? t *xtc:codegen:fp32*) (llvm:convert-float (atom->string value)))
+                        ((equal? t *xtc:codegen:fp64*) (xtc:codegen:double-literal value))
+                        ((and (integer? value) (xtc:codegen:fixed-point? t)) (number->string value))
+                        (else (xtc:diagnostics:print-bad-numeric-value-error
+                               value (xtc:codegen:pretty-print-type t)))))
+         (expression (cond (string-literal? value)
+                           ((not pointer?)
+                            (and value (not (number? value)) `(convert ,value ,type)))
+                           ((or (not value) (integer? value))
+                            `(cast (malloc ,(* (or value 1)
+                                               (if (xtc:codegen:number? t)
+                                                   (xtc:codegen:get-type-size t)
+                                                   (/ (sys:pointer-size) 8))))
+                                   ,type))
+                           (else value))))
     ;; this next line looks superflous but isn't!
     ;; 't' maybe a %blah_poly_Hldkfjs* etc. that is not
     ;; yet "constructed". calling get-type-from-pretty-str
@@ -785,119 +815,27 @@
     (if (string? t) (xtc:codegen:get-type-from-pretty-str t))
     (cond (oldt
            `(xtc:diagnostics:print-already-bound-error ',symbol ,(xtc:codegen:pretty-print-type (xtc:codegen:strip-ptr-depth oldt))))
-          ;; string literal
-          (string-literal?
+          ((and pointer? value (not string-literal?) (not (integer? value)) (not (list? value)))
+           `(xtc:diagnostics:print-compiler-error "when binding global pointers, third argument should be size of buffer to allocate or a valid xtlang sexpr"))
+          (else
            `(begin
-              (llvm:compile-ir (string-append "@" ,(symbol->string symbol)
-                                              " = dllexport global ptr zeroinitializer"))
-              ;; we should really take the globalvar out of the cache
-              ;; if the previous steps failed
-              (xtc:cache:register-new-globalvar ,(symbol->string symbol) ',t ,docstring)
+              (llvm:compile-ir ,(string-append "@" name " = dllexport global "
+                                               (xtc:codegen:get-ir-type t) " " initial))
+              (xtc:cache:register-new-globalvar ,name ',t ,docstring)
               (xtc:aot:insert-globalvar-binding-details *xtc:aot:current-lib-name*
-                                                        ,(symbol->string symbol)
+                                                        ,name
                                                         ,(symbol->string type)
                                                         ,docstring)
-              (xtc:aot:do-or-emit
-               (call-as-xtlang (set! ,symbol ,value) void))
+              ,@(if expression
+                    `((xtc:bind:set-val
+                       ,name
+                       (lambda ()
+                         (xtc:aot:do-or-emit
+                          (call-as-xtlang (set! ,symbol ,expression) void)))))
+                    '())
               (xtc:diagnostics:print-binding-details-to-log "SetValue:"
-                                                            ,(symbol->string symbol)
-                                                            ,(xtc:codegen:pretty-print-type t))))
-          ;; non-pointer values
-          ((and (or (xtc:codegen:number? t)
-                    (xtc:codegen:boolean? t)
-                    (not (xtc:codegen:pointer? t))))
-           `(begin
-              (llvm:compile-ir (string-append "@" ,(symbol->string symbol)
-                                              " = dllexport global "
-                                              ,(xtc:codegen:get-ir-type t) " "
-                                              ,(if (number? value)
-                                                   ;; can we serialise the value straight into the
-                                                   ;;  IR? (e.g. i32/i64/float/double)
-                                                   (cond ((equal? t *xtc:codegen:fp32*)
-                                                          (llvm:convert-float (atom->string value)))
-                                                         ((equal? t *xtc:codegen:fp64*)
-                                                          (xtc:codegen:double-literal value))
-                                                         (else (atom->string value)))
-                                                   ;; otherwise use zeroinitializer and we'll just use a
-                                                   ;; set! inside a call-as-xtlang a bit further down
-                                                   "zeroinitializer")))
-              (xtc:cache:register-new-globalvar ,(symbol->string symbol) ',t ,docstring)
-              (xtc:aot:insert-globalvar-binding-details *xtc:aot:current-lib-name*
-                                                        ,(symbol->string symbol)
-                                                        ,(symbol->string type)
-                                                        ,docstring)
-              ;; set value for non int/float literals
-              ,(if (and value (not (number? value)))
-                   `(xtc:aot:do-or-emit
-                     (call-as-xtlang (set! ,symbol (convert ,value ,type)) void)))
-              ;; we should really take the globalvar out of the
-              ;; cache if any of the previous steps failed
-              (xtc:diagnostics:print-binding-details-to-log "SetValue:"
-                                                            ,(symbol->string symbol)
-                                                            ,(xtc:codegen:pretty-print-type t))))
-          ;; pointer
-          ((xtc:codegen:pointer? t)
-           (if (or (not value) (integer? value))
-               `(begin
-                  (llvm:compile-ir (string-append "@" ,(symbol->string symbol)
-                                                  " = dllexport global "
-                                                  ,(xtc:codegen:get-ir-type t)
-                                                  " zeroinitializer"))
-                  (xtc:cache:register-new-globalvar ,(symbol->string symbol) ',t ,docstring)
-                  (xtc:aot:insert-globalvar-binding-details *xtc:aot:current-lib-name*
-                                                            ,(symbol->string symbol)
-                                                            ,(symbol->string type)
-                                                            ,docstring)
-                  (xtc:aot:do-or-emit
-                   (call-as-xtlang (set! ,symbol (cast (malloc ,(* (or value 1)
-                                                                   (if (xtc:codegen:number? t)
-                                                                       (xtc:codegen:get-type-size t)
-                                                                       (/ (sys:pointer-size) 8))))
-                                                       ,type))
-                                   void))
-                  ;; we should really take the globalvar out of the cache
-                  ;; if the previous steps failed
-                  (xtc:diagnostics:print-binding-details-to-log "SetValue:"
-                                                                ,(symbol->string symbol)
-                                                                ,(xtc:codegen:pretty-print-type t)))
-               (if (list? value)
-                   `(begin
-                      (llvm:compile-ir (string-append "@" ,(symbol->string symbol)
-                                                      " = dllexport global "
-                                                      ,(xtc:codegen:get-ir-type t)
-                                                      " zeroinitializer"))
-                      (xtc:cache:register-new-globalvar ,(symbol->string symbol) ',t ,docstring)
-                      (xtc:aot:insert-globalvar-binding-details *xtc:aot:current-lib-name*
-                                                                ,(symbol->string symbol)
-                                                                ,(symbol->string type)
-                                                                ,docstring)
-                      (xtc:aot:do-or-emit
-                       (call-as-xtlang (set! ,symbol ,value) void))
-                      ;; we should really take the globalvar out of the cache
-                      ;; if the previous steps failed
-                      (xtc:diagnostics:print-binding-details-to-log "SetValue:"
-                                                                    ,(symbol->string symbol)
-                                                                    ,(xtc:codegen:pretty-print-type t)))
-                   `(xtc:diagnostics:print-compiler-error "when binding global pointers, third argument should be size of buffer to allocate or a valid xtlang sexpr"))))
-          ;; tuple/array/vector
-          ((or (xtc:codegen:tuple? t) (xtc:codegen:array? t) (xtc:codegen:vector? t))
-           `(begin
-              (llvm:compile-ir
-               (string-append
-                "@" ,(symbol->string symbol)
-                " = dllexport global "
-                ,(xtc:codegen:get-ir-type t) " zeroinitializer"))
-              (xtc:cache:register-new-globalvar ,(symbol->string symbol) ',t ,docstring)
-              (xtc:aot:insert-globalvar-binding-details *xtc:aot:current-lib-name*
-                                                        ,(symbol->string symbol)
-                                                        ,(symbol->string type)
-                                                        ,docstring)
-              ;; we should really take the globalvar out of the cache
-              ;; if the previous steps failed
-              (xtc:diagnostics:print-binding-details-to-log "SetValue:"
-                                                            ,(symbol->string symbol)
-                                                            ,(xtc:codegen:pretty-print-type t))))
-          (else (xtc:diagnostics:print-missing-identifier-error type 'type)))))
+                                                            ,name
+                                                            ,(xtc:codegen:pretty-print-type t)))))))
 
 (xtc:cache:register-new-builtin
  "bind-val"
@@ -1374,27 +1312,26 @@ e.g.
 (define-macro (call-as-xtlang . expr)
   (sys:wait-turn)
   (if (not (xtc:aot:currently-compiling?))
-      (sys:with-quiet-compiler
-        (begin
-          (set! *xtc:codegen:sym-name-stack* '())
-          (set! *xtc:codegen:ls_var* '())
-          (set! *xtc:globals:bound-lambdas* '())
-          (let ((type (xtc:bind:get-expression-type (car (reverse expr)))))
-            (eval `(bind-func xtlang_expression
-                     (lambda ()
-                       ,(if (equal? type -1)
-                            `(let ((s:i8* (halloc 2)))
-                               ,@expr
-                               s)
-                            `(letz ((res (begin ,@expr))
-                                    (s:String* (toString res))
-                                    (lgth (+ 1 (tref s 0)))
-                                    (oldcs (tref s 1))
-                                    (newcs:i8* (halloc lgth)))
-                               (strcpy newcs oldcs)
-                               newcs))))
-                  (interaction-environment))
-            (quote (string->atom (cptr->string (xtlang_expression)))))))))
+      (let-temporarily ((*xtc:globals:message:level* 'low))
+                       (set! *xtc:codegen:sym-name-stack* '())
+                       (set! *xtc:codegen:ls_var* '())
+                       (set! *xtc:globals:bound-lambdas* '())
+                       (let ((type (xtc:bind:get-expression-type (car (reverse expr)))))
+                         (eval `(bind-func xtlang_expression
+                                  (lambda ()
+                                    ,(if (equal? type -1)
+                                         `(let ((s:i8* (halloc 2)))
+                                            ,@expr
+                                            s)
+                                         `(letz ((res (begin ,@expr))
+                                                 (s:String* (toString res))
+                                                 (lgth (+ 1 (tref s 0)))
+                                                 (oldcs (tref s 1))
+                                                 (newcs:i8* (halloc lgth)))
+                                            (strcpy newcs oldcs)
+                                            newcs))))
+                               (interaction-environment))
+                         (quote (string->atom (cptr->string (xtlang_expression))))))))
 
 (define xtmX call-as-xtlang)
 (define $ call-as-xtlang)
@@ -1403,23 +1340,22 @@ e.g.
 (define-macro (call-as-xtlang-leaky . expr)
   (sys:wait-turn)
   (if (not (xtc:aot:currently-compiling?))
-      (sys:with-quiet-compiler
-        (begin
-          (set! *xtc:codegen:sym-name-stack* '())
-          (set! *xtc:codegen:ls_var* '())
-          (set! *xtc:globals:bound-lambdas* '())
-          (let ((type (xtc:bind:get-expression-type (car (reverse expr)))))
-            (eval `(bind-func xtlang_expression
-                     (lambda ()
-                       ,(if (not (xtc:codegen:pointer? type))
-                            `(let ((s:i8* null))
-                               ;; (println "returning null for non-pointer type")
-                               ,@expr
-                               s)
-                            `(let ((res:i8* (cast (begin ,@expr) i8*)))
-                               res))))
-                  (interaction-environment))
-            (quote (xtlang_expression)))))))
+      (let-temporarily ((*xtc:globals:message:level* 'low))
+                       (set! *xtc:codegen:sym-name-stack* '())
+                       (set! *xtc:codegen:ls_var* '())
+                       (set! *xtc:globals:bound-lambdas* '())
+                       (let ((type (xtc:bind:get-expression-type (car (reverse expr)))))
+                         (eval `(bind-func xtlang_expression
+                                  (lambda ()
+                                    ,(if (not (xtc:codegen:pointer? type))
+                                         `(let ((s:i8* null))
+                                            ;; (println "returning null for non-pointer type")
+                                            ,@expr
+                                            s)
+                                         `(let ((res:i8* (cast (begin ,@expr) i8*)))
+                                            res))))
+                               (interaction-environment))
+                         (quote (xtlang_expression))))))
 
 (define $$ call-as-xtlang-leaky)
 

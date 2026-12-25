@@ -47,6 +47,10 @@ name could stay unusable for the rest of the session, another function could get
 the wrong string, and Extempore could crash, sometimes seconds later. After an
 `at-cycle` form was interrupted, the studio made no more changes to the music.
 
+`bind-val` and `$` report an error in the code they are given. `(bind-val x i64
+(typo 5))` bound `x` to zero and said nothing, and `x` couldn't be bound again.
+Nor could it after `(bind-val x i64 1.5)`, which is now an error as well.
+
 An `i1` argument which Scheme passes to an xtlang function arrives as it was
 sent: `1` used to arrive as false. `get-closure-env` returns the closure's
 environment, where it always returned `()`. `(io:osc:start-server)` and

@@ -363,6 +363,8 @@ pointer remove_symbol_and_global(s7_scheme* Scheme, pointer Args) {
     const char* name = argString(Scheme, Args, 1);
     if (jit::removeSymbol(name)) {
         jit::removeFromGlobalMap(name);
+        const std::lock_guard<std::mutex> lock(sPreambleMutex);
+        sPreamble.globals.erase(name);  // the next one may have another type
         return s7_t(Scheme);
     }
     return s7_f(Scheme);

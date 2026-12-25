@@ -758,6 +758,26 @@
     (aref g_ptr1 3)))
 (xtmtest-result (test_g_ptr1) 81) ;; should also print 35.000000 :: 35
 
+;; a value which doesn't compile is an error, and its name can be bound again
+(define (compile-error form)
+  (*s7-catch* #t
+              (lambda () (eval form (interaction-environment)) 'none)
+              (lambda (kind info) (cadr info))))
+(xtmtest-result (compile-error '(bind-val g_again i8 (no_such_function 1)))
+                "cannot find symbol no_such_function")
+(xtmtest-result (compile-error '(bind-func test_g_again (lambda () g_again)))
+                "cannot find symbol g_again")
+(xtmtest-result (compile-error '(bind-val g_again i64 1.5))
+                "bad numeric value 1.5, should be i64")
+(xtmtest-result (compile-error '(bind-val g_again <i64,double> 5))
+                "bad numeric value 5, should be <i64,double>")
+(bind-val g_again |4,double|)
+(bind-func test_g_again
+  (lambda ()
+    (afill! g_again 1.0 2.0 3.0 4.5)
+    (+ (aref g_again 0) (aref g_again 3))))
+(xtmtest-result (test_g_again) 5.5)
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;
 ;; Callbacks

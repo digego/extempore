@@ -157,8 +157,8 @@ pointer before dereferencing it.
 
 ### `bad numeric value` (literal vs annotation)
 
-A literal that disagrees with an explicit annotation in a `let` binding still
-gets its own specific message:
+A literal that disagrees with an explicit annotation in a `let` binding, or with
+the type of a `bind-val`, gets its own specific message:
 
 ```xtlang
 (bind-func let_wrong_type

@@ -1564,6 +1564,10 @@
             ;; behaviour
             (hashtable-set! *xtc:cache:globalvar-cache* globalvar-name (vector (xtc:codegen:add-ptr-depth type) docstring))))))
 
+(define xtc:cache:remove-globalvar
+  (lambda (globalvar-name)
+    (hashtable-remove! *xtc:cache:globalvar-cache* globalvar-name)))
+
 (define xtc:cache:get-globalvar-docstring
   (lambda (globalvar-name)
     (let ((globalvar-data (hashtable-ref *xtc:cache:globalvar-cache* globalvar-name)))
