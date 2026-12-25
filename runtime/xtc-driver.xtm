@@ -450,7 +450,7 @@
             ;; before it has a type: an interrupt can come in between, and a
             ;; function which has a type gets called
             (if *xtc:globals:compile*
-                (xtc:bind:initialize-closure-with-new-zone symname-string *xtc:globals:default-zone-size*))
+                (xtc:bind:initialize-closure-with-new-zone symname-string zone-size))
             (if *xtc:globals:compile*
                 ;; make sure the (now resolved) function types hit the
                 ;; closure/nativefunc cache

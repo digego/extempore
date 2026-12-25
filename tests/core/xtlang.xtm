@@ -902,6 +902,10 @@
       (aset! k 0 1.0)
       (aref k 0))))
 (xtmtest-runs (closure-zalloc-test 1000000))
+(bind-func closure-zone-size-test 123456
+  (let ((size (tref (llvm_peek_zone_stack) 3)))
+    (lambda () size)))
+(xtmtest-result (closure-zone-size-test) 123456)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;

@@ -389,9 +389,9 @@ two special zones.
 
 2.  **Closure zones**: all 'top level' closures (any closure created using
     `bind-func`) has an associated zone created at compile time (not at
-    run-time, although this distinction is quite blurry in Extempore). The
-    `bind-func` zone default size is 8KB, however, `bind-func` has an optional
-    argument to specify any arbitrary `bind-func` zone size.
+    run-time, although this distinction is quite blurry in Extempore). It grows
+    as the closure allocates from it, and `bind-func` has an optional argument
+    for a size to start with.
 
 To allocate memory from a closure's zone, we need a `let` outside the `lambda`.
 Anything `zalloc`'ed from there will come from the closure's zone. Anything

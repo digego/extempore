@@ -56,6 +56,10 @@ literal can come first in a comparison or a bitwise operation of any type:
 `(= 4 x)` and `(<< 1 x)` only compiled for an `i64`, and `(< 0.3 x)` for a
 `double`.
 
+A `bind-func`'s zone size is used: `(bind-func f 1000000 ...)` allocates that
+much for `f` when it is compiled, where only a library compiled ahead of time
+did.
+
 `pdref` works, where it hung the compiler. `(llvm:ir f)` and `(llvm:asm f)` print
 what a function compiled to, where they always failed.
 
