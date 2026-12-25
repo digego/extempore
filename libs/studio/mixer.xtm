@@ -28,7 +28,6 @@
                    "libs/studio/hall.xtm"
                    "libs/studio/dsp.xtm"))
 (sys:load-preload-check 'studio_mixer)
-(define *xtmlib-studio_mixer-loaded* #t)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/core/midi.xtm")
@@ -607,5 +606,3 @@ time_now is the studio's time, in frames."
       (if (< chan 2)
           (pref mix chan)
           0.0))))
-
-(xtc:aot:insert-footer "xtmstudio_mixer")

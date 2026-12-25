@@ -30,9 +30,8 @@
 
 ;;; Code:
 
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "audiofile.xtm") 'quiet))
+(xtc:aot:load-cache "audiofile")
 (sys:load-preload-check 'audiofile)
-(define *xtmlib-audiofile-loaded* #f)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/base/base.xtm"))
@@ -521,6 +520,3 @@ or _64); returns #t on success"
                               (sprintf msg "audiofile: writing %s failed" path)
                               (log_error msg)))
                ok)))))))
-
-(xtc:aot:insert-footer "xtmaudiofile")
-(define *xtmlib-audiofile-loaded* #t)

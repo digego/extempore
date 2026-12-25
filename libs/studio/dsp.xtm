@@ -57,7 +57,6 @@
 (sys:load "libs/studio/aot.xtm" 'quiet)
 (studio:aot-load "studio_dsp" '("libs/studio/dsp.xtm"))
 (sys:load-preload-check 'studio_dsp)
-(define *xtmlib-studio_dsp-loaded* #t)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/core/audio_dsp.xtm"))
@@ -1251,5 +1250,3 @@ the first step shuffles them. Then passes of butterflies combine transforms of
           (set! start (+ start len)))
         (set! len (* len 2)))
       void)))
-
-(xtc:aot:insert-footer "xtmstudio_dsp")

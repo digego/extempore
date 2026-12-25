@@ -98,7 +98,10 @@ logged or an assertion has failed, and `(quit 0)` still gives 0.
 raised while the file loaded.
 
 A library whose load was interrupted can be loaded again. It counted as loaded,
-with some of its functions missing, until Extempore was restarted.
+with some of its functions missing, until Extempore was restarted. A library of
+your own which is compiled ahead of time can start with
+`(xtc:aot:load-cache "name")`, and then needs neither its `*xtmlib-name-loaded*`
+nor an `xtc:aot:insert-footer`. One which still has them loads as it did.
 
 Interrupting an evaluation no longer spoils the function it was defining. The
 name could stay unusable for the rest of the session, another function could get

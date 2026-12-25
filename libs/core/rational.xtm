@@ -1,6 +1,5 @@
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "rational.xtm") 'quiet))
+(xtc:aot:load-cache "rational")
 (sys:load-preload-check 'rational)
-(define *xtmlib-rational-loaded* #t)
 
 (xtc:aot:suppress-aot-do (sys:load "libs/base/base.xtm"))
 (xtc:aot:insert-forms (sys:load "libs/base/base.xtm" 'quiet))
@@ -506,6 +505,3 @@
     (xtm_modulo:[Rational,Rational,Rational]* (Rat (i8toi64 a) 1) b)))
 
 ;; end libs/core/math.xtm
-
-(define *xtmlib-rational-loaded* #t)
-(xtc:aot:insert-footer "xtmrational")

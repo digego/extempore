@@ -45,8 +45,8 @@ xtc:codegen:flush-jit-compilation-queue
    `SchemeProcess.cpp` lists them
 4. Primary process compiles `runtime/init.ll` via `sys:compile-init-ll`
 5. If `EXT_LOADBASE` is true (default), loads `libs/base/base.xtm`
-6. `base.xtm` triggers AOT cache loading via
-   `xtc:aot:insert-header`/`xtc:aot:import-ll`
+6. `base.xtm` loads its AOT cache with `xtc:aot:load-cache`; the
+   `sys:load-preload-check` which follows then leaves the source file
 7. AOT cache files (e.g. `build/libs/aot-cache/base.xtm`) call
    `xtc:aot:load-ir`, which compiles the library's `.ll` file. The machine code
    is kept beside it (`xtmbase.o`) and used again until the library, the binary

@@ -215,15 +215,8 @@
 (define xtc:aot:insert-header
   (lambda (libname)
     (if (output-port? *xtc:aot:current-output-port*)
-        (begin
-          (display (string-append "(sys:load-preload-check '" (substring libname 3) ")\n")
-                   *xtc:aot:current-output-port*)
-          (display (string-append "(define *xtmlib-" (substring libname 3) "-loaded* #t)\n")
-                   *xtc:aot:current-output-port*)
-          (display (string-append "(define *xtmlib-" (substring libname 3) "-loaded-timer* (clock:clock))\n")
-                   *xtc:aot:current-output-port*)
-          (display "(set! *xtc:aot:prev-compiler-message-level* *xtc:globals:message:level*)\n(set! *xtc:globals:message:level* 'low)\n"
-                   *xtc:aot:current-output-port*)))))
+        (display (string-append "(sys:load-preload-check '" (substring libname 3) ")\n")
+                 *xtc:aot:current-output-port*))))
 
 (define xtc:aot:import-ll
   (lambda (libname)
@@ -232,17 +225,10 @@
           (write `(xtc:aot:load-ir ,libname) *xtc:aot:current-output-port*)
           (newline *xtc:aot:current-output-port*)))))
 
-(define xtc:aot:insert-footer
-  (lambda (libname)
-    (if (output-port? *xtc:aot:current-output-port*)
-        (begin
-          (display (string-append "(log:info \"Loaded\" (log:styled 'blue #t '" libname ") "
-                                  "(#_format #f \"in ~,2F s\" (- (clock:clock) *xtmlib-" (substring libname 3) "-loaded-timer*)))\n")
-                   *xtc:aot:current-output-port*)
-          (display (string-append "(define *xtmlib-" (substring libname 3) "-loaded-timer* (clock:clock))\n")
-                   *xtc:aot:current-output-port*)
-          (display "(set! *xtc:globals:message:level* *xtc:aot:prev-compiler-message-level*)\n"
-                   *xtc:aot:current-output-port*)))))
+;; For the files of earlier versions: a library's source ended with this, and
+;; the cache which it was compiled to set the message level itself.
+(define xtc:aot:insert-footer (lambda (libname) #t))
+(define *xtc:aot:prev-compiler-message-level* *xtc:globals:message:level*)
 
 (define xtc:aot:print-compilation-details
   (lambda (start-time)
@@ -337,6 +323,22 @@
     (xtc:aot:report-unbound-declarations ll-name)
     (llvm:jit-compile-ir-string (sys:slurp-file (sys:aot-cache-path (string-append ll-name ".ll")))
                                 (string-append (sys:aot-cache-output-dir) "/" ll-name ".o"))))
+
+;; The first form of a compiled library's source file: loads the library NAME
+;; from the AOT cache, if it is there, so that the preload check which follows
+;; leaves the source file.
+(define xtc:aot:load-cache
+  (lambda (name)
+    (let ((lib (string->symbol name))
+          (start (clock:clock)))
+      (if (and *xtc:globals:with-cache* (not (sys:lib-loaded? lib)))
+          (begin
+            ;; without a message for each thing it binds
+            (let-temporarily ((*xtc:globals:message:level* 'low))
+                             (sys:load (sys:aot-cache-path (string-append name ".xtm")) 'quiet))
+            (if (sys:lib-loaded? lib)
+                (log:info "Loaded" (log:styled 'blue #t (string-append "xtm" name))
+                          (#_format #f "in ~,2F s" (- (clock:clock) start)))))))))
 
 ;; aot compile llvm bitcode (bc)
 ;; cache-name, if given, names the cache in place of the library file's own

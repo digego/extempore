@@ -14,7 +14,6 @@
 (sys:load "libs/studio/aot.xtm" 'quiet)
 (studio:aot-load "studio_fx" '("libs/studio/fx.xtm" "libs/studio/dsp.xtm"))
 (sys:load-preload-check 'studio_fx)
-(define *xtmlib-studio_fx-loaded* #t)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/studio/dsp.xtm"))
@@ -498,5 +497,3 @@ The returned closure processes the stereo frame in place.
         (pset! frame 0 (* gain (dl_read line_l (+ lookahead 1))))
         (pset! frame 1 (* gain (dl_read line_r (+ lookahead 1))))
         void))))
-
-(xtc:aot:insert-footer "xtmstudio_fx")

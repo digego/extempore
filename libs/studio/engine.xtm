@@ -35,7 +35,6 @@
 (sys:load "libs/studio/aot.xtm" 'quiet)
 (studio:aot-load "studio_engine" '("libs/studio/engine.xtm"))
 (sys:load-preload-check 'studio_engine)
-(define *xtmlib-studio_engine-loaded* #t)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/core/audio_dsp.xtm"))
@@ -562,5 +561,3 @@ next time it looks at the queue."
   (lambda ()
     (atomic_store_i64 (studio_inbox_clear) (atomic_load_i64 (studio_inbox_write)))
     void))
-
-(xtc:aot:insert-footer "xtmstudio_engine")

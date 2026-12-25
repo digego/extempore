@@ -12,9 +12,8 @@
 
 ;;; Code:
 
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "glfw3.xtm") 'quiet))
+(xtc:aot:load-cache "glfw3")
 (sys:load-preload-check 'glfw3)
-(define *xtmlib-glfw3-loaded* #t)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/base/base.xtm"))
@@ -901,6 +900,3 @@
   (lambda (width height)
     (glfw_init)
     (glfw_create_webgpu_window width height)))
-
-(xtc:aot:insert-footer "xtmglfw3")
-(define *xtmlib-glfw3-loaded* #t)

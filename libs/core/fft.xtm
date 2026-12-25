@@ -28,9 +28,8 @@
 
 ;;; Code:
 
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "fft.xtm") 'quiet))
+(xtc:aot:load-cache "fft")
 (sys:load-preload-check 'fft)
-(define *xtmlib-fft-loaded* #f)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/base/base.xtm")
@@ -309,6 +308,3 @@ divided by n: the forward real FFT run backwards"
         (set! k (+ k 1)))
       (fft_execute m (tref config 1) (tref config 2) z out)
       void)))
-
-(xtc:aot:insert-footer "xtmfft")
-(define *xtmlib-fft-loaded* #t)

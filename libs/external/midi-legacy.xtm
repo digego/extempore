@@ -36,9 +36,8 @@
 ;; midi_cc
 ;; midi_msg
 
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "midi-legacy.xtm") 'quiet))
+(xtc:aot:load-cache "midi-legacy")
 (sys:load-preload-check 'midi-legacy)
-(define *xtmlib-midi-legacy-loaded* #t)
 
 (xtc:aot:suppress-aot-do (sys:load "libs/core/scheduler.xtm"))
 (xtc:aot:suppress-aot-do (sys:load "libs/external/portmidi.xtm"))
@@ -328,7 +327,3 @@
 
 ; (xtc:aot:do-or-emit
 ;   ($ (midi_input_polling (+ (midi_clock_sched.time) 1.0))))
-
-(define *xtmlib-midi-legacy-loaded* #t)
-
-(xtc:aot:insert-footer "xtmmidi-legacy")

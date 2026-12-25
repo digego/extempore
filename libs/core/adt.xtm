@@ -5,9 +5,8 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; lib-loading config
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "adt.xtm") 'quiet))
+(xtc:aot:load-cache "adt")
 (sys:load-preload-check 'adt)
-(define *xtmlib-adt-loaded* #t)
 
 (xtc:aot:suppress-aot-do (sys:load "libs/base/base.xtm"))
 (xtc:aot:insert-forms (sys:load "libs/base/base.xtm" 'quiet))
@@ -788,5 +787,3 @@
       (dotimes (i n)
         (set! s (cat2 s (nth lst i))))
       s)))
-
-(xtc:aot:insert-footer "xtmadt")

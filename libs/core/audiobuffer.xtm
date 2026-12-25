@@ -9,9 +9,8 @@
 
 ;;; Code:
 
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "audiobuffer.xtm") 'quiet))
+(xtc:aot:load-cache "audiobuffer")
 (sys:load-preload-check 'audiobuffer)
-(define *xtmlib-audiobuffer-loaded* #t)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/base/base.xtm")
@@ -587,6 +586,3 @@ can't be read"
           (memcpy (cast dat1) (cast (AudioBuffer_ptr ab1 0 0)) (* (AudioBuffer_frames ab1) (AudioBuffer_channels ab1) 4))
           (memcpy (cast dat2) (cast (AudioBuffer_ptr ab2 0 0)) (* (AudioBuffer_frames ab2) (AudioBuffer_channels ab2) 4))
           new))))
-
-(xtc:aot:insert-footer "xtmaudiobuffer")
-(define *xtmlib-audiobuffer-loaded* #t)

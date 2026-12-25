@@ -523,6 +523,28 @@ class Compile(Scratch):
         self.assertEqual(list(cache.rglob("*incomplete*")), [])
 
 
+    def test_a_library_written_for_an_earlier_version(self) -> None:
+        env = {**os.environ, "EXTEMPORE_CACHE_DIR": str(self.dir / "cache")}
+        file = self.write(
+            "earlier.xtm",
+            """(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "earlier.xtm") 'quiet))
+(sys:load-preload-check 'earlier)
+(define *xtmlib-earlier-loaded* #t)
+(xtc:aot:suppress-aot-do (sys:load "libs/base/base.xtm"))
+(xtc:aot:insert-forms (sys:load "libs/base/base.xtm" 'quiet))
+(xtc:aot:insert-header "xtmearlier")
+(xtc:aot:import-ll "xtmearlier")
+(bind-func earlier_f (lambda (x:i64) (* x 2)))
+(define *xtmlib-earlier-loaded* #t)
+(xtc:aot:insert-footer "xtmearlier")
+""",
+        )
+        self.assertEqual(run("compile", file, env=env).returncode, 0)
+        code = f'(begin (sys:load "{Path(file).as_posix()}") (println (earlier_f 21)))'
+        p = run("exec", "-e", code, env=env)
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "42\n", ""))
+
+
 class LibraryCode(Scratch):
     """The machine code of a library, which the AOT cache keeps."""
 

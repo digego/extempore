@@ -4,9 +4,8 @@
 ;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "xthread.xtm") 'quiet))
+(xtc:aot:load-cache "xthread")
 (sys:load-preload-check 'xthread)
-(define *xtmlib-xthread-loaded* #t)
 
 (xtc:aot:suppress-aot-do (sys:load "libs/base/base.xtm"))
 (xtc:aot:insert-forms (sys:load "libs/base/base.xtm" 'quiet))
@@ -141,6 +140,3 @@
            (thread_join (pref spawnz ,ijk)))
          ;;(printf "syncd %d threads\n" ,ijk)
          ,final))))
-
-(define *xtmlib-xthread-loaded* #t)
-(xtc:aot:insert-footer "xtmxthread")

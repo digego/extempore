@@ -18,9 +18,8 @@
 
 ;;; Code:
 
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "scheduler.xtm") 'quiet))
+(xtc:aot:load-cache "scheduler")
 (sys:load-preload-check 'scheduler)
-(define *xtmlib-scheduler-loaded* #t)
 
 (xtc:aot:suppress-aot-do (sys:load "libs/core/rational.xtm"))
 (xtc:aot:suppress-aot-do (sys:load "libs/core/xthread.xtm"))
@@ -173,8 +172,3 @@
                void)))
       (f)
       f)))
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-(define *xtmlib-scheduler-loaded* #t)
-(xtc:aot:insert-footer "xtmscheduler")

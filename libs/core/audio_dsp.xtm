@@ -25,9 +25,8 @@
 ;;; Code:
 
 ;; lib-loading config
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "audio_dsp.xtm") 'quiet))
+(xtc:aot:load-cache "audio_dsp")
 (sys:load-preload-check 'audio_dsp)
-(define *xtmlib-audio_dsp-loaded* #t)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/core/rational.xtm")
@@ -3329,9 +3328,3 @@ but v1 and v2 can be computed in parallel"
         (set! ploop loop)
         (set! prec rec)
         x))))
-
-
-
-(define *xtmlib-audio_dsp-loaded* #t)
-
-(xtc:aot:insert-footer "xtmaudio_dsp")

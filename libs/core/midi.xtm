@@ -63,9 +63,8 @@
 
 ;;; Code:
 
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "midi.xtm") 'quiet))
+(xtc:aot:load-cache "midi")
 (sys:load-preload-check 'midi)
-(define *xtmlib-midi-loaded* #f)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/base/base.xtm"))
@@ -1132,6 +1131,3 @@ failure."
              (cond ((null? lst) '())
                    ((equal? (caar lst) port) (loop (cdr lst)))
                    (else (cons (car lst) (loop (cdr lst))))))))))
-
-(xtc:aot:insert-footer "xtmmidi")
-(define *xtmlib-midi-loaded* #t)

@@ -50,9 +50,8 @@
 
 ;;; Code:
 
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "png.xtm") 'quiet))
+(xtc:aot:load-cache "png")
 (sys:load-preload-check 'png)
-(define *xtmlib-png-loaded* #t)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/base/base.xtm"))
@@ -1752,6 +1751,3 @@ One block of fixed Huffman codes, with matches from hash chains."
   (lambda (flag:i32)
     (set! png_flip_on_write flag)
     void))
-
-(xtc:aot:insert-footer "xtmpng")
-(define *xtmlib-png-loaded* #t)

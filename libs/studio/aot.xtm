@@ -25,7 +25,7 @@
 ;;   (studio:aot-load "studio_fx" '("libs/studio/fx.xtm" "libs/studio/dsp.xtm"))
 ;;
 ;; and carries on as a core library does (the preload check, then the
-;; xtc:aot: forms which write its cache's header and footer).
+;; xtc:aot: forms which write the start of its cache).
 
 ;;; Code:
 
@@ -101,7 +101,7 @@
            (let ((note (and *xtc:globals:with-cache* (studio:aot:read-note name))))
              (cond ((not note) #f)
                    ((studio:aot:fresh? note sources)
-                    (sys:load (sys:aot-cache-path (string-append name ".xtm")) 'quiet))
+                    (xtc:aot:load-cache name))
                    (else
                     (log:emit 'info 'compiler "The compiled cache of" (log:styled 'blue #t name)
                               "is older than its source: compiling it afresh")

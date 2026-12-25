@@ -14,9 +14,8 @@
 
 ;;; Code:
 
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "webgpu.xtm") 'quiet))
+(xtc:aot:load-cache "webgpu")
 (sys:load-preload-check 'webgpu)
-(define *xtmlib-webgpu-loaded* #t)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/base/base.xtm")
@@ -138,6 +137,3 @@
             (wgpuRenderPassEncoderDraw pass 3 1 0 0)
             (xtm_wgpu_end_frame surface queue encoder pass view)))
       void)))
-
-(xtc:aot:insert-footer "xtmwebgpu")
-(define *xtmlib-webgpu-loaded* #t)

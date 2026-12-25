@@ -11,10 +11,9 @@
 ;;; Code:
 
 ;; lib-loading config
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "instruments.xtm") 'quiet))
+(xtc:aot:load-cache "instruments")
 (sys:load-preload-check 'instruments)
 
-(define *xtmlib-instruments-loaded* #t)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/core/audio_dsp.xtm"))
@@ -234,7 +233,3 @@
 (sys:load "libs/core/instruments/cerberus.xtm")
 (sys:load "libs/core/instruments/dlogue.xtm")
 (sys:load "libs/core/instruments/analogue_midi.xtm")
-
-(xtc:aot:insert-footer "xtminstruments")
-
-(define *xtmlib-instruments-loaded* #t)

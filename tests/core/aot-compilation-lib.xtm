@@ -16,9 +16,8 @@
 
 ;;; Code:
 
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "aot-compilation-lib.xtm") 'quiet))
+(xtc:aot:load-cache "aot-compilation-lib")
 (sys:load-preload-check 'aot-compilation-lib)
-(define *xtmlib-aot-compilation-lib-loaded* #t)
 
 (xtc:aot:suppress-aot-do (sys:load "libs/base/base.xtm"))
 (xtc:aot:insert-forms (sys:load "libs/base/base.xtm" 'quiet))
@@ -42,5 +41,3 @@
 (bind-type AOTPoint <i64,i64> "aot-type-doc")
 
 (bind-val aot_global i64 99 "aot-gv-doc")
-
-(xtc:aot:insert-footer "xtmaot-compilation-lib")

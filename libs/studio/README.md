@@ -57,7 +57,6 @@ An instrument called `beep` lives in `instruments/beep.xtm` and has three parts.
 
 ```scheme
 (sys:load-preload-check 'studio-beep)
-(define *xtmlib-studio-beep-loaded* #t)
 
 (sys:load "libs/studio/api.xtm")
 

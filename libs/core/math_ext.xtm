@@ -35,9 +35,8 @@
 
 ;; lib-loading config
 
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "math_ext.xtm") 'quiet))
+(xtc:aot:load-cache "math_ext")
 (sys:load-preload-check 'math_ext)
-(define *xtmlib-math_ext-loaded* #t)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/core/math.xtm"))
@@ -241,7 +240,3 @@
             (alloc ,(* rows cols))))
        (pfill! ,ary ,@biglst)
        (Matrix ,ary ,rows ,cols #f))))
-
-(define *xtmlib-math_ext-loaded* #t)
-
-(xtc:aot:insert-footer "xtmmath_ext")

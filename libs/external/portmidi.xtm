@@ -12,9 +12,8 @@
 
 ;;; Code:
 
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "portmidi.xtm") 'quiet))
+(xtc:aot:load-cache "portmidi")
 (sys:load-preload-check 'portmidi)
-(define *xtmlib-portmidi-loaded* #t)
 
 (xtc:aot:suppress-aot-do
  (sys:load "libs/base/base.xtm"))
@@ -830,6 +829,3 @@ output device(s)
        (if (midi:port? device)
            (send-port time device cc val channel)
            (callback-unreported time 'pm_send device *midi-cc* channel (real->integer cc) (real->integer val)))))))
-
-(xtc:aot:insert-footer "xtmportmidi")
-(define *xtmlib-portmidi-loaded* #t)

@@ -25,8 +25,10 @@
 (xtmtest-result (studio:aot:read-note "no-such-cache") #f "a-cache-which-isn't-there-has-no-note")
 
 ;; After a build the caches are there and up to date, and the studio loads
-;; from them: only a cache defines a library's load timer. (If this fails
-;; after an edit to one of the studio's libraries, build again.)
-(sys:load "libs/studio/mixer.xtm" 'quiet)
-(xtmtest-result (defined? '*xtmlib-studio_mixer-loaded-timer*) #t "the-mixer-loads-from-its-cache")
-(xtmtest-result (defined? '*xtmlib-studio_dsp-loaded-timer*) #t "and-so-does-what-it-is-built-on")
+;; from them. (If this fails after an edit to one of the studio's libraries,
+;; build again.)
+(define (aot-test:load name)
+  (studio:aot-load name (map car (studio:aot:read-note name)))
+  (sys:lib-loaded? (string->symbol name)))
+(xtmtest-result (aot-test:load "studio_dsp") #t "a-library-loads-from-its-cache")
+(xtmtest-result (aot-test:load "studio_mixer") #t "and-so-does-one-built-on-it")

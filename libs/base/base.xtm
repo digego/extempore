@@ -39,9 +39,8 @@
 
 ;; lib-loading config
 
-(if *xtc:globals:with-cache* (sys:load (sys:aot-cache-path "base.xtm") 'quiet))
+(xtc:aot:load-cache "base")
 (sys:load-preload-check 'base)
-(define *xtmlib-base-loaded* #t)
 
 (xtc:aot:insert-header "xtmbase")
 (xtc:aot:import-ll "xtmbase")
@@ -1205,8 +1204,3 @@ If both symbols are null an empty symbol will be returned
               (strcpy news (tref s1 1))
               (strncat news (tref s2 1) size)
               (Symbol news))))))
-
-
-(define *xtmlib-base-loaded* #t)
-
-(xtc:aot:insert-footer "xtmbase")
