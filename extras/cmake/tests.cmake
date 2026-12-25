@@ -136,9 +136,7 @@ foreach(_t ${_studio_tests})
     extempore_add_test(${_t} libs-studio)
 endforeach()
 foreach(_t ${_compiler_tests})
-    if(NOT _t IN_LIST _xtm_special_tests)
-        extempore_add_test(${_t} compiler-unit)
-    endif()
+    extempore_add_test(${_t} compiler-unit)
 endforeach()
 
 # system.xtm exercises inter-process eval, so it needs a session's servers
@@ -200,43 +198,16 @@ set_tests_properties(install/installed-tree PROPERTIES
 # The Python scripts need 3.10. Without a minimum, CMake on macOS picks Apple's
 # 3.9 ahead of a newer one on PATH.
 find_package(Python3 3.10 COMPONENTS Interpreter)
-if(Python3_Interpreter_FOUND)
-    add_test(NAME docs/verify-examples
-        COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/docs/verify-examples.py)
-    set_tests_properties(docs/verify-examples PROPERTIES
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        ENVIRONMENT "EXTEMPORE_BIN=$<TARGET_FILE:extempore>"
-        LABELS docs
-        TIMEOUT 900)
-else()
-    message(STATUS "Python >= 3.10 not found --- skipping the docs, nrepl, lsp and cli Python tests")
-endif()
-
-# The nREPL server and its command-line client (backlog/docs/doc-002). Each
-# test file starts its own extempore processes on free ports.
-if(Python3_Interpreter_FOUND)
-    foreach(_t test_server test_send test_telemetry test_interleave)
-        add_test(NAME nrepl/${_t}
-            COMMAND Python3::Interpreter -m unittest -v ${_t})
-        set_tests_properties(nrepl/${_t} PROPERTIES
-            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/nrepl
-            ENVIRONMENT "EXTEMPORE_BIN=$<TARGET_FILE:extempore>"
-            TIMEOUT ${EXTEMPORE_PYTHON_TEST_TIMEOUT}
-            LABELS nrepl)
-    endforeach()
-endif()
-
-# The language server, driven as an editor drives it.
-if(Python3_Interpreter_FOUND)
-    add_test(NAME lsp/test_lsp
-        COMMAND Python3::Interpreter -m unittest -v test_lsp)
-    set_tests_properties(lsp/test_lsp PROPERTIES
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/lsp
+# Runs tests/<dir>/<module>.py, labelled by its directory.
+macro(extempore_add_python_test dir module)
+    add_test(NAME ${dir}/${module}
+        COMMAND Python3::Interpreter -m unittest -v ${module})
+    set_tests_properties(${dir}/${module} PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/${dir}
         ENVIRONMENT "EXTEMPORE_BIN=$<TARGET_FILE:extempore>"
         TIMEOUT ${EXTEMPORE_PYTHON_TEST_TIMEOUT}
-        RUN_SERIAL TRUE  # it times what is shown as it runs
-        LABELS lsp)
-endif()
+        LABELS ${dir})
+endmacro()
 
 # The .xtm sources are formatted: `build/extempore fmt libs examples tests
 # runtime extras` fixes any this lists.
@@ -246,15 +217,24 @@ set_tests_properties(cli/fmt-check PROPERTIES
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     LABELS cli)
 
-# The command line itself: what each subcommand prints where, and how it exits.
 if(Python3_Interpreter_FOUND)
-    add_test(NAME cli/test_cli
-        COMMAND Python3::Interpreter -m unittest -v test_cli)
-    set_tests_properties(cli/test_cli PROPERTIES
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli
+    add_test(NAME docs/verify-examples
+        COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/docs/verify-examples.py)
+    set_tests_properties(docs/verify-examples PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         ENVIRONMENT "EXTEMPORE_BIN=$<TARGET_FILE:extempore>"
-        TIMEOUT ${EXTEMPORE_PYTHON_TEST_TIMEOUT}
-        LABELS cli)
+        LABELS docs
+        TIMEOUT 900)
+
+    foreach(_t test_server test_send test_telemetry test_interleave)
+        extempore_add_python_test(nrepl ${_t})
+    endforeach()
+    extempore_add_python_test(lsp test_lsp)
+    # it times what is shown as it runs
+    set_tests_properties(lsp/test_lsp PROPERTIES RUN_SERIAL TRUE)
+    extempore_add_python_test(cli test_cli)
+else()
+    message(STATUS "Python >= 3.10 not found --- skipping the docs, nrepl, lsp and cli Python tests")
 endif()
 
 # Offline audio-rendering tests: render a DSP to a WAV with extempore render,
