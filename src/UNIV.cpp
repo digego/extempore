@@ -125,7 +125,16 @@ EXPORT const char* sys_sharedir() {
 }
 
 EXPORT char* sys_slurp_file(const char* fname) {
-    return extemp::file_util::slurp_file(extemp::univ::find_file(fname).c_str());
+    const auto contents = extemp::file_util::readFile(extemp::univ::find_file(fname));
+    if (!contents) {
+        return nullptr;
+    }
+    // malloc'd, since xtlang frees it
+    char* copy = static_cast<char*>(std::malloc(contents->size() + 1));
+    if (copy) {
+        std::memcpy(copy, contents->c_str(), contents->size() + 1);
+    }
+    return copy;
 }
 
 EXPORT int register_for_window_events() {

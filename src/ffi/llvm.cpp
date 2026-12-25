@@ -73,6 +73,7 @@
 #include "EXTRegex.h"
 #include "SchemeProcess.h"
 #include "UNIV.h"
+#include "ext/FileUtil.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -764,10 +765,8 @@ bool loadRuntimeHelpersLockless(llvm::LLVMContext& ctx) {
     if (sRuntimeHelpersLoaded) {
         return true;
     }
-    const std::ifstream inStream(univ::SHARE_DIR + "/runtime/bitcode.ll");
-    std::stringstream ss;
-    ss << inStream.rdbuf();
-    const std::string text = ss.str();
+    const std::string text =
+        file_util::readFile(univ::SHARE_DIR + "/runtime/bitcode.ll").value_or("");
 
     llvm::SMDiagnostic diag;
     if (!llvm::parseAssemblyString(text, diag, ctx)) {

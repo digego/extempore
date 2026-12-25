@@ -1,8 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -26,52 +24,20 @@ std::string write_temp(const std::string& contents) {
 
 }  // namespace
 
-TEST(SlurpFile, ReadsAsciiFullyWithNullTerminator) {
-    auto path = write_temp("hello");
-    char* out = extemp::file_util::slurp_file(path.c_str());
-    ASSERT_NE(out, nullptr);
-    EXPECT_EQ(std::string(out), "hello");
-    std::free(out);
-    std::filesystem::remove(path);
-}
-
-TEST(SlurpFile, HandlesEmpty) {
-    auto path = write_temp("");
-    char* out = extemp::file_util::slurp_file(path.c_str());
-    ASSERT_NE(out, nullptr);
-    EXPECT_EQ(out[0], '\0');
-    std::free(out);
-    std::filesystem::remove(path);
-}
-
-TEST(SlurpFile, PreservesLastByte) {
-    // The pre-fix implementation wrote the terminator *into* the last content
-    // byte, truncating files by one character. This test guards that regression.
-    auto path = write_temp("abcde");
-    char* out = extemp::file_util::slurp_file(path.c_str());
-    ASSERT_NE(out, nullptr);
-    EXPECT_EQ(out[4], 'e');
-    EXPECT_EQ(out[5], '\0');
-    std::free(out);
-    std::filesystem::remove(path);
-}
-
-TEST(SlurpFile, PreservesBytesAcrossEmbeddedNull) {
-    std::string contents("ab\0cd", 5);
+TEST(ReadFile, ReadsEveryByte) {
+    const std::string contents("ab\0cd", 5);
     auto path = write_temp(contents);
-    char* out = extemp::file_util::slurp_file(path.c_str());
-    ASSERT_NE(out, nullptr);
-    EXPECT_EQ(out[0], 'a');
-    EXPECT_EQ(out[1], 'b');
-    EXPECT_EQ(out[2], '\0');
-    EXPECT_EQ(out[3], 'c');
-    EXPECT_EQ(out[4], 'd');
-    EXPECT_EQ(out[5], '\0');
-    std::free(out);
+    EXPECT_EQ(extemp::file_util::readFile(path), contents);
     std::filesystem::remove(path);
 }
 
-TEST(SlurpFile, MissingFileReturnsNull) {
-    char* out = extemp::file_util::slurp_file("/nonexistent/path/that/does/not/exist");
-    EXPECT_EQ(out, nullptr);
+TEST(ReadFile, HandlesEmpty) {
+    auto path = write_temp("");
+    EXPECT_EQ(extemp::file_util::readFile(path), std::string());
+    std::filesystem::remove(path);
+}
+
+TEST(ReadFile, MissingFileOrDirectoryIsNothing) {
+    EXPECT_FALSE(extemp::file_util::readFile("/nonexistent/path/that/does/not/exist"));
+    EXPECT_FALSE(extemp::file_util::readFile(std::filesystem::temp_directory_path().string()));
 }

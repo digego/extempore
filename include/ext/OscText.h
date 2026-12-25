@@ -7,8 +7,7 @@
 // testable on their own, with no socket or interpreter in the way.
 
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
+#include <format>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -78,20 +77,6 @@ inline std::string scheme_string_literal(std::string_view Str) {
     return out;
 }
 
-namespace detail {
-
-inline bool round_trips(const char* Text, double Value) {
-    char* end = nullptr;
-    return std::strtod(Text, &end) == Value && end && *end == '\0';
-}
-
-inline bool round_trips(const char* Text, float Value) {
-    char* end = nullptr;
-    return std::strtof(Text, &end) == Value && end && *end == '\0';
-}
-
-}  // namespace detail
-
 // Shortest decimal that reads back as the same value, tagged so the s7 reader
 // produces a real rather than an integer. Non-finite values would otherwise
 // print as "nan"/"inf", which the reader takes for symbols.
@@ -103,15 +88,7 @@ template <class T> inline std::string scheme_real_literal(T Value) {
     if (std::isinf(Value)) {
         return Value < 0 ? "-inf.0" : "+inf.0";
     }
-    constexpr int maxPrecision = std::is_same_v<T, float> ? 9 : 17;
-    char buf[64];
-    for (int precision = 1; precision <= maxPrecision; ++precision) {
-        std::snprintf(buf, sizeof(buf), "%.*g", precision, static_cast<double>(Value));
-        if (detail::round_trips(buf, Value)) {
-            break;
-        }
-    }
-    std::string out(buf);
+    std::string out = std::format("{}", Value);
     if (out.find_first_of(".eE") == std::string::npos) {
         out += ".0";
     }

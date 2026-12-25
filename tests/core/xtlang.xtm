@@ -1351,3 +1351,17 @@
 (bind-lib test-libm fdim [double,double,double]*)
 (bind-func test_bound_over_compiled (lambda (x:double y) (fdim x y)))
 (xtmtest-result (test_bound_over_compiled 5.0 2.0) 3.0)
+
+;; sys_slurp_file reads a file to its last byte, and puts a zero after that
+(bind-func test_sys_slurp_file
+  (lambda ()
+    (let ((path "xtmtest-slurp")
+          (fp (fopen path "wb")))
+      (fwrite "abcde" 1 5 fp)
+      (fclose fp)
+      (let ((data (sys_slurp_file path))
+            (same (if (null? data) #f (= (strcmp data "abcde") 0))))
+        (free data)
+        (remove path)
+        same))))
+(xtmtest-result (test_sys_slurp_file) 1)

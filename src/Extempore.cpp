@@ -34,6 +34,9 @@
  */
 
 #include "ext/NetCompat.h"
+#include "ext/FileUtil.h"
+#include "ext/OscText.h"
+
 #include "UNIV.h"
 #include "SchemeProcess.h"
 #include "AudioDevice.h"
@@ -166,18 +169,6 @@ struct Settings {
 
 enum class ParseResult : std::uint8_t { Continue, Exit };
 
-// A Scheme string literal for Text.
-std::string scheme_string(std::string_view Text) {
-    std::string out = "\"";
-    for (const char c : Text) {
-        if (c == '\\' || c == '"') {
-            out += '\\';
-        }
-        out += c;
-    }
-    return out + '"';
-}
-
 // Set Out from a whole-number option the parser has already checked; false if
 // the number doesn't fit.
 template <typename T>
@@ -268,18 +259,17 @@ int run_fmt(const extemp::cli::Invocation& Inv) {
     std::ranges::sort(files);
     int status = 0;
     for (const auto& file : files) {
-        std::ifstream in(file, std::ios::binary);
-        if (!in) {
+        const auto text = extemp::file_util::readFile(file.string());
+        if (!text) {
             std::cerr << "extempore: can't read " << file.string() << std::endl;
             status = 1;
             continue;
         }
-        const std::string text{std::istreambuf_iterator<char>(in), {}};
-        const auto result = extemp::format::format(text);
+        const auto result = extemp::format::format(*text);
         if (!result) {
             std::cerr << "extempore: " << file.string() << ": " << result.error() << std::endl;
             status = 1;
-        } else if (*result != text) {
+        } else if (*result != *text) {
             if (check) {
                 std::cout << file.string() << std::endl;
                 status = 1;
@@ -463,16 +453,18 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
     settings.file = file;
     // loads File, and has the run exit with status 1 if a form in it failed
     const auto load = [](const std::string& File) {
-        return "(if (not (sys:load " + scheme_string(File) + ")) (sys:note-failure))";
+        return "(if (not (sys:load " + extemp::osc_text::scheme_string_literal(File) +
+               ")) (sys:note-failure))";
     };
 
     switch (Inv.command) {
     case Command::Session: {
         const std::string expr(Inv.get("e").value_or(""));
         if (!file.empty() && !expr.empty()) {
-            settings.initexpr = "(begin (sys:load " + scheme_string(file) + ") " + expr + ")";
+            settings.initexpr = "(begin (sys:load " +
+                                extemp::osc_text::scheme_string_literal(file) + ") " + expr + ")";
         } else if (!file.empty()) {
-            settings.initexpr = "(sys:load " + scheme_string(file) + ")";
+            settings.initexpr = "(sys:load " + extemp::osc_text::scheme_string_literal(file) + ")";
         } else {
             settings.initexpr = expr;
         }
@@ -560,9 +552,11 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
             std::ranges::replace(safe, '/', '_');
             std::ranges::replace(safe, '\\', '_');
             std::ranges::replace(safe, ':', '_');
-            report = " " + scheme_string((std::filesystem::path(*dir) / (safe + ".xml")).string());
+            report = " " + extemp::osc_text::scheme_string_literal(
+                               (std::filesystem::path(*dir) / (safe + ".xml")).string());
         }
-        settings.initexpr = "(xtmtest-run-tests " + scheme_string(file) + " #t #t" + report + ")";
+        settings.initexpr = "(xtmtest-run-tests " + extemp::osc_text::scheme_string_literal(file) +
+                            " #t #t" + report + ")";
     } break;
     case Command::Render: {
         univ::MODE = univ::Mode::Render;
@@ -590,10 +584,12 @@ ParseResult apply_invocation(const extemp::cli::Invocation& Inv, Settings& setti
             univ::ATTRS.emplace_back(attr);
         }
         if (const auto name = Inv.get("name")) {
-            settings.initexpr =
-                "(xtc:aot:compile-xtm-ll " + scheme_string(file) + " " + scheme_string(*name) + ")";
+            settings.initexpr = "(xtc:aot:compile-xtm-ll " +
+                                extemp::osc_text::scheme_string_literal(file) + " " +
+                                extemp::osc_text::scheme_string_literal(*name) + ")";
         } else {
-            settings.initexpr = "(xtc:aot:compile-xtm-ll " + scheme_string(file) + ")";
+            settings.initexpr =
+                "(xtc:aot:compile-xtm-ll " + extemp::osc_text::scheme_string_literal(file) + ")";
         }
         break;
     case Command::Send:

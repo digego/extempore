@@ -4,6 +4,7 @@
 #include "FormFinder.h"
 #include "Formatter.h"
 #include "RunningCode.h"
+#include "ext/FileUtil.h"
 
 #include "llvm/Support/JSON.h"
 #include "llvm/Support/raw_ostream.h"
@@ -16,7 +17,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -1382,9 +1382,7 @@ class Server {
             auto place = placeIn(open->second.text, known->name);
             return location(open->first, place ? std::move(*place) : std::move(fallback));
         }
-        std::ifstream in(file, std::ios::binary);
-        const std::string contents{std::istreambuf_iterator<char>(in),
-                                   std::istreambuf_iterator<char>()};
+        const std::string contents = file_util::readFile(file).value_or("");
         auto place = placeIn(contents, known->name);
         return location(uriFromPath(file), place ? std::move(*place) : std::move(fallback));
     }

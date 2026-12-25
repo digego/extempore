@@ -3,6 +3,7 @@
 #include "FormFinder.h"
 #include "NreplServer.h"
 #include "UNIV.h"
+#include "ext/FileUtil.h"
 
 #include <algorithm>
 #include <atomic>
@@ -11,10 +12,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <iterator>
-#include <sstream>
 #include <thread>
 #include <vector>
 
@@ -252,16 +251,6 @@ int printResponses(Connection& Conn, const std::string& Id, const std::string& S
     }
 }
 
-std::optional<std::string> readFile(const std::string& Path) {
-    const std::ifstream in(Path, std::ios::binary);
-    if (!in) {
-        return std::nullopt;
-    }
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
 std::string absolutePath(const std::string& Path) {
     std::error_code ec;
     const auto absolute = std::filesystem::absolute(Path, ec);
@@ -296,7 +285,7 @@ std::uint16_t findPort(std::optional<std::uint16_t> Given, const std::string& Ne
                                     ? std::filesystem::current_path(ec)
                                     : std::filesystem::absolute(NearFile, ec).parent_path();
     for (int depth = 0; !dir.empty() && depth < 64; ++depth) {
-        if (const auto text = readFile((dir / ".nrepl-port").string())) {
+        if (const auto text = file_util::readFile((dir / ".nrepl-port").string())) {
             if (const auto port = parse(*text)) {
                 return *port;
             }
@@ -397,7 +386,7 @@ int send(const Target& To, const SendOptions& Options) {
             }
             text = std::string(bencode::findString(*reply, "text"));
         } else {
-            text = readFile(Options.file);
+            text = file_util::readFile(Options.file);
         }
         if (!text) {
             std::cerr << "extempore: can't read " << Options.file << std::endl;

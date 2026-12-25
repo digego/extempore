@@ -39,6 +39,7 @@
 
 #include "SchemeProcess.h"
 #include "UNIV.h"
+#include "ext/FileUtil.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -201,23 +202,11 @@ pointer makeCptr(s7_scheme* Scheme, pointer Args) {
 pointer slurpFile(s7_scheme* Scheme, pointer Args) {
     const std::string filename(argString(Scheme, Args, 1));
 
-    std::ifstream in(univ::find_file(filename), std::ios::binary);
-    if (!in) {
+    const auto contents = file_util::readFile(univ::find_file(filename));
+    if (!contents) {
         return s7_f(Scheme);
     }
-    in.seekg(0, std::ios::end);
-    const std::streamoff length = in.tellg();
-    if (length < 0) {
-        return s7_f(Scheme);
-    }
-    std::string contents(static_cast<size_t>(length), '\0');
-    in.seekg(0, std::ios::beg);
-    in.read(&contents[0], length);
-    if (in.bad()) {
-        return s7_f(Scheme);
-    }
-    contents.resize(static_cast<size_t>(in.gcount()));
-    return mk_counted_string(Scheme, contents.data(), int(contents.size()));
+    return mk_counted_string(Scheme, contents->data(), int(contents->size()));
 }
 
 pointer dumpStringToFile(s7_scheme* Scheme, pointer Args) {

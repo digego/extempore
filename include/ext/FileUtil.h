@@ -1,40 +1,26 @@
 #pragma once
 
 #include <cstdio>
-#include <cstdlib>
+#include <optional>
+#include <string>
 
 namespace extemp::file_util {
 
-inline char* slurp_file(const char* path) {
-    std::FILE* fp = std::fopen(path, "rb");
-    if (!fp)
-        return nullptr;
-    if (std::fseek(fp, 0, SEEK_END) != 0) {
-        std::fclose(fp);
-        return nullptr;
+// The whole of a file's bytes, or nothing if it can't be read.
+inline std::optional<std::string> readFile(const std::string& path) {
+    std::FILE* fp = std::fopen(path.c_str(), "rb");
+    if (!fp) {
+        return std::nullopt;
     }
-    const long sz = std::ftell(fp);
-    if (sz < 0) {
-        std::fclose(fp);
-        return nullptr;
+    std::string contents;
+    char chunk[65536];
+    std::size_t got = 0;
+    while ((got = std::fread(chunk, 1, sizeof(chunk), fp)) > 0) {
+        contents.append(chunk, got);
     }
-    if (std::fseek(fp, 0, SEEK_SET) != 0) {
-        std::fclose(fp);
-        return nullptr;
-    }
-    char* buf = static_cast<char*>(std::malloc(static_cast<size_t>(sz) + 1));
-    if (!buf) {
-        std::fclose(fp);
-        return nullptr;
-    }
-    const size_t got = std::fread(buf, 1, static_cast<size_t>(sz), fp);
+    const bool failed = std::ferror(fp) != 0;
     std::fclose(fp);
-    if (got != static_cast<size_t>(sz)) {
-        std::free(buf);
-        return nullptr;
-    }
-    buf[sz] = '\0';
-    return buf;
+    return failed ? std::nullopt : std::optional(std::move(contents));
 }
 
 }  // namespace extemp::file_util
