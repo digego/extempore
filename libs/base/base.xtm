@@ -160,14 +160,6 @@
 (bind-func print
   (lambda (x:double) (printf "%f" x) void))
 
-;; (bind-func print:[void,!a]* -> (lambda (r a) (t:vector? a))
-;;   (lambda (vec)
-;;     (printout "/" (vref vec 0))
-;;     (doloop (i (- (num-of-elts vec) 1))
-;;       (printout "," (vref vec (+ 1 i))))
-;;     (printout "/")
-;;     void))
-
 (bind-func print:[void,!a]* -> (lambda (r a)
                                  (and (t:vector? a)
                                       (not (t:pointer? a))))

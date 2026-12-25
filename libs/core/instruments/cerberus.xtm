@@ -9,69 +9,6 @@
   (lambda (f)
     (remove f)))
 
-;; sin, tri and saw with ignored pw (i.e. 3rd) argument
-;; this is to match pulse which requires pw
-; (bind-func oscXAnalogue_c
-;   (lambda (phase)
-;     (set! phase (- (* phase STWOPI) SPI))
-;     (let ((t (/ STWOPI SAMPLERATE)))
-;       (lambda (amp:float freq:float nothing:float)
-;         (set! phase (+ phase (* t (clamp freq (- 0.0 SRs) SRs))))
-;         (if (> phase SPI) (set! phase (- phase STWOPI)))
-;         (* amp (parabolicSineHP phase))))))
-
-; (bind-func bltriXAnalogue_c
-;   (lambda (mod:float)
-;     (let ((sawout:float 0.0) (sqrout 0.0) (inc 0.0)
-;           (out:float 0.0)
-;           (sqrmod 1.0)
-;           (diffout 0.0) (zreg:float 0.0) (c 0.0))
-;       (lambda (amp:float frq:float nothing:float)
-;         (set! inc (/ frq SRs))
-;         ;; positive frequencies
-;         (if (and (> inc 0.0) (>= mod 1.0))
-;             (begin (set! mod (- mod 1.0))
-;                    (set! sqrmod (* sqrmod -1.0))))
-;         ;; negative frequencies
-;         (if (and (< inc 0.0) (<= mod 0.0))
-;             (begin (set! mod (+ mod 1.0))
-;                    (set! sqrmod (* sqrmod -1.0))))
-;         ;; start with saw
-;         (set! sawout (- (* mod 2.0) 1.0)) ;; bipolar sawtooth
-;         (set! sawout (* sawout sawout)) ;; sqr'd sawtooth
-;         (set! sawout (- 1.0 sawout)) ;; inverted sqr'd sawtooth
-;         ;; modulate with sqr (50 % pulse width)
-;         (set! out (* sawout sqrmod))
-;         ;; differentiate
-;         (set! diffout (- out zreg))
-;         (set! zreg out)
-;         (set! c (/ SRs (* 4.0 2.0 frq (- 1.0 inc))))
-;         (set! mod (+ mod inc)) ;; update mod
-;         (set! mod (+ mod inc)) ;; update mod
-;         (* diffout c amp)))))
-
-; (bind-func blsawXAnalogue_c
-;   (lambda (mod inverted:i1 highcpu:i1)
-;     (let ((inc 0.0) (absinc 0.0:f) (out 0.0) (blep 0.0) (t 0.0)
-;           (rising (if inverted 1 0))
-;           (inv (if inverted -1.0 1.0)))
-;       (lambda (amp:float frq:float nothing:float)
-;         (set! inc (/ frq SRs))
-;         ;; positive frequencies
-;         (if (and (> inc 0.0) (>= mod 1.0))
-;             (set! mod (- mod 1.0)))
-;         ;; negative frequencies
-;         (if (and (< inc 0.0) (<= mod 0.0))
-;             (set! mod (+ mod 1.0)))
-;         (set! blep
-;               (if highcpu
-;                   (blep_n (cast fBLEPTable_8_BLKHAR SAMPLE*) 4096.0 mod (fabs inc) 1.0 rising 4.0 #f)
-;                   (poly_blep mod (fabs inc) 1.0 rising)))
-;         (set! out (* inv (- (* mod 2.0) 1.0))) ;; bipolar
-;         (set! mod (+ mod inc)) ;; update mod
-;         (* amp (+ out blep))))))
-
-
 ;; inlined moog ladder for cerberus
 ;; type is LPF4, LPF2 only (this for use of cerberus synth)
 ;; rate is the minimum number of samples to allow between frq/res updates

@@ -168,12 +168,6 @@
          (if (< ,(car init) (- ,(cadr init) 1))
              (uri1834ck (+ ,(car init) 1))))))
 
-;; Deprectateded because of symbol leak.  see above.
-;;(define-macro (dotimes init . body)
-;;  `(do (( ,(car init) 0 (+ 1 ,(car init))))
-;;       ((= ,(car init) ,(cadr init)))
-;;     ,@body))
-
 (define-macro (dotill predicate expression . args)
   "Evaluate expression repeatedly until predicate is true, and return the last value of
    expression, which predicate can use as value. After the optional third argument
@@ -361,13 +355,6 @@
 ;; alias for callback
 (define schedule callback)
 
-;;(define (ipc-define proc sym)
-;;  (if (symbol? sym)
-;;      (if (closure? (eval sym))
-;;          (ipc-def proc sym (get-closure-code (eval sym)))
-;;          (ipc-def proc sym (eval sym)))
-;;      "error: argument 2 must be a symbol"))
-
 ;;
 ;; TIME FUNCTIONS AND GLOBAL VARS
 ;;
@@ -485,9 +472,6 @@
 ;; Metro and beat related stuff
 ;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-;; (define pi 3.14159265358979323846)
-;; (define 2pi (* 2.0 pi))
 
 (define PI 3.14159265358979323846)
 (define TWOPI (* 2.0 PI))
@@ -1920,18 +1904,6 @@
            (make-list-with-proc (/ (- (cadr args) (car args)) (caddr args))
                                 (lambda (i) (+ (car args) (* i (caddr args))))))
           (else (log:warn "bad range arguments") '()))))
-
-;; (define-macro (inc x y)
-;;   `(set! ,x (+ ,x ,y)))
-
-;; (define-macro (dec x y)
-;;   `(set! ,x (- ,x ,y)))
-
-;; (define-macro (min x y)
-;;   `(if (< ,x ,y) ,x ,y))
-
-;; (define-macro (max x y)
-;;   `(if (> ,x ,y) ,x ,y))
 
 (define-macro (clamp x minval maxval)
   "The value of x limited to between minval and maxval: (clamp 15 0 10) is 10. x is
