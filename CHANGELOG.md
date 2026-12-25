@@ -56,6 +56,12 @@ literal can come first in a comparison or a bitwise operation of any type:
 `(= 4 x)` and `(<< 1 x)` only compiled for an `i64`, and `(< 0.3 x)` for a
 `double`.
 
+Defining a generic function again replaces it. When one of its arguments was a
+closure or a tuple with a type variable in it, such as the `[!b,!a]*` of a
+`map`, the old one stayed in use. And overloads of one can differ only in a
+generic type's parameters or in whether an argument is a pointer, where the
+second replaced the first.
+
 A `bind-func`'s zone size is used: `(bind-func f 1000000 ...)` allocates that
 much for `f` when it is compiled, where only a library compiled ahead of time
 did. `not`, `free`, `pdref` and `quote` with two arguments are an error, where

@@ -1141,29 +1141,21 @@
         ;; (println 'newtype newtype 'newsyms newsyms 'newcode newcode 'constraint type-constraint)
         (let* ((name-str (symbol->string name))
                (entries (or (hashtable-ref *xtc:cache:genericfunc-cache* name-str) '()))
-               (v (cl:remove-if (lambda (x)
-                                  (or
-                                   (<> arity (cadr x))
-                                   (not (equal? type-constraint (list-ref x 4)))
-                                   (member #f
-                                           (map (lambda (xx yy)
-                                                  ;; (println 'for x 'xx: xx 'yy: yy (car (cddddr x)))
-                                                  (let ((res (if (and (> (string-length xx) 2) (char=? (string-ref xx 1) #\g))
-                                                                 (string=?
-                                                                  (car (string-split-on yy "_"))
-                                                                  (car (string-split-on xx "_")))
-                                                                 (string=?
-                                                                  (car (xtc:desugar:split-namedtype yy))
-                                                                  (car (xtc:desugar:split-namedtype xx))))))
-                                                    ;; (println 'res: res)
-                                                    res))
-                                                (xtc:codegen:get-pretty-closure-arg-strings (symbol->string newtype))
-                                                (xtc:codegen:get-pretty-closure-arg-strings (symbol->string (caddr x)))))))
-                                entries)))
-          (if (not (null? v))
-              (set-cdr! (car v) (list arity newtype newcode type-constraint))
-              (hashtable-set! *xtc:cache:genericfunc-cache* name-str
-                              (cons (list name arity newtype newcode type-constraint) entries)))
+               ;; its type by the names of the types in it, whatever their fields,
+               ;; and with the variables numbered, whatever they are called
+               (nominal (xtc:infer:nominalise-annotations newtype1))
+               (vars (cl:remove-duplicates (regex:match-all nominal "![a-zA-Z0-9_]*")))
+               (signature (regex:replace-everything
+                           nominal vars
+                           (map (lambda (n) (string-append "?" (number->string n))) (range (length vars)))))
+               (old (cl:find-if (lambda (entry)
+                                  (and (equal? type-constraint (list-ref entry 4))
+                                       (string=? signature (list-ref entry 5))))
+                                entries))
+               (new (list name arity newtype newcode type-constraint signature)))
+          (if old
+              (set-cdr! old (cdr new))
+              (hashtable-set! *xtc:cache:genericfunc-cache* name-str (cons new entries)))
           (set! *xtc:cache:genericfunc-needs-update* (cons (cons name arity) *xtc:cache:genericfunc-needs-update*))
           #t)))))
 

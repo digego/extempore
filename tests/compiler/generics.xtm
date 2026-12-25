@@ -116,3 +116,45 @@
 (xtmtest-result (xeval_lit) 4 "free-return-projected")
 (xtmtest-result (xeval_tree) 6 "free-return-exercised")
 (xtmtest-result (xeval_float) 3.5 "free-return-exercised-double")
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; a generic function defined again, and overloads of one
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; a definition of the same type replaces the last one, whatever its type
+;; variables are called and wherever they are
+(bind-func gagain_tuple:[i64,<!a,i64>*]* (lambda (t) 1))
+(bind-func gagain_tuple:[i64,<!b,i64>*]* (lambda (t) 2))
+(bind-func gagain_tuple_use (lambda (t:<double,i64>*) (gagain_tuple t)))
+(bind-func gagain_tuple_test (lambda () (let ((t:<double,i64>* (salloc))) (gagain_tuple_use t))))
+(xtmtest-result (gagain_tuple_test) 2)
+
+(bind-func gagain_closure:[!b,[!b,!a]*,!a]* (lambda (f x) (f x)))
+(bind-func gagain_closure:[!b,[!b,!a]*,!a]* (lambda (f x) (f (f x))))
+(bind-func gagain_closure_test (lambda () (gagain_closure (lambda (x:i64) (* x 3)) 2)))
+(xtmtest-result (gagain_closure_test) 18)
+
+;; one of any other type is an overload
+(bind-type GPair <!a,!b>)
+(bind-func goverload:[i64,GPair{!a,double}*]* (lambda (p) 1))
+(bind-func goverload:[i64,GPair{!a,i64}*]* (lambda (p) 2))
+(bind-func goverload:[i64,GPair{!a,i64}*,i64]* (lambda (p x) 3))
+(bind-func goverload:[i64,GPair{!a,i64}*,i64*]* (lambda (p x) 4))
+(bind-func goverload_test
+  (lambda ()
+    (let ((x:i64* (salloc))
+          (p:GPair{i64,double}* (salloc))
+          (q:GPair{double,i64}* (salloc)))
+      (+ (* 1000 (goverload p)) (* 100 (goverload q)) (* 10 (goverload q 5)) (goverload q x)))))
+(xtmtest-result (goverload_test) 1234)
+
+;; a type is the same one when it gets another field, or is written another way
+(bind-type GVoice <!a,i64>)
+(bind-func gvoice:[i64,GVoice*]* (lambda (v) (tref v 1)))
+(bind-type GVoice <!a,i64,i64>)
+(bind-func gvoice:[i64,GVoice*]* (lambda (v) (+ (tref v 1) (tref v 2))))
+(bind-func gvoice_test (lambda () (gvoice (GVoice 1.0 2 3))))
+(xtmtest-result (gvoice_test) 5)
+(bind-func gvoice:[i64,GVoice{!b}*]* (lambda (v) (* (tref v 1) (tref v 2))))
+(bind-func gvoice_test (lambda () (gvoice (GVoice 1.0 2 3))))
+(xtmtest-result (gvoice_test) 6)
