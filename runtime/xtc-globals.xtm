@@ -70,12 +70,12 @@
 (define-macro (sys:with-quiet-compiler . form)
   (sys:wait-turn)
   `(let-temporarily ((*xtc:globals:message:level* 'low))
-                    (catch #f ,@form)))
+                    ,@form))
 
 (define-macro (sys:with-noisy-compiler . form)
   (sys:wait-turn)
   `(let-temporarily ((*xtc:globals:message:level* 'high))
-                    (catch #f ,@form)))
+                    ,@form))
 
 ;;;;;;;;;;;;;;;;;;
 ;; emit buffers ;;

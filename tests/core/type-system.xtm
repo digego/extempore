@@ -231,3 +231,19 @@
 (xtmtest-compile-fails (bind-func test_mistake_tref (lambda (x:i64) (tref x 0))))
 (xtmtest-compile-fails (bind-func test_mistake_aref (lambda (x:i64*) (let ((y (aref x 0))) 1))))
 (xtmtest-compile-fails (bind-func test_mistake_index (lambda (t:<i64,i64>* i:i64) (tset! t i 1))))
+
+;; a type again with other fields, though the same ones are fine (sending a
+;; buffer again binds its types again)
+(bind-type TestRebound <i64,double>)
+(xtmtest-compile (bind-type TestRebound <i64,double>))
+(xtmtest-compile-fails (bind-type TestRebound <i64,double,i64>))
+(bind-func test_rebound_type (lambda () (tref (TestRebound 1 2.5) 1)))
+(xtmtest-result (test_rebound_type) 2.5)
+
+;; anything can be printed, so a type can have any type in it
+(xtmtest-compile (bind-type TestPointers <i64,|4,float|**,<i64,i64>**,/4,float/**>))
+
+;; and any in what a quiet compile makes
+(xtmtest-compile-fails
+ (sys:with-quiet-compiler (bind-func test_mistake_quiet (lambda (x:i64) (sin x)))))
+(xtmtest-result *xtc:globals:message:level* 'high)

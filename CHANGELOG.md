@@ -60,6 +60,15 @@ literal can come first in a comparison or a bitwise operation of any type:
 `(= 4 x)` and `(<< 1 x)` only compiled for an `i64`, and `(< 0.3 x)` for a
 `double`.
 
+Binding a type again with other fields is an error, unless it is a generic one.
+The new fields were ignored, and nothing said so. An error in a function which
+`bind-type` makes, or in any code inside `sys:with-quiet-compiler`, is reported
+too.
+
+`println` in xtlang shows a pointer to a pointer to a tuple, an array or a
+vector as `_`, where it didn't compile, and all of a tuple of six elements,
+where it showed the fifth twice.
+
 Generic functions can call each other, which hung the compiler.
 
 Defining a generic function again replaces it for every type it is used with.

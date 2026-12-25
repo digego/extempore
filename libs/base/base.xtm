@@ -172,7 +172,7 @@
 
 (bind-func print:[void,!a]* -> (lambda (r a)
                                  (and (t:vector? a)
-                                      (t:pointer? a)))
+                                      (= (xtc:codegen:get-ptr-depth a) 1)))
   (lambda (vec)
     (printout "/" (vref vec 0))
     (doloop (i (- (num-of-elts vec) 1))
@@ -194,7 +194,7 @@
 
 (bind-func print:[void,!a]* -> (lambda (r a)
                                  (and (t:array? a)
-                                      (t:pointer? a)))
+                                      (= (xtc:codegen:get-ptr-depth a) 1)))
   (lambda (arr)
     (printout "|" (aref arr 0))
     (doloop (i (- (num-of-elts arr) 1))
@@ -202,34 +202,34 @@
     (printout "|")
     void))
 
-(bind-func print:[void,!a]* -> (lambda (r x) (and (t:tuple? x) (t:elts? x 1)))
+(bind-func print:[void,!a]* -> (lambda (r x) (and (t:tuple? x) (t:elts? x 1) (< (xtc:codegen:get-ptr-depth x) 2)))
   (lambda (tup)
     (printout "<" (tref tup 0) ">")
     void))
 
-(bind-func print:[void,!a]* -> (lambda (r x) (and (t:tuple? x) (t:elts? x 2)))
+(bind-func print:[void,!a]* -> (lambda (r x) (and (t:tuple? x) (t:elts? x 2) (< (xtc:codegen:get-ptr-depth x) 2)))
   (lambda (tup)
     (printout "<" (tref tup 0) "," (tref tup 1) ">")
     void))
 
-(bind-func print:[void,!a]* -> (lambda (r x) (and (t:tuple? x) (t:elts? x 3)))
+(bind-func print:[void,!a]* -> (lambda (r x) (and (t:tuple? x) (t:elts? x 3) (< (xtc:codegen:get-ptr-depth x) 2)))
   (lambda (tup)
     (printout "<" (tref tup 0) "," (tref tup 1) "," (tref tup 2) ">")
     void))
 
-(bind-func print:[void,!a]* -> (lambda (r x) (and (t:tuple? x) (t:elts? x 4)))
+(bind-func print:[void,!a]* -> (lambda (r x) (and (t:tuple? x) (t:elts? x 4) (< (xtc:codegen:get-ptr-depth x) 2)))
   (lambda (tup)
     (printout "<" (tref tup 0) "," (tref tup 1) "," (tref tup 2) "," (tref tup 3) ">")
     void))
 
-(bind-func print:[void,!a]* -> (lambda (r x) (and (t:tuple? x) (t:elts? x 5)))
+(bind-func print:[void,!a]* -> (lambda (r x) (and (t:tuple? x) (t:elts? x 5) (< (xtc:codegen:get-ptr-depth x) 2)))
   (lambda (tup)
     (printout "<" (tref tup 0) "," (tref tup 1) "," (tref tup 2) "," (tref tup 3) "," (tref tup 4) ">")
     void))
 
-(bind-func print:[void,!a]* -> (lambda (r x) (and (t:tuple? x) (t:elts? x 6)))
+(bind-func print:[void,!a]* -> (lambda (r x) (and (t:tuple? x) (t:elts? x 6) (< (xtc:codegen:get-ptr-depth x) 2)))
   (lambda (tup)
-    (printout "<" (tref tup 0) "," (tref tup 1) "," (tref tup 2) "," (tref tup 3) "," (tref tup 4) "," (tref tup 4) ">")
+    (printout "<" (tref tup 0) "," (tref tup 1) "," (tref tup 2) "," (tref tup 3) "," (tref tup 4) "," (tref tup 5) ">")
     void))
 
 (bind-func print:[void,!a]*

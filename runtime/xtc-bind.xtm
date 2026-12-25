@@ -589,7 +589,8 @@
          (extras (cl:remove #f (map (lambda (x) (if (pair? x) x #f)) args)))
          (printer? (if (assq 'printer? extras)
                        (cdr (assq 'printer? extras))
-                       #t))
+                       ;; the printers need base.xtm
+                       (xtc:cache:namedtype-exists? "String")))
          (copy? (if (assq 'copy? extras)
                     (cdr (assq 'copy? extras))
                     #t))
@@ -627,7 +628,10 @@
                                 (xtc:cache:register-new-generictype ',symbol (string->symbol newtype))
                                 (xtc:diagnostics:print-binding-details-to-log "GenrType:" ',symbol ',type))
                               (let ((typelist (cons *xtc:codegen:tuple* (xtc:codegen:get-type-from-pretty-tuple ,(symbol->string type)
-                                                                                                                ,(symbol->string symbol)))))
+                                                                                                                ,(symbol->string symbol))))
+                                    (bound (xtc:cache:get-namedtype-type ,(symbol->string symbol))))
+                                (if (and bound (not (equal? bound typelist)))
+                                    (xtc:diagnostics:print-already-bound-error ',symbol (xtc:codegen:pretty-print-type bound)))
                                 (if (llvm:compile-ir (string-append "%" ,(symbol->string symbol) " = type "
                                                                     (xtc:codegen:ir-type typelist)))
                                     (begin (xtc:cache:register-new-namedtype ,(symbol->string symbol) typelist ,docstring)

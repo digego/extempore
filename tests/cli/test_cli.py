@@ -279,6 +279,21 @@ class Exec(Scratch):
                     p = run("exec", "--no-base", "-e", f'(sys:load-then-quit "{f.as_posix()}" 0.2)')
                     self.assertEqual(p.returncode, status, p.stderr)
 
+    def test_xtlang_prints_tuples_and_arrays(self) -> None:
+        # and an underscore for what it can't print
+        code = """(begin (bind-func f
+                             (lambda ()
+                               (let ((t:<i64,i64,i64,i64,i64,i64>* (salloc))
+                                     (a:|3,i64|* (salloc))
+                                     (p:|3,i64|** (salloc)))
+                                 (tfill! t 1 2 3 4 5 6)
+                                 (afill! a 7 8 9)
+                                 (println t a p)
+                                 void)))
+                         (f))"""
+        p = run("exec", "-e", code)
+        self.assertEqual((p.returncode, p.stdout), (0, "<1,2,3,4,5,6> |7,8,9| _\n"))
+
     def test_wait_keeps_running_until_quit(self) -> None:
         p = subprocess.Popen(
             [str(BIN), "exec", "--no-base", "--wait", "-e", "(println 'ready)"],
