@@ -63,11 +63,15 @@ macro(extempore_add_ipc_test testfile label port)
         LABELS ${label})
 endmacro()
 
-# Loads an example, lets it run for `timeout` seconds and quits: status 1 if a
-# form in it raised an error.
+# Loads an example, lets it run for `timeout` seconds and quits: status 1 if it
+# logged an error. One which plays files from the assets (add ASSETS) has only to
+# load where they haven't been downloaded, as on CI.
 macro(extempore_add_example_as_test examplefile timeout label)
-    add_test(NAME ${examplefile}
-        COMMAND extempore exec -e "(sys:load-then-quit \"${examplefile}\" ${timeout})")
+    set(_code "(sys:load-then-quit \"${examplefile}\" ${timeout})")
+    if("${ARGN}" STREQUAL "ASSETS" AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+        set(_code "(quit (if (sys:load \"${examplefile}\") 0 1))")
+    endif()
+    add_test(NAME ${examplefile} COMMAND extempore exec -e "${_code}")
     set_tests_properties(${examplefile} PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         TIMEOUT 300
@@ -324,12 +328,12 @@ extempore_add_example_as_test(examples/core/typeclasses.xtm 10 examples-core)
 extempore_add_example_as_test(examples/core/xthread.xtm 15 examples-core)
 
 # External examples - audio
-extempore_add_example_as_test(examples/external/audio_player.xtm 10 examples-audio)
-extempore_add_example_as_test(examples/external/convolution_reverb.xtm 10 examples-audio)
-extempore_add_example_as_test(examples/external/electrofunk.xtm 10 examples-audio)
+extempore_add_example_as_test(examples/external/audio_player.xtm 10 examples-audio ASSETS)
+extempore_add_example_as_test(examples/external/convolution_reverb.xtm 10 examples-audio ASSETS)
+extempore_add_example_as_test(examples/external/electrofunk.xtm 10 examples-audio ASSETS)
 extempore_add_example_as_test(examples/external/portmidi-output.xtm 10 examples-audio)
 extempore_add_example_as_test(examples/external/portmidi.xtm 10 examples-audio)
-extempore_add_example_as_test(examples/external/sampler.xtm 10 examples-audio)
+extempore_add_example_as_test(examples/external/sampler.xtm 10 examples-audio ASSETS)
 extempore_add_example_as_test(examples/external/sing_a_song.xtm 10 examples-audio)
 
 # WebGPU graphics examples

@@ -92,6 +92,11 @@ started twice, with every note doubled from then on.
 
 Starting with no audio output device ends with an error message, not a crash.
 
+`(quit)` gives an `exec`, `test` or `render` status 1 if an error has been
+logged or an assertion has failed, and `(quit 0)` still gives 0.
+`sys:load-then-quit` gives 1 for an error in a callback, where it saw only those
+raised while the file loaded.
+
 Interrupting an evaluation no longer spoils the function it was defining. The
 name could stay unusable for the rest of the session, another function could get
 the wrong string, and Extempore could crash, sometimes seconds later. After an

@@ -76,6 +76,7 @@
 (define (xtmtest-record name outcome call expected got)
   (set! *xtmtest-results*
         (cons (list name outcome call expected got) *xtmtest-results*))
+  (if (not (xtmtest:pass? outcome)) (sys:note-failure)) ;; for a (quit) in the file
   (print "result: ")
   (print-with-colors (xtmtest:outcome-colour outcome) 'default #t
                      (print outcome "\n"))

@@ -103,8 +103,11 @@ void exitExtempore(int Status) {
 
 namespace {
 
+// (quit [status]): without one, a run ends with status 1 if an error has been
+// logged or an assertion has failed
 pointer exit_extempore(s7_scheme* Scheme, pointer Args) {
-    exitExtempore((Args != s7_nil(Scheme)) ? int(argInt(Scheme, Args, 1)) : 0);
+    const bool failed = univ::MODE != univ::Mode::Session && univ::failed();
+    exitExtempore((Args != s7_nil(Scheme)) ? int(argInt(Scheme, Args, 1)) : int(failed));
 }
 
 }  // namespace

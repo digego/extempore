@@ -1883,11 +1883,12 @@
                   (close-port input)
                   #f)))))))
 
-;; load, then wait 10s and quit
+;; load, wait and quit: with status 1 if a form in the file raised an error, or
+;; if anything logged one in a run (see quit)
 (define sys:load-then-quit
   (lambda (filename delay-in-sec)
     (let ((ok (sys:load filename)))
-      (callback (+ (now) (* *second* delay-in-sec)) quit (if ok 0 1)))))
+      (apply callback (+ (now) (* *second* delay-in-sec)) quit (if ok '() '(1))))))
 
 (define range
   (lambda args

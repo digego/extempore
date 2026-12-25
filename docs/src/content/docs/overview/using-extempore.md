@@ -243,7 +243,8 @@ Your own code can log too. In Scheme, `log:error`, `log:warn`, `log:info` and
 `log_error`, `log_warn`, `log_info` and `log_debug` each take one string; they
 are safe to call from the audio thread, which queues its messages for another
 thread to write out. An `exec` or `render` which logs an error exits with
-status 1.
+status 1, and so does one which ends with `(quit)`. `(quit 0)` gives status 0
+whatever has been logged.
 
 When a session's stderr isn't a terminal (under a service manager, or redirected
 to a file), each line starts with the time; `--timestamps always` or `never`

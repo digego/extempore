@@ -256,6 +256,29 @@ class Exec(Scratch):
     def test_quit_sets_the_status(self) -> None:
         self.assertEqual(run("exec", "--no-base", "-e", "(quit 7)").returncode, 7)
 
+    def test_quit_without_a_status_gives_1_after_an_error(self) -> None:
+        for code, status in (
+            ("(quit)", 0),
+            ("(begin (log:error 'broken) (quit))", 1),
+            ("(begin (log:error 'broken) (quit 0))", 0),
+        ):
+            with self.subTest(code):
+                self.assertEqual(run("exec", "--no-base", "-e", code).returncode, status)
+
+    def test_load_then_quit_sees_an_error_in_a_callback(self) -> None:
+        # the example tests depend on it
+        with tempfile.TemporaryDirectory() as d:
+            for code, status in (
+                ("(callback (+ (now) 2205) (lambda () 'fine))", 0),
+                ("(callback (+ (now) 2205) (lambda () (car 'broken)))", 1),
+                ("(car 'broken)", 1),
+            ):
+                with self.subTest(code):
+                    f = Path(d, "f.xtm")
+                    f.write_text(code)
+                    p = run("exec", "--no-base", "-e", f'(sys:load-then-quit "{f.as_posix()}" 0.2)')
+                    self.assertEqual(p.returncode, status, p.stderr)
+
     def test_wait_keeps_running_until_quit(self) -> None:
         p = subprocess.Popen(
             [str(BIN), "exec", "--no-base", "--wait", "-e", "(println 'ready)"],
@@ -462,6 +485,9 @@ class Test(Scratch):
         )
         self.assertEqual(
             run("test", self.write("fail.xtm", self.FAILING)).returncode, 1
+        )
+        self.assertEqual(
+            run("test", self.write("quit.xtm", self.FAILING + "(quit)")).returncode, 1
         )
 
     def test_several_files_each_run_and_are_summed_up(self) -> None:
