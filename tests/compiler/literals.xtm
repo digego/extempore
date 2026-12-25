@@ -89,3 +89,24 @@
 (xtmtest-compile-fails (bind-func literal_big_field (lambda (t:<i8,i32>*) (tset! t 0 300))))
 (xtmtest-compile-fails (bind-val literal_big_global i8 300))
 (xtmtest-compile-fails (bind-val literal_complex_double double 1+2i))
+
+;; a literal has the type of the other operand, whichever comes first
+(bind-func literal_first_compare (lambda (x:i32) (if (= 4 x) 1 0)))
+(xtmtest-result (literal_first_compare 4) 1 "literal-first-compare")
+
+(bind-func literal_first_float (lambda (x:float) (if (< 0.3 x) 1 0)))
+(xtmtest-result (literal_first_float 1.0) 1 "literal-first-compare-float")
+
+(bind-func literal_first_shift (lambda (x:i32) (<< 1 x)))
+(xtmtest-result (literal_first_shift 4) 16 "literal-first-shift")
+
+(bind-func literal_first_vector
+  (lambda ()
+    (let ((v:/4,float/* (salloc)))
+      (vfill! v 1.0 2.0 3.0 4.0)
+      (let ((w (+ (* 2.0 v) (* v 0.5))))
+        (vref w 3)))))
+(xtmtest-result (literal_first_vector) 10.0 "literal-first-vector")
+
+(bind-func literal_modulo (lambda (x:i32) (modulo 7 x)))
+(xtmtest-result (literal_modulo 4) 3 "literal-first-modulo")

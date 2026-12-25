@@ -223,3 +223,6 @@
 ;; an array in a tuple, where a pointer to it is needed
 (xtmtest-compile-fails
  (bind-func test_mistake_aset (lambda (t:<i64,|64,float|>*) (aset! (tref t 1) 0 1.0) 1)))
+
+;; the maths functions take floats
+(xtmtest-compile-fails (bind-func test_mistake_sin (lambda (x:i64) (sin x))))

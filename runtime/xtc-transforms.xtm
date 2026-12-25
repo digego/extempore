@@ -791,7 +791,7 @@ Continue executing `body' forms until `test-expression' returns #f"
 (define *xtc:desugar:unique-polynum* 0)
 
 (define *xtc:globals:mathintrinsicslist* '(sin cos ceil floor exp pow log log2 log10 sqrt fabs round trunc nearbyint fma exp2 powi))
-(define *xtc:globals:mathbinaryaritylist* '(* - / + % modulo bitwise-and bitwise-or bitwise-eor bitwise-shift-left bitwise-shift-right))
+(define *xtc:globals:mathbinaryaritylist* '(* - / + % bitwise-and bitwise-or bitwise-eor bitwise-shift-left bitwise-shift-right))
 (define *xtc:globals:lambdaslist* '(lambda lambdas lambdaz lambdah))
 
 (define xtc:desugar:transform-typed-poly
@@ -863,6 +863,7 @@ Continue executing `body' forms until `test-expression' returns #f"
          `(make-tuple ,@(map (lambda (x) (xtc:desugar:first-transform x inbody?)) (ast:call-args ast))))
         ((member head '(callback schedule))
          (xtc:desugar:first-transform (xtc:desugar:callback (xtc:desugar:first-transform (ast:call-args ast) inbody?)) inbody?))
+        ((eq? head 'modulo) (xtc:desugar:first-transform (cons '% (ast:call-args ast)) inbody?))
         ((and (member head *xtc:globals:mathbinaryaritylist*) (<> (length ast) 3))
          (xtc:desugar:first-transform (xtc:desugar:binary-arity ast inbody?) inbody?))
         ((member head '(bitwise-not ~))

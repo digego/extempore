@@ -51,7 +51,10 @@ a second process (`ipc:new`, or the utility one) compiled, a string could be one
 from the first process's code.
 
 A number too big for its type is an error: `(let ((x:i8 300)) x)` was 44. So is
-a complex number for a `bind-val` of a `float` or a `double`, which was 0.
+a complex number for a `bind-val` of a `float` or a `double`, which was 0. And a
+literal can come first in a comparison or a bitwise operation of any type:
+`(= 4 x)` and `(<< 1 x)` only compiled for an `i64`, and `(< 0.3 x)` for a
+`double`.
 
 `pdref` works, where it hung the compiler. `(llvm:ir f)` and `(llvm:asm f)` print
 what a function compiled to, where they always failed.

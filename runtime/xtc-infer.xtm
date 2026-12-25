@@ -127,10 +127,10 @@
           *xtc:codegen:si8*  *xtc:codegen:ui8*
           *xtc:codegen:i1*   *xtc:codegen:char*)))
 
-;; The binary arithmetic / bitwise operators (+ - * / % modulo bitwise-*): each is
+;; The binary arithmetic / bitwise operators (+ - * / % bitwise-*): each is
 ;; an overloaded call whose operands share a numeric width.  Only the five
-;; arithmetic ones carry a user xtm_ overload (for tuple operands); modulo and the
-;; bitwise ops range over the integer widths alone.
+;; arithmetic ones carry a user xtm_ overload (for tuple operands); the bitwise
+;; ops range over the integer widths alone.
 (define xtc:infer:math-op?
   (lambda (s) (and (member s *xtc:globals:mathbinaryaritylist*) #t)))
 
