@@ -714,6 +714,12 @@ void AudioDevice::start() {
     const PaDeviceInfo* deviceInfo;
     if (univ::AUDIO_DEVICE == unsigned(-1)) {
         univ::AUDIO_DEVICE = Pa_GetDefaultOutputDevice();
+        if (int(univ::AUDIO_DEVICE) == paNoDevice) {
+            log::error(log::audio,
+                       "there is no audio output device; --no-audio starts without one");
+            log::flush();
+            std::_Exit(1);
+        }
     }
     PaStreamParameters pain;
     PaStreamParameters paout;

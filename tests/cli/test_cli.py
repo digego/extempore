@@ -295,6 +295,15 @@ class Session(Scratch):
 
 
 class Devices(Scratch):
+    @unittest.skipUnless(sys.platform == "linux", "hides the devices from ALSA")
+    def test_a_session_with_no_output_device_ends_with_an_error(self) -> None:
+        env = {k: v for k, v in os.environ.items() if k != "PULSE_SERVER"}
+        env["ALSA_CONFIG_PATH"] = self.write("asound.conf", "")
+        env["XDG_RUNTIME_DIR"] = str(self.dir)
+        p = run("--no-nrepl", "--no-legacy-server", env=env, timeout=30)
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn("there is no audio output device", p.stderr)
+
     def test_no_colour_through_a_pipe(self) -> None:
         p = run("devices")
         self.assertNotIn("\x1b[", p.stdout + p.stderr)
