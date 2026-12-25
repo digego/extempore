@@ -133,6 +133,11 @@
 ;; pointer offset
 (define *xtc:codegen:pointer* 100)
 
+;; the pointers codegen makes for itself (i8* and i8**), where what they point
+;; to doesn't matter
+(define *xtc:codegen:ptr* (+ *xtc:codegen:si8* *xtc:codegen:pointer*))
+(define *xtc:codegen:ptr-ptr* (+ *xtc:codegen:ptr* *xtc:codegen:pointer*))
+
 ;; local stack vars
 ;;
 ;; This is to hold local stack
@@ -224,6 +229,11 @@
                  (xtc:aot:abort-compilation))
           (error kind "~A" message)))))
 
+;; a type as the user writes it; anything else as it is
+(define xtc:diagnostics:type-name
+  (lambda (type)
+    (if (xtc:codegen:type? type) (xtc:codegen:pretty-print-type type) type)))
+
 (define xtc:diagnostics:print-double-colon-error
   (lambda (var)
     (xtc:diagnostics:raise 'xtlang-syntax-error
@@ -236,7 +246,7 @@
     (xtc:diagnostics:raise 'xtlang-type-error
                            (lambda ()
                              (print "bad type ")
-                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print type))
+                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print (xtc:diagnostics:type-name type)))
                              (if (not (null? message))
                                  (print " " (car message)))
                              (println)))))
@@ -255,7 +265,7 @@
     (xtc:diagnostics:raise 'xtlang-type-error
                            (lambda ()
                              (print "bad type ")
-                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print type))
+                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print (xtc:diagnostics:type-name type)))
                              (print " " message " ")
                              (print-with-colors *xtc:globals:pretty-print-code-color* 'default #f (print ast "\n"))))))
 
@@ -385,9 +395,9 @@
     (xtc:diagnostics:raise 'xtlang-type-error
                            (lambda ()
                              (print "conflicting " )
-                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print type1))
+                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print (xtc:diagnostics:type-name type1)))
                              (print " with ")
-                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print type2))
+                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print (xtc:diagnostics:type-name type2)))
                              (if *xtc:globals:top-level-generic-error*
                                  (begin
                                    (print " calling ")
@@ -406,11 +416,11 @@
                              (print "type conflict between " )
                              (print-with-colors *xtc:globals:pretty-print-name-color* 'default #t (print "then"))
                              (print " (")
-                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print then))
+                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print (xtc:diagnostics:type-name then)))
                              (print ") and ")
                              (print-with-colors *xtc:globals:pretty-print-name-color* 'default #t (print "else"))
                              (print " (")
-                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print else))
+                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print (xtc:diagnostics:type-name else)))
                              (print ") branch of " )
                              (print-with-colors *xtc:globals:pretty-print-name-color* 'default #t (print  "if"))
                              (print " statement\n")))))
@@ -420,9 +430,9 @@
     (xtc:diagnostics:raise 'xtlang-type-error
                            (lambda ()
                              (print "unsupported conversion from " )
-                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print (if (number? from) (xtc:codegen:get-type-str from) from)))
+                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print (xtc:diagnostics:type-name from)))
                              (print " to ")
-                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print (if (number? to) (xtc:codegen:get-type-str to) to) "\n"))))))
+                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print (xtc:diagnostics:type-name to) "\n"))))))
 
 (define xtc:diagnostics:print-could-not-resolve-type-error
   (lambda (types . message)

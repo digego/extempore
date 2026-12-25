@@ -231,8 +231,7 @@
              (cons (xtc:cache:get-nativefunc-type name) '()))
             ((xtc:cache:closure-exists? name)
              (cons (cons (+ *xtc:codegen:closure* (* 2 *xtc:codegen:pointer*))
-                         (map xtc:codegen:get-type-from-str
-                              (xtc:cache:get-closure-arg-types name)))
+                         (xtc:cache:get-closure-arg-types name))
                    '()))
             ;; a type-annotated generic / poly reference (name:type): the
             ;; annotation IS its type
@@ -489,12 +488,10 @@
   (lambda (sym)
     (let* ((name (symbol->string sym))
            (native (if (xtc:cache:nativefunc-exists? name)
-                       (list (map xtc:codegen:get-type-from-str
-                                  (xtc:cache:get-nativefunc-arg-types name)))
+                       (list (xtc:cache:get-nativefunc-arg-types name))
                        '()))
            (closure (if (xtc:cache:closure-exists? name)
-                        (list (map xtc:codegen:get-type-from-str
-                                   (xtc:cache:get-closure-arg-types name)))
+                        (list (xtc:cache:get-closure-arg-types name))
                         '()))
            (base (xtc:codegen:get-base-type name))
            (poly (if (xtc:cache:polyfunc-exists? base)
@@ -1280,7 +1277,7 @@
     (let ((rc (xtc:infer:collect (cadr ast) bound)))
       (cons (if (null? (cadddr ast))
                 (xtc:infer:fresh-key)
-                (xtc:codegen:get-type-from-str (cadddr ast)))
+                (xtc:codegen:get-type-from-pretty-str (cadddr ast)))
             (cdr rc)))))
 
 (define xtc:infer:collect-closure-set!
@@ -1293,7 +1290,7 @@
                         '()
                         (list (xtc:solve:c-eq
                                (car rc-v)
-                               (xtc:codegen:get-type-from-str (car (cddddr ast)))))))))))
+                               (xtc:codegen:get-type-from-pretty-str (car (cddddr ast)))))))))))
 
 ;; push_zone / pop_zone / push_new_zone / create_zone: each yields a memory-zone
 ;; pointer (%mzone*); a size argument, when present, is collected.

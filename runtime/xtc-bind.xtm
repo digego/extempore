@@ -24,9 +24,8 @@
 
 (define xtc:bind:make-static-scheme-wrapper-ir
   (lambda (symname-string closure-type)
-    (let* ((stub-type (xtc:codegen:get-closure-type-from-str closure-type))
+    (let* ((stub-type (cdr closure-type))
            (scheme-stub-valid? #t)
-           (closure-type-- (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (xtc:codegen:get-type-from-str closure-type))))
            (ir (string-append "define dllexport ccc ptr "
                               " @" (string-append symname-string "_scheme(ptr %_sc, ptr %args) nounwind\n"
                                                   "{\nentry:\n"
@@ -90,11 +89,11 @@
                                                                                    (lambda (i) (string-append "%arg_" (atom->string i))))
                                                               (make-list-with-proc (length (cdr stub-type)) (lambda (i) i))))
                                                   (if (xtc:codegen:void? (car stub-type)) "" "%result = ")
-                                                  "call ccc " (xtc:codegen:get-ir-type (car stub-type)) " @" symname-string "(" ;; " %ff("
+                                                  "call ccc " (xtc:codegen:ir-type (car stub-type)) " @" symname-string "(" ;; " %ff("
 
                                                   (string-join
                                                    (map (lambda (t n)
-                                                          (string-append (xtc:codegen:get-ir-type t) " " n))
+                                                          (string-append (xtc:codegen:ir-type t) " " n))
                                                         (cdr stub-type)
                                                         (make-list-with-proc (length (cdr stub-type))
                                                                              (lambda (i) (string-append "%arg_" (atom->string i))))) ", ")
@@ -736,7 +735,7 @@
                               (let ((typelist (cons *xtc:codegen:tuple* (xtc:codegen:get-type-from-pretty-tuple ,(symbol->string type)
                                                                                                                 ,(symbol->string symbol)))))
                                 (if (llvm:compile-ir (string-append "%" ,(symbol->string symbol) " = type "
-                                                                    (xtc:codegen:get-ir-type typelist)))
+                                                                    (xtc:codegen:ir-type typelist)))
                                     (begin (xtc:cache:register-new-namedtype ,(symbol->string symbol) typelist ,docstring)
                                            (xtc:diagnostics:print-binding-details-to-log "DataType:" ',symbol ',type))
                                     (xtc:diagnostics:print-compiler-error "could not compile IR for type" ',type)))))
@@ -821,7 +820,7 @@
           (else
            `(begin
               (llvm:compile-ir ,(string-append "@" name " = dllexport global "
-                                               (xtc:codegen:get-ir-type t) " " initial))
+                                               (xtc:codegen:ir-type t) " " initial))
               (xtc:cache:register-new-globalvar ,name ',t ,docstring)
               (xtc:aot:insert-globalvar-binding-details *xtc:aot:current-lib-name*
                                                         ,name
@@ -852,7 +851,7 @@
           (type-list (xtc:codegen:get-type-from-pretty-str type-str))
           (ds ,(if (null? docstring) "" (car docstring))))
      (llvm:compile-ir
-      (string-append "@" ,(symbol->string symname) " = external global " (xtc:codegen:get-ir-type type-list)))
+      (string-append "@" ,(symbol->string symname) " = external global " (xtc:codegen:ir-type type-list)))
      (xtc:cache:register-new-globalvar ,(symbol->string symname) type-list ds)
      (xtc:aot:insert-ext-globalvar-binding-details ,(symbol->string symname) ,(symbol->string type) ds)
      (xtc:diagnostics:print-binding-details-to-log "bind-ext-val:" ,(symbol->string symname) ,(symbol->string type))))
@@ -1000,7 +999,7 @@ e.g.
 ;; unless the declaration says zeroext.
 (define xtc:bind:c-arg-type-str
   (lambda (type)
-    (let ((str (xtc:codegen:get-ir-type type)))
+    (let ((str (xtc:codegen:ir-type type)))
       (if (string=? str "i1") "i1 zeroext" str))))
 
 ;; this was previously called __dynamic-bind
@@ -1018,7 +1017,7 @@ e.g.
                    (ir-string (string-append "declare "
                                              "cc " (atom->string calling-convention)
                                              " "
-                                             (xtc:codegen:get-ir-type (car ctype))
+                                             (xtc:codegen:ir-type (car ctype))
                                              " @"
                                              (symbol->string symname)
                                              "("
@@ -1092,7 +1091,7 @@ e.g.
           (ds ,(if (null? docstring) "" (car docstring))))
      (if (and (llvm:compile-ir
                (string-append "@" ,(symbol->string symname) " = external global "
-                              (xtc:codegen:get-ir-type type-list)))
+                              (xtc:codegen:ir-type type-list)))
               (llvm:bind-symbol ,library ,(symbol->string symname)))
          (begin
            (xtc:cache:register-new-globalvar ,(symbol->string symname)
@@ -1718,9 +1717,7 @@ e.g.
 
 (define t:cleanup-string-type
   (lambda (a)
-    (let* ((nt (xtc:cache:get-named-type (xtc:codegen:get-base-type (xtc:codegen:clean-named-type a))))
-           (bt (xtc:codegen:get-base-type (xtc:codegen:clean-named-type a))))
-      bt)))
+    (xtc:codegen:get-base-type (xtc:codegen:clean-named-type a))))
 
 (define xtc:bind:reduce-ptrdepth-to-zero
   (lambda (t)

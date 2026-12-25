@@ -535,7 +535,7 @@ xtlang's `let' syntax is the same as Scheme"
                                                                        (xtc:codegen:get-ptr-depth x))
                                             (xtc:codegen:get-type-from-pretty-str x))))
                                   t3b)))
-               (t3d (xtc:codegen:get-type-str t3c)))
+               (t3d t3c))
           ;; (println 'newspec name basename t3c t3d)
           ;; (println 'compile:
           (if (llvm:compile-ir (string-append "%" basename " = type " (xtc:codegen:ir-type t3d)))

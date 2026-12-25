@@ -97,30 +97,23 @@
   (lambda ()
     (sys:compile-ll "init.ll")))
 
-;; The IR spelling of a type string. LLVM's pointers are opaque: every one is
-;; `ptr`, whatever it points to. The compiler's own type strings keep their
-;; pointees (i8*, %String**, {i8*, i8*, void (i8*, i8*)*}*), which is how it
-;; knows what a load or a getelementptr yields, so a type goes through here on
-;; its way into IR and nowhere else.
+;; How IR spells a type. LLVM's pointers are opaque: every one is `ptr`,
+;; whatever it points to.
 (define xtc:codegen:ir-type
-  (let ((cache (make-hashtable 256)))
-    (lambda (t)
-      (let ((len (string-length t)))
-        (cond ((= len 0) t)
-              ((char=? (string-ref t (- len 1)) #\*) "ptr")
-              ((not (char-position #\* t)) t)
-              ;; a struct, array or function type with a pointer inside it
-              (else (or (hashtable-ref cache t)
-                        (let ((ir (xtc:codegen:ir-type-rewrite t)))
-                          (hashtable-set! cache t ir)
-                          ir))))))))
-
-;; the IR spelling of a type in any of the compiler's forms
-(define xtc:codegen:get-ir-type
   (lambda (type)
-    (xtc:codegen:ir-type (xtc:codegen:get-type-str type))))
+    (cond ((xtc:codegen:pointer? type) "ptr")
+          ((string? type) type) ;; %Name
+          ((not (pair? type)) (xtc:codegen:get-type-str type))
+          ((xtc:codegen:closure? type) "{ptr, ptr, ptr}")
+          ((xtc:codegen:tuple? type)
+           (string-append "{" (string-join (map xtc:codegen:ir-type (cdr type)) ", ") "}"))
+          (else ;; (array|vector length element)
+           (let ((elts (string-append (number->string (cadr type)) " x " (xtc:codegen:ir-type (caddr type)))))
+             (if (xtc:codegen:array? type)
+                 (string-append "[" elts "]")
+                 (string-append "<" elts ">")))))))
 
-;; the IR spelling of what a pointer type string points to: the type a load
+;; how IR spells what a pointer type points to: the type a load
 ;; through it yields, and the element type of a getelementptr on it
 (define xtc:codegen:ir-pointee
   (lambda (ptr-type)
@@ -137,85 +130,6 @@
       (if (string=? from to)
           (xtc:codegen:ssa-temp name (car val) to-type)
           (emit (xtc:codegen:ssa-temp name to-type) " = bitcast " from " " (car val) " to " to "\n" os)))))
-
-;; ir-type's slow path, a recursive descent over the type:
-;;   type  := base suffix*
-;;   base  := word | '{' types '}' | '<{' types '}>' | '[' N 'x' type ']' | '<' N 'x' type '>'
-;;   suffix := '*' | '(' types ')'
-;; A type with a `*` suffix is `ptr`, and what came before the star is dropped.
-(define xtc:codegen:ir-type-rewrite
-  (lambda (t)
-    (let ((len (string-length t))
-          (i 0))
-      (letrec ((peek (lambda () (if (< i len) (string-ref t i) #\null)))
-               (next! (lambda () (set! i (+ i 1))))
-               (skip-spaces! (lambda () (if (char=? (peek) #\space) (begin (next!) (skip-spaces!)))))
-               (expect! (lambda (c)
-                          (skip-spaces!)
-                          (if (char=? (peek) c)
-                              (next!)
-                              (xtc:diagnostics:print-compiler-error
-                               (string-append "malformed type (expected " (string c) ")") t))))
-               (word (lambda ()
-                       (let ((start i))
-                         (let loop ()
-                           (if (and (< i len) (not (memv (peek) '(#\space #\, #\( #\) #\{ #\} #\[ #\] #\< #\> #\*))))
-                               (begin (next!) (loop))))
-                         (substring t start i))))
-               ;; comma-separated types up to (not including) the closing char
-               (types (lambda (close)
-                        (skip-spaces!)
-                        (if (char=? (peek) close)
-                            '()
-                            (let loop ((acc (list (type))))
-                              (skip-spaces!)
-                              (if (char=? (peek) #\,)
-                                  (begin (next!) (loop (cons (type) acc)))
-                                  (reverse acc))))))
-               (struct (lambda ()
-                         (next!) ;; {
-                         (let ((elts (types #\})))
-                           (expect! #\})
-                           (string-append "{" (string-join elts ", ") "}"))))
-               (sized (lambda (open close)
-                        (next!) ;; [ or <
-                        (skip-spaces!)
-                        (let ((n (word)))
-                          (skip-spaces!)
-                          (next!) ;; x
-                          (let ((elt (type)))
-                            (expect! close)
-                            (string-append (string open) n " x " elt (string close))))))
-               (base (lambda ()
-                       (skip-spaces!)
-                       (let ((c (peek)))
-                         (cond ((char=? c #\{) (struct))
-                               ((char=? c #\[) (sized #\[ #\]))
-                               ((and (char=? c #\<) (< (+ i 1) len) (char=? (string-ref t (+ i 1)) #\{))
-                                (next!) ;; <
-                                (let ((s (struct)))
-                                  (expect! #\>)
-                                  (string-append "<" s ">")))
-                               ((char=? c #\<) (sized #\< #\>))
-                               (else (word))))))
-               (type (lambda ()
-                       (let loop ((ir (base)))
-                         (let ((mark i))
-                           (skip-spaces!)
-                           (cond ((char=? (peek) #\*)
-                                  (next!)
-                                  (loop "ptr"))
-                                 ((char=? (peek) #\()
-                                  (next!)
-                                  (let ((params (types #\))))
-                                    (expect! #\))
-                                    (loop (string-append ir " (" (string-join params ", ") ")"))))
-                                 (else (set! i mark) ir)))))))
-        (let ((ir (type)))
-          (skip-spaces!)
-          (if (< i len)
-              (xtc:diagnostics:print-compiler-error "malformed type (trailing text)" t))
-          ir)))))
 
 ;; GCHANGE
 ;; does not remove %b when returning base types (i.e. !head%b returns !head%b
@@ -501,12 +415,8 @@
             ((string=? base "vector") (+ *xtc:codegen:vector* offset))
             ((regex:match? base "^\\[.*\\]$")
              (cons (+ offset *xtc:codegen:pointer* *xtc:codegen:closure*) (apply xtc:codegen:get-type-from-pretty-closure string-type args)))
-            ((regex:match? base "^\\{\\s?i8\\*,\\s?i8\\*.*")
-             (cons (+ offset *xtc:codegen:closure*) (xtc:codegen:get-closure-type-from-str string-type)))
             ((regex:match? base "^\\<[^{].*[^}]\\>$")
              (cons (+ offset *xtc:codegen:tuple*) (apply xtc:codegen:get-type-from-pretty-tuple string-type args)))
-            ((regex:match? base "^\\<?\\{.*\\}\\>?\\**")
-             (cons (+ offset *xtc:codegen:tuple*) (xtc:codegen:get-tuple-type-from-str string-type)))
             ((regex:match? base "^/.*/\\**")
              (cons (+ offset *xtc:codegen:vector*) (apply xtc:codegen:get-type-from-pretty-vector string-type args)))
             ((regex:match? base "^\\|.*\\|\\**") ;; |3,double| is an array
@@ -686,16 +596,14 @@
                                (if (string=? (xtc:codegen:get-base-type k) name)
                                    (string-append "%" name1
                                                   (make-string (xtc:codegen:get-ptr-depth k) #\*))
-                                   (xtc:codegen:get-type-str (apply xtc:codegen:get-type-from-pretty-str-rec k (cons base args)))))
+                                   (apply xtc:codegen:get-type-from-pretty-str-rec k (cons base args))))
                              t2))
-                    (t4 (string-append "{ " (string-join t3 ", ") " }"))
-                    ;; (t5 (map (lambda (k) (xtc:codegen:get-type-from-str k)) t3))
-                    (type t4))
-               ;; (println 'name1 name1 't1 t1 't2 t2 't3 t3 't4 t4 'type type)
+                    (type (cons *xtc:codegen:tuple* t3)))
+               ;; (println 'name1 name1 't1 t1 't2 t2 't3 t3 'type type)
                ;; (println 'make-new-type: (string-append "%" name1 " = type " type))
                (if (not *xtc:globals:suppress-ir-generation*)
                    (if (llvm:compile-ir (string-append "%" name1 " = type " (xtc:codegen:ir-type type)))
-                       (xtc:cache:register-new-namedtype name1 (xtc:codegen:get-type-from-str type) "")
+                       (xtc:cache:register-new-namedtype name1 type "")
                        (xtc:diagnostics:print-compiler-error "could not compile new type" (cons name type))))
                (if *xtc:codegen:get-type-callback-off*
                    (xtc:bind:compile-type-dataconstructors (string->symbol name1) type #f #t #t #t)
@@ -838,108 +746,6 @@
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(define xtc:codegen:regex-structs-or-atoms (string-append
-                                            ;;"(\\<?\\{(?<struct>[^{}]|\\<?\\{\\g<struct>*\\}\\>?\\**)*\\}\\>?\\**)"
-                                            "(\\<?\\{(?<struct>(?!\\{|\\}|\\<\\{|\\}\\>).|\\<?\\{\\g<struct>*\\}\\>?\\**)*\\}\\>?\\**)"
-                                            ;;"|(\\[(?<array>[^\\[\\]]|\\[\\g<array>*\\]\\**)*\\]\\**)"
-                                            "|(\\[(?<array>(?!\\[|\\]).|\\[\\g<array>*\\]\\**)*\\]\\**)"
-                                            ;;"|(\\<(?<vector>[^<>]|\\<\\g<vector>*\\>\\**)*\\>\\**)"
-                                            "|(\\<(?<vector>(?!\\<|\\>).|\\<\\g<vector>*\\>\\**)*\\>\\**)"
-                                            "|(?:([%#0-9a-zA-Z_-]\\**)+)"))
-
-
-(define xtc:codegen:get-tuple-type-from-str
-  (lambda (string-type)
-    (let* ((s1 (regex:replace string-type "\\<?\\{(.*)\\}\\>?.*" "$1"))
-           (t1 (cl:remove-if (lambda (x) (string=? x ""))
-                             (regex:match-all s1 xtc:codegen:regex-structs-or-atoms)))
-           (t2 (map (lambda (x) (xtc:codegen:get-type-from-str x)) t1)))
-      t2)))
-
-(define xtc:codegen:get-array-type-from-str
-  (lambda (string-type)
-    (let* ((s1 (regex:replace string-type "\\[(.*)\\].*" "$1"))
-           (t1 (cl:remove-if (lambda (x) (string=? x ""))
-                             (regex:match-all s1 xtc:codegen:regex-structs-or-atoms)))
-           (t2 (list (string->number (car t1)) (xtc:codegen:get-type-from-str (caddr t1)))))
-      t2)))
-
-(define xtc:codegen:get-vector-type-from-str
-  (lambda (string-type)
-    (let* ((s1 (regex:replace string-type "\\<(.*)\\>.*" "$1"))
-           (t1 (cl:remove-if (lambda (x) (string=? x ""))
-                             (regex:match-all s1 xtc:codegen:regex-structs-or-atoms)))
-           (t2 (list (string->number (car t1)) (xtc:codegen:get-type-from-str (caddr t1)))))
-      t2)))
-
-(define xtc:codegen:get-closure-type-from-str
-  (lambda (string-type)
-    (xtc:codegen:get-function-type-from-str (regex:replace string-type "^\\{\\s?i8\\*,\\s?i8\\*,(.*)\\}.*$" "$1"))))
-
-
-(define xtc:codegen:get-function-type-from-str
-  (lambda (string-type)
-    (let* ((sk (regex:match-all string-type xtc:codegen:regex-structs-or-atoms))
-           (ss (string-append "(" (car sk) " " (string-join (cdddr sk) " ")))
-           (s2 (cl:remove-if (lambda (x) (string=? x ""))
-                             (regex:match-all ss xtc:codegen:regex-structs-or-atoms)))
-           (s3 (map (lambda (x)
-                      (xtc:codegen:get-type-from-str x))
-                    s2)))
-      s3)))
-
-(define xtc:codegen:get-type-from-str
-  (lambda (string-type . args)
-    ;; (println 'ir:get-type-from-str 'string-type: string-type 'args: args)
-    (if (or (not (string? string-type))
-            (string=? "" string-type))
-        (xtc:diagnostics:print-compiler-error (string-append "xtc:codegen:get-type-from-str must take a string, not " (sexpr->string string-type))))
-    (let* ((ptr-depth (xtc:codegen:get-ptr-depth string-type))
-           (offset (* ptr-depth *xtc:codegen:pointer*))
-           ;;(expand-closures? (if (null? args) #f (car args)))
-           (base (xtc:codegen:get-base-type string-type)))
-      ;; a recursive LLVM type ref "\N" reads as the number N (copied, not
-      ;; mutated in place: the caller may still hold the string)
-      (if (char=? (string-ref base 0) #\\)
-          (set! base (string-append "0" (substring base 1 (string-length base)))))
-      (cond ((string=? base "void") *xtc:codegen:void*)
-            ((string=? base "notype") *xtc:codegen:notype*)
-            ;; this here just for recursive named types from LLVM IR
-            ((string=? base "@") -2)
-            ((regex:match? base "^[0-9]*$")
-             (- (* -1 ptr-depth *xtc:codegen:pointer*) (string->number base)))
-            ((string=? base "closure") (+ *xtc:codegen:closure* offset))
-            ((string=? base "tuple") (+ *xtc:codegen:tuple* offset))
-            ((string=? base "array") (+ *xtc:codegen:array* offset))
-            ((string=? base "vector") (+ *xtc:codegen:vector* offset))
-            ;((regex:match? base "\\<\\{\\s?i8\\*,\\s?i8\\*.*")
-            ((and (regex:match? base "^\\<.* x .*\\>\\**$")
-                  (not (string-contains? base ",")))
-             (cons (+ offset *xtc:codegen:vector*) (xtc:codegen:get-vector-type-from-str string-type)))
-            ((regex:match? base "^\\{\\s?i8\\*,\\s?i8\\*.*\\)\\**}$")
-             (cons (+ offset *xtc:codegen:closure*) (xtc:codegen:get-closure-type-from-str string-type)))
-            ;((regex:match? base "\\<?\\{.*\\}\\>?\\**")
-            ((regex:match? base "^\\<?\\{.*\\}\\>?\\**$")
-             (cons (+ offset *xtc:codegen:tuple*) (xtc:codegen:get-tuple-type-from-str string-type)))
-            ;((regex:match? base "\\[[^x]*x.*\\]\\**")
-            ((regex:match? base "^\\[.*x.*\\]\\**$")
-             (cons (+ offset *xtc:codegen:array*) (xtc:codegen:get-array-type-from-str string-type)))
-            ((char=? (string-ref base 0) #\%)
-             string-type)
-            ;; (if (xtc:cache:namedtype-exists? (substring base 1 (string-length base)))
-            ;;     string-type
-            ;;     (if (string-contains? string-type "_poly_")
-            ;;         (if (xtc:typecheck:spec-new-type? string-type)
-            ;;             string-type
-            ;;             (xtc:diagnostics:print-bad-type-error string-type "Poly type not yet instantiated??"))
-            ;;         (xtc:diagnostics:print-bad-type-error string-type "Named Type Does not EXisT!"))))
-            ;; ((regex:match? string-type "##") string-type)
-            (else (let ((code (hashtable-ref *xtc:codegen:base-type-codes* base)))
-                    (if code
-                        (+ code offset)
-                        (xtc:diagnostics:print-bad-type-error string-type))))))))
-
-
 ;; A scalar int-code (double, float, iN, including pointer depth) renders to an
 ;; LLVM type string that depends only on the code --- not on `args', which carry
 ;; a name only for the %named-type branch.  Compiling instruments.xtm calls
@@ -999,13 +805,12 @@
                            ;; must not be cached
                            (string-append (if (string? (car args))
                                               (string-append "%" (car args))
-                                              (xtc:diagnostics:print-bad-type-error (if (null? args) type (car args))))
+                                              (xtc:diagnostics:print-compiler-error "not a type" type))
                                           (make-string ptr-depth #\*)))))))))))
 
 
 ;; The base LLVM type strings ("double", "i64", ...) mapped back to their
-;; codegen int-codes, for the string->code fallback in get-type-from-str and
-;; get-type-from-pretty-str. Built once from get-type-str so it can't drift
+;; codegen int-codes, for get-type-from-pretty-str. Built once from get-type-str so it can't drift
 ;; from the rendering; the first code to render a string wins, which keeps
 ;; the signed integer codes ahead of the unsigned ones.
 (define *xtc:codegen:base-type-codes*
@@ -1022,18 +827,8 @@
 (define xtc:codegen:str-list-check
   (lambda (type)
     ;; (println 'ir:str-list-check type)
-    (cond ((string? type)
-           (if (xtc:cache:namedtype-exists? (xtc:codegen:get-base-type type))
-               type
-               (xtc:codegen:str-list-check (xtc:codegen:get-type-from-str type))))
-          ((symbol? type)
-           (set! type (symbol->string type))
-           (if (xtc:cache:namedtype-exists? (xtc:codegen:get-base-type type))
-               type
-               (if (and (char=? (string-ref type 0) #\!))
-                   type
-                   ;; (xtc:codegen:str-list-check (xtc:codegen:get-type-from-str type)))
-                   type)))
+    (cond ((string? type) type)
+          ((symbol? type) (symbol->string type))
           ((list? type) ; complex type
            (cond ((xtc:codegen:closure? (car type)) (car type))
                  ((xtc:codegen:tuple? (car type)) (car type))
@@ -1054,14 +849,7 @@
            (cond ((xtc:codegen:pointer? type) "ptr")
                  ((xtc:cache:namedtype-exists? type)
                   (xtc:codegen:layout-type-str (xtc:cache:get-namedtype-type type)))
-                 (else
-                  ;; get-type-from-str hands a %name that is not a registered
-                  ;; named type straight back, so recursing on it would spin
-                  ;; forever: it is an error instead
-                  (let ((t (xtc:codegen:get-type-from-str type)))
-                    (if (equal? t type)
-                        (xtc:diagnostics:print-compiler-error "get-type-size: unresolved named type" type)
-                        (xtc:codegen:layout-type-str t))))))
+                 (else (xtc:diagnostics:print-compiler-error "get-type-size: unresolved named type" type))))
           ((list? type)
            (let ((t (car type))
                  (elts (lambda (ts) (string-join (map xtc:codegen:layout-type-str ts) ","))))
@@ -1108,7 +896,7 @@
                      (xtc:codegen:array? type)
                      (xtc:codegen:vector? type)
                      (xtc:codegen:tuple? type)))
-            (let ((nl (cl:copy-list (if (string? type) (xtc:codegen:get-type-from-str type) type))))
+            (let ((nl (cl:copy-list type)))
               (set-car! nl (- (xtc:codegen:str-list-check type) (* *xtc:codegen:pointer* ptr-depth)))
               nl)
             (- (xtc:codegen:str-list-check type) (* *xtc:codegen:pointer* ptr-depth))))))
@@ -1126,7 +914,7 @@
                      (xtc:codegen:array? type)
                      (xtc:codegen:vector? type)
                      (xtc:codegen:tuple? type)))
-            (let ((nl (cl:copy-list (if (string? type) (xtc:codegen:get-type-from-str type) type))))
+            (let ((nl (cl:copy-list type)))
               (set-car! nl (+ (xtc:codegen:str-list-check type) (* *xtc:codegen:pointer* ptr-depth)))
               nl)
             (+ (xtc:codegen:str-list-check type) (* *xtc:codegen:pointer* ptr-depth))))))
@@ -1134,12 +922,7 @@
 (define xtc:codegen:type?
   (lambda (type)
     (if (string? type)
-        (if (and (char=? (string-ref type 0) #\%)
-                 (xtc:cache:namedtype-exists?
-                  (substring (xtc:codegen:get-base-type type) 1
-                             (string-length (xtc:codegen:get-base-type type)))))
-            #t
-            (xtc:codegen:type? (xtc:codegen:get-type-from-str type)))
+        (xtc:cache:namedtype-exists? type)
         (cond ((null? type) #f)
               ((and (number? type)
                     ;; (or (< type 0) (< (modulo type *xtc:codegen:pointer*) *xtc:codegen:closure*)) ;; this should be true but is actually more trouble than it's worth at this stage
@@ -1161,24 +944,11 @@
               (else #f)))))
 
 
+;; a named type and the tuple it names are equal
 (define xtc:codegen:types-equal?
   (lambda (a b)
-    (if (string? a)
-        (if (xtc:cache:get-named-type (xtc:codegen:get-base-type (xtc:codegen:clean-named-type a)))
-            (let* ((nt (xtc:cache:get-named-type (xtc:codegen:get-base-type (xtc:codegen:clean-named-type a))))
-                   (ptrdepth (xtc:codegen:get-ptr-depth a))
-                   (strtype (xtc:codegen:add-ptr-depth nt ptrdepth)))
-              (set! a (xtc:codegen:get-type-from-str strtype)))
-            (set! a (xtc:codegen:get-type-from-str a))))
-    (if (string? b)
-        (if (xtc:cache:get-named-type (xtc:codegen:get-base-type (xtc:codegen:clean-named-type b)))
-            (let* ((nt (xtc:cache:get-named-type (xtc:codegen:get-base-type (xtc:codegen:clean-named-type b))))
-                   (ptrdepth (xtc:codegen:get-ptr-depth b))
-                   (strtype (xtc:codegen:add-ptr-depth nt ptrdepth)))
-              (set! b (xtc:codegen:get-type-from-str strtype)))
-            (set! b (xtc:codegen:get-type-from-str b))))
-    ;; (println 'equal? a b)
-    (equal? a b)))
+    (equal? (or (xtc:cache:get-namedtype-type a) a)
+            (or (xtc:cache:get-namedtype-type b) b))))
 
 (define xtc:codegen:pointer?
   (lambda (type)
@@ -1310,21 +1080,6 @@
       (emit ")" os)
       (xtc:codegen:strip-space os))))
 
-(define xtc:codegen:make-struct-str-env
-  (lambda (t)
-    (let* ((os (xtc:emit:new-buffer))
-           (args t))
-      (emit "{"os)
-      (let loop ((as args) (first #t))
-        (if (pair? as)
-            (begin
-              (if (not first) (emit ", " os))
-              (emit (xtc:codegen:get-type-str (cdr (car as))) "*" os)
-              (loop (cdr as) #f))))
-      (emit "}" os)
-      (xtc:codegen:strip-space os))))
-
-
 (define xtc:codegen:make-arglist-str
   (lambda (args . with-symbol?)
     (let* ((os (xtc:emit:new-buffer)))
@@ -1332,7 +1087,7 @@
         (if (> i 0) (emit ", " os))
         (let ((arg (list-ref args i)))
           ;(print 'arg: arg)
-          (emit (xtc:codegen:get-ir-type (cdr arg)) os)
+          (emit (xtc:codegen:ir-type (cdr arg)) os)
           (if (car with-symbol?)
               (emit  " %" (symbol->string (car arg)) os))))
       (xtc:codegen:strip-space os))))
@@ -1362,7 +1117,7 @@
                                           (number->string (+ (string-length ast) 1)) " x i8] c\""
                                           (xtc:codegen:escape-string ast) "\\00\""))
           (hashtable-set! *xtc:codegen:string-constants* ast name)))
-    (xtc:codegen:ssa-temp "var" (hashtable-ref *xtc:codegen:string-constants* ast) "i8*")
+    (xtc:codegen:ssa-temp "var" (hashtable-ref *xtc:codegen:string-constants* ast) *xtc:codegen:ptr*)
     ""))
 
 ;; This looks scary but it's basically all just
@@ -1379,10 +1134,7 @@
            (env (ast:typed-closure-envtypes ast))
            (args (ast:typed-closure-argtypes ast))
            (code (ast:typed-closure-body ast)))
-      (define func-type-str (xtc:codegen:make-function-str (list* rettype (map (lambda (x) (cdr x)) args)) #t))
-
-      (define closure-struct-str
-        (string-append "{ i8*, i8*, " func-type-str "*}"))
+      (define closure-type (list* *xtc:codegen:closure* rettype (map cdr args)))
 
       (emit (xtc:codegen:ssa-temp "zone" "%mzone*") " = load ptr, ptr %_zonei8Ptr\n"
             os2)
@@ -1390,36 +1142,36 @@
       ;; malloc closure structure
       (emit "; malloc closure structure\n" os2)
       (cond ((eq? (ast:closure-tag ast) '__make-closure-h)
-             (emit (xtc:codegen:ssa-temp "clsptr" "i8*") " = call ptr @malloc("
-                   *xtc:codegen:size_t_str* " " (number->string (xtc:codegen:get-type-size closure-struct-str)) ")\n" os2))
+             (emit (xtc:codegen:ssa-temp "clsptr" *xtc:codegen:ptr*) " = call ptr @malloc("
+                   *xtc:codegen:size_t_str* " " (number->string (xtc:codegen:get-type-size closure-type)) ")\n" os2))
             ((eq? (ast:closure-tag ast) '__make-closure-s)
-             (emit (xtc:codegen:ssa-temp "clsptr" "i8*") " = alloca i8, "
-                   *xtc:codegen:size_t_str* " " (number->string (xtc:codegen:get-type-size closure-struct-str))
+             (emit (xtc:codegen:ssa-temp "clsptr" *xtc:codegen:ptr*) " = alloca i8, "
+                   *xtc:codegen:size_t_str* " " (number->string (xtc:codegen:get-type-size closure-type))
                    ", align 16\n" os2))
             (else
-             (emit (xtc:codegen:ssa-temp "clsptr" "i8*") " = call ptr @llvm_zone_malloc("
+             (emit (xtc:codegen:ssa-temp "clsptr" *xtc:codegen:ptr*) " = call ptr @llvm_zone_malloc("
                    "ptr " (car (xtc:codegen:ssa-temp "zone")) ", i64 "
-                   (number->string (xtc:codegen:get-type-size closure-struct-str)) ")\n" os2)))
+                   (number->string (xtc:codegen:get-type-size closure-type)) ")\n" os2)))
 
-      (xtc:codegen:ssa-temp "closure" (car (xtc:codegen:ssa-temp "clsptr")) (string-append closure-struct-str "*"))
+      (xtc:codegen:ssa-temp "closure" (car (xtc:codegen:ssa-temp "clsptr")) (xtc:codegen:add-ptr-depth closure-type))
       ;; malloc evironment structure
       (emit "\n; malloc environment structure\n" os2)
-      (define estruct (xtc:codegen:make-struct-str-env env))
+      (define estruct (cons *xtc:codegen:tuple* (map (lambda (e) (xtc:codegen:add-ptr-depth (cdr e))) env)))
       (cond ((eq? (ast:closure-tag ast) '__make-closure-h)
-             (emit (xtc:codegen:ssa-temp "envptr" "i8*") " = call ptr @malloc("
+             (emit (xtc:codegen:ssa-temp "envptr" *xtc:codegen:ptr*) " = call ptr @malloc("
                    *xtc:codegen:size_t_str* " " (number->string (xtc:codegen:get-type-size estruct)) ")\n" os2))
             ((eq? (ast:closure-tag ast) '__make-closure-s)
-             (emit (xtc:codegen:ssa-temp "envptr" "i8*") " = alloca i8, "
+             (emit (xtc:codegen:ssa-temp "envptr" *xtc:codegen:ptr*) " = alloca i8, "
                    *xtc:codegen:size_t_str* " " (number->string (xtc:codegen:get-type-size estruct))
                    ", align 16\n" os2))
             (else
-             (emit (xtc:codegen:ssa-temp "envptr" "i8*") " = call ptr @llvm_zone_malloc("
+             (emit (xtc:codegen:ssa-temp "envptr" *xtc:codegen:ptr*) " = call ptr @llvm_zone_malloc("
                    "ptr " (car (xtc:codegen:ssa-temp "zone")) ", i64 " (number->string (xtc:codegen:get-type-size estruct)) ")\n" os2)))
       ;; Every field of the environment is a pointer, so it is addressed as an
       ;; array of pointers: a getelementptr through the struct type would spell
       ;; out the whole struct (every captured variable's type) once per
       ;; variable, which made the IR quadratic in the environment's size.
-      (xtc:codegen:ssa-temp "environment" (car (xtc:codegen:ssa-temp "envptr")) "i8**")
+      (xtc:codegen:ssa-temp "environment" (car (xtc:codegen:ssa-temp "envptr")) *xtc:codegen:ptr-ptr*)
       ;; make new closure_address_table
       (emit "\n; malloc closure address table\n" os2)
       (emit (xtc:codegen:ssa-temp "addytable" "%clsvar*") " = call ptr @new_address_table()\n" os2)
@@ -1449,7 +1201,7 @@
                 os2)
           (set! table (xtc:codegen:ssa-temp))
           (set! ptridx (+ ptridx (/ (sys:pointer-size) 8))))) ; need it as bytes
-      (xtc:codegen:ssa-temp "address-table" (car table) "i8*")
+      (xtc:codegen:ssa-temp "address-table" (car table) *xtc:codegen:ptr*)
       ;; add data to environment structure
       (emit "; add data to environment\n" os1)
       (let loop ((es env) (i 0))
@@ -1459,11 +1211,11 @@
               ;; first fixup mangled name if not allocing
               (if (not alloc?) (set! e (cons (string->symbol (car (regex:split (symbol->string (car e)) "__sub$")))
                                              (cdr e))))
-              (let ((ptrtype (string-append (xtc:codegen:get-type-str (cdr e)) "*")))
+              (begin
                 (emit "; don't need to alloc for env var " (symbol->string (car e)) "\n" os1)
-                (emit (xtc:codegen:ssa-temp "tmp_envslot" "i8**") " = getelementptr ptr, ptr "
+                (emit (xtc:codegen:ssa-temp "tmp_envslot" *xtc:codegen:ptr-ptr*) " = getelementptr ptr, ptr "
                       (car (xtc:codegen:ssa-temp "environment")) ", i32 " (number->string i) "\n" os1)
-                (xtc:codegen:ssa-temp "tmp_envptr" (car (xtc:codegen:ssa-temp "tmp_envslot")) (string-append ptrtype "*"))
+                (xtc:codegen:ssa-temp "tmp_envptr" (car (xtc:codegen:ssa-temp "tmp_envslot")) *xtc:codegen:ptr-ptr*)
                 (emit "store ptr %" (symbol->string (car e)) "Ptr, "
                       "ptr " (car (xtc:codegen:ssa-temp "tmp_envptr")) "\n\n" os1))
               (loop (cdr es) (+ i 1)))))
@@ -1472,37 +1224,37 @@
 
       ;; insert stuff into closure
       (emit "\n; insert table, function and environment into closure struct\n" os2)
-      (emit (xtc:codegen:ssa-temp "closure.table" "i8**") " = getelementptr " (xtc:codegen:ir-type closure-struct-str) ", ptr "
+      (emit (xtc:codegen:ssa-temp "closure.table" *xtc:codegen:ptr-ptr*) " = getelementptr " (xtc:codegen:ir-type closure-type) ", ptr "
             (car (xtc:codegen:ssa-temp "closure")) ", i32 0, i32 0\n" os2)
       (emit "store ptr " (car (xtc:codegen:ssa-temp "address-table")) ", ptr "
             (car (xtc:codegen:ssa-temp)) "\n" os2)
-      (emit (xtc:codegen:ssa-temp "closure.env" "i8**") " = getelementptr " (xtc:codegen:ir-type closure-struct-str) ", ptr "
+      (emit (xtc:codegen:ssa-temp "closure.env" *xtc:codegen:ptr-ptr*) " = getelementptr " (xtc:codegen:ir-type closure-type) ", ptr "
             (car (xtc:codegen:ssa-temp "closure")) ", i32 0, i32 1\n" os2)
       (emit "store ptr " (car (xtc:codegen:ssa-temp "envptr")) ", ptr "
             (car (xtc:codegen:ssa-temp)) "\n" os2)
-      (emit (xtc:codegen:ssa-temp "closure.func" (string-append func-type-str "**"))
-            " = getelementptr " (xtc:codegen:ir-type closure-struct-str) ", ptr " (car (xtc:codegen:ssa-temp "closure"))
+      (emit (xtc:codegen:ssa-temp "closure.func" *xtc:codegen:ptr-ptr*)
+            " = getelementptr " (xtc:codegen:ir-type closure-type) ", ptr " (car (xtc:codegen:ssa-temp "closure"))
             ", i32 0, i32 2\n" os2)
       (emit "store ptr @" name ", ptr " (car (xtc:codegen:ssa-temp)) "\n" os2)
       (xtc:codegen:ssa-temp "closure" (car (xtc:codegen:ssa-temp "closure")) (cadr (xtc:codegen:ssa-temp "closure")))
       ;; force set size of clsptr to the complete size of the closure!
       ;; this allows us to easily copy the entire closure
-      (emit (xtc:codegen:ssa-temp "closure_size" "i64") " = call i64 @llvm_zone_mark_size(ptr " (car (xtc:codegen:ssa-temp "zone")) ")\n" os2)
+      (emit (xtc:codegen:ssa-temp "closure_size" *xtc:codegen:si64*) " = call i64 @llvm_zone_mark_size(ptr " (car (xtc:codegen:ssa-temp "zone")) ")\n" os2)
       (emit "call void @llvm_zone_ptr_set_size(ptr " (car (xtc:codegen:ssa-temp "clsptr")) ", i64 " (car (xtc:codegen:ssa-temp)) ")\n" os2)
 
       (xtc:codegen:ssa-temp "closure" (car (xtc:codegen:ssa-temp "closure")) (cadr (xtc:codegen:ssa-temp "closure")))
       ;; add an additional pointer wrapper for closure
       (cond ((eq? (ast:closure-tag ast) '__make-closure-h)
-             (emit (xtc:codegen:ssa-temp "wrapper_ptr" "i8*") " = call ptr @malloc(" *xtc:codegen:size_t_str* " "
+             (emit (xtc:codegen:ssa-temp "wrapper_ptr" *xtc:codegen:ptr*) " = call ptr @malloc(" *xtc:codegen:size_t_str* " "
                    *xtc:codegen:pointer_size_bytes_str* ")\n" os2))
             ((eq? (ast:closure-tag ast) '__make-closure-s)
-             (emit (xtc:codegen:ssa-temp "wrapper_ptr" "i8*") " = alloca i8, "
+             (emit (xtc:codegen:ssa-temp "wrapper_ptr" *xtc:codegen:ptr*) " = alloca i8, "
                    " i32 " *xtc:codegen:pointer_size_bytes_str*
                    ", align 16\n" os2))
             (else
-             (emit (xtc:codegen:ssa-temp "wrapper_ptr" "i8*") " = call ptr @llvm_zone_malloc(ptr " (car (xtc:codegen:ssa-temp "zone")) ", i64 "
+             (emit (xtc:codegen:ssa-temp "wrapper_ptr" *xtc:codegen:ptr*) " = call ptr @llvm_zone_malloc(ptr " (car (xtc:codegen:ssa-temp "zone")) ", i64 "
                    *xtc:codegen:pointer_size_bytes_str* ")\n" os2)))
-      (xtc:codegen:ssa-temp "closure_wrapper" (car (xtc:codegen:ssa-temp "wrapper_ptr")) (string-append (cadr (xtc:codegen:ssa-temp "closure")) "*"))
+      (xtc:codegen:ssa-temp "closure_wrapper" (car (xtc:codegen:ssa-temp "wrapper_ptr")) (xtc:codegen:add-ptr-depth (cadr (xtc:codegen:ssa-temp "closure"))))
       (emit "store ptr " (car (xtc:codegen:ssa-temp "closure")) ", "
             "ptr " (car (xtc:codegen:ssa-temp "closure_wrapper")) "\n" os2)
       ;; last gname should be closure_wrapper (a pointer to a closure - i.e. [double,double]**)
@@ -1529,7 +1281,7 @@
       ;;(println 'code: code)
       ;; first we make the function code
       ;; define fastcc function with return type
-      (emit  "define dllexport fastcc " (xtc:codegen:get-ir-type rettype) " @" name "(" os)
+      (emit  "define dllexport fastcc " (xtc:codegen:ir-type rettype) " @" name "(" os)
       (emit "ptr %_zonei8," os)
       (emit "ptr %_impenv" os)
       (if (not (null? args)) (emit  ", " (xtc:codegen:make-arglist-str args #t) os))
@@ -1577,8 +1329,8 @@
                        (emit "%" (symbol->string (car a)) "Ptr = call ptr @llvm_zone_malloc("
                              "ptr " (car (xtc:codegen:ssa-temp "zone")) ", "
                              *xtc:codegen:size_t_str* " " (number->string (xtc:codegen:get-type-size (cdr a))) ")\n" os))))
-              (emit  "%" (symbol->string (car a)) "Ptr = alloca " (xtc:codegen:get-ir-type (cdr a)) "\n" os))
-          (emit (string-append "store " (xtc:codegen:get-ir-type (cdr a)) " %" (symbol->string (car a))
+              (emit  "%" (symbol->string (car a)) "Ptr = alloca " (xtc:codegen:ir-type (cdr a)) "\n" os))
+          (emit (string-append "store " (xtc:codegen:ir-type (cdr a)) " %" (symbol->string (car a))
                                ", ptr %" (symbol->string (car a)) "Ptr\n") os)))
       (emit "\n" os)
       ;; compile body
@@ -1616,7 +1368,6 @@
            (fulltype (cdr (assq (string->symbol name) types)))
            (env (ast:typed-closure-envtypes ast))
            (args (ast:typed-closure-argtypes ast))
-           (mynewtype (string-append (xtc:codegen:get-type-str rettype) " (" (string-join (map (lambda (x) (xtc:codegen:get-type-str (cdr x))) args) ", ") ")*"))
            (code (ast:typed-closure-body ast)))
       ; (println 'making-static--------------------------------------> )
       ; (println 'name: name)
@@ -1633,8 +1384,8 @@
       ;; define fastcc function with return type
       ;; zeroext: a C caller reads a returned bool as a whole byte
       (emit  "define dllexport ccc "
-             (if (string=? (xtc:codegen:get-type-str rettype) "i1") "zeroext " "")
-             (xtc:codegen:get-ir-type rettype) " @" name "(" os)
+             (if (equal? rettype *xtc:codegen:i1*) "zeroext " "")
+             (xtc:codegen:ir-type rettype) " @" name "(" os)
       (if (not (null? args)) (emit (xtc:codegen:make-arglist-str args #t) os))
       ;; close off function opening
       (emit ") nounwind inlinehint {\n" os)
@@ -1664,8 +1415,8 @@
                        (emit "%" (symbol->string (car a)) "Ptr = call ptr @llvm_zone_malloc("
                              "ptr " (car (xtc:codegen:ssa-temp "zone")) ", "
                              *xtc:codegen:size_t_str* " " (number->string (xtc:codegen:get-type-size (cdr a))) ")\n" os))))
-              (emit  "%" (symbol->string (car a)) "Ptr = alloca " (xtc:codegen:get-ir-type (cdr a)) "\n" os))
-          (emit (string-append "store " (xtc:codegen:get-ir-type (cdr a)) " %" (symbol->string (car a))
+              (emit  "%" (symbol->string (car a)) "Ptr = alloca " (xtc:codegen:ir-type (cdr a)) "\n" os))
+          (emit (string-append "store " (xtc:codegen:ir-type (cdr a)) " %" (symbol->string (car a))
                                ", ptr %" (symbol->string (car a)) "Ptr\n") os)))
       (emit "\n" os)
       ;; compile body
@@ -1687,7 +1438,7 @@
       (emit "\n" os)
       (emit body-str os)
 
-      (xtc:codegen:ssa-temp "result" (xtc:codegen:get-type-str fulltype))  ;; (car result) (cadr result))
+      (xtc:codegen:ssa-temp "result" fulltype)  ;; (car result) (cadr result))
       (emit "}" os)
       (xtc:codegen:strip-space os))))
 
@@ -1713,11 +1464,10 @@
                      ;; (println 'typestr: typestr)
                      (if (and (number? (ast:binding-expr p)) ;; if numeric constant force to type of symbol
                               (xtc:codegen:number? (cdr (assq (car (ast:binding-var p)) types)))
-                              (xtc:codegen:number? (xtc:codegen:get-type-from-str typestr)))
-                         (set! typestr (xtc:codegen:get-type-str (cdr (assq (car (ast:binding-var p)) types)))))
+                              (xtc:codegen:number? typestr))
+                         (set! typestr (cdr (assq (car (ast:binding-var p)) types))))
                      ;; type check
-                     ;; (println 'tt1: (xtc:codegen:get-type-from-str typestr) 'tt2: (cdr (assq (car (ast:binding-var p)) types)))
-                     (if (not (equal? (xtc:codegen:get-type-from-str typestr) ;; check to see if the two types are equal?
+                     (if (not (equal? typestr ;; check to see if the two types are equal?
                                       (cdr (assq (car (ast:binding-var p)) types))))
                          (xtc:diagnostics:print-type-mismatch-error
                           (xtc:codegen:pretty-print-type typestr)
@@ -1756,7 +1506,7 @@
                (emit "\n; let value assignment\n" os)
                (emit (string-append "store " (xtc:codegen:ir-type typestr) " "
                                     (if (and (number? (ast:binding-expr p))
-                                             (= *xtc:codegen:fp32* (xtc:codegen:get-type-from-str typestr)))
+                                             (= *xtc:codegen:fp32* typestr))
                                         (llvm:convert-float (car e))
                                         (car e))
                                     ", ptr %" symstr "Ptr\n\n") os)
@@ -1798,10 +1548,9 @@
         (xtc:diagnostics:print-missing-identifier-error name 'closure)
         (let* ((os (xtc:emit:new-buffer))
                (type (cons (+ *xtc:codegen:pointer* *xtc:codegen:pointer* *xtc:codegen:closure*)
-                           (map (lambda (x) (xtc:codegen:get-type-from-str x))
-                                (xtc:cache:get-closure-arg-types name)))))
-          (emit  (xtc:codegen:ssa-temp "closure" "i8*") " = call ptr @" name "_getter()\n" os)
-          (xtc:codegen:ssa-temp "closure" (car (xtc:codegen:ssa-temp)) (xtc:codegen:get-type-str type))
+                           (xtc:cache:get-closure-arg-types name))))
+          (emit  (xtc:codegen:ssa-temp "closure" *xtc:codegen:ptr*) " = call ptr @" name "_getter()\n" os)
+          (xtc:codegen:ssa-temp "closure" (car (xtc:codegen:ssa-temp)) type)
           (xtc:codegen:strip-space os)))))
 
 
@@ -1817,24 +1566,21 @@
                             (xtc:codegen:compiler:closure-from-getter (symbol->string (cadr ast)))
                             (xtc:codegen:compiler (cadr ast) types)))
            (closure (xtc:codegen:ssa-temp))
-           (type-str (xtc:codegen:compiler (if (null? (cadddr ast))
-                                               (if (null? hint?)
-                                                   (log-error 'Compiler 'Error: 'could 'not 'discern 'ref 'type 'for
-                                                              (string-append (symbol->string (cadr ast)) "." (caddr ast))
-                                                              'please 'provide 'explicit 'type 'i.e. '(f.name:<type>))
-                                                   (xtc:codegen:get-type-str (car hint?)))
-                                               (cadddr ast))
-                                           types))
-           (type (xtc:codegen:ssa-temp))
-           ;; (name-str (xtc:codegen:compiler (caddr ast) types))
-           ;; (name (xtc:codegen:ssa-temp))
-           (valtype (if (null? (cadddr ast)) (xtc:codegen:get-type-str (car hint?)) (cadddr ast))))
+           (valtype (cond ((not (null? (cadddr ast)))
+                           (xtc:codegen:get-type-from-pretty-str (cadddr ast)))
+                          ((null? hint?)
+                           (log-error 'Compiler 'Error: 'could 'not 'discern 'ref 'type 'for
+                                      (string-append (symbol->string (cadr ast)) "." (caddr ast))
+                                      'please 'provide 'explicit 'type 'i.e. '(f.name:<type>)))
+                          (else (car hint?))))
+           (type-str (xtc:codegen:make-const-string (xtc:codegen:get-type-str valtype)))
+           (type (xtc:codegen:ssa-temp)))
       (emit "\n; closure ref \n" os)
       (emit closure-str os)
       (emit type-str os)
 
       ;; first deref closure
-      (emit (xtc:codegen:ssa-temp "closure" (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (xtc:codegen:get-type-from-str (cadr closure)))))
+      (emit (xtc:codegen:ssa-temp "closure" (xtc:codegen:strip-ptr-depth (cadr closure)))
             " = load " (xtc:codegen:ir-pointee (cadr closure)) ", ptr " (car closure) "\n" os)
       (set! closure (xtc:codegen:ssa-temp "closure"))
 
@@ -1845,28 +1591,28 @@
       (xtc:codegen:ssa-temp "tmp" (car (xtc:codegen:ssa-temp)) "%clsvar**")
       (emit (string-append (xtc:codegen:ssa-temp "table" "%clsvar*")
                            " = load ptr, ptr " (car (xtc:codegen:ssa-temp 1)) "\n") os)
-      (emit (string-append (xtc:codegen:ssa-temp "ePtr" "i8**") " = getelementptr "
+      (emit (string-append (xtc:codegen:ssa-temp "ePtr" *xtc:codegen:ptr-ptr*) " = getelementptr "
                            (xtc:codegen:ir-pointee (cadr closure)) ", "
                            "ptr " (car closure) ", i32 0, i32 1\n") os)
 
       ;; get closure environment
       (define ePtr (xtc:codegen:ssa-temp))
-      (emit (xtc:codegen:ssa-temp "e" "i8*") " = load ptr, ptr " (car (xtc:codegen:ssa-temp "ePtr")) "\n" os)
+      (emit (xtc:codegen:ssa-temp "e" *xtc:codegen:ptr*) " = load ptr, ptr " (car (xtc:codegen:ssa-temp "ePtr")) "\n" os)
       (define e (xtc:codegen:ssa-temp))
-      (emit (xtc:codegen:ssa-temp "offset" "i32") " = call i32 @get_address_offset(i64 "
+      (emit (xtc:codegen:ssa-temp "offset" *xtc:codegen:si32*) " = call i32 @get_address_offset(i64 "
             (number->string (string-hash (caddr ast))) ", ptr " (car (xtc:codegen:ssa-temp "table")) ")\n" os)
       (define offset (xtc:codegen:ssa-temp))
 
-      (emit (xtc:codegen:ssa-temp "valPtr" "i8*") " = getelementptr "
+      (emit (xtc:codegen:ssa-temp "valPtr" *xtc:codegen:ptr*) " = getelementptr "
             (xtc:codegen:ir-pointee (cadr e)) ", "
             "ptr " (car e) ", i32 " (car offset) "\n" os)
-      (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp)) "i8**")
-      (emit  (xtc:codegen:ssa-temp "val" "i8*") " = load ptr, ptr " (car (xtc:codegen:ssa-temp 1)) "\n" os)
-      (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp)) (string-append valtype "*"))
+      (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp)) *xtc:codegen:ptr-ptr*)
+      (emit  (xtc:codegen:ssa-temp "val" *xtc:codegen:ptr*) " = load ptr, ptr " (car (xtc:codegen:ssa-temp 1)) "\n" os)
+      (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp)) (xtc:codegen:add-ptr-depth valtype))
 
 
       ;; type check
-      (emit (xtc:codegen:ssa-temp "check" "i1") " = call i1 @check_address_type(i64 " (number->string (string-hash (caddr ast))) ", ptr " (car (xtc:codegen:ssa-temp "table")) ", ptr " (car type) ")\n" os)
+      (emit (xtc:codegen:ssa-temp "check" *xtc:codegen:i1*) " = call i1 @check_address_type(i64 " (number->string (string-hash (caddr ast))) ", ptr " (car (xtc:codegen:ssa-temp "table")) ", ptr " (car type) ")\n" os)
       (emit  "br i1 " (car (xtc:codegen:ssa-temp "check")) ", label %then" num ", label %else" num "\n" os)
 
       ;; do then
@@ -1906,12 +1652,13 @@
            (val-str (if (null? (car (cddddr ast)))
                         (xtc:codegen:compiler (cadddr ast) types)
                         (xtc:codegen:compiler (cadddr ast) types
-                                              (xtc:codegen:get-type-from-str (car (cddddr ast))))))
+                                              (xtc:codegen:get-type-from-pretty-str (car (cddddr ast))))))
            (val (xtc:codegen:ssa-temp))
-           (type-str (xtc:codegen:compiler (if (null? (car (cddddr ast)))
-                                               (cadr val)
-                                               (car (cddddr ast)))
-                                           types))
+           (type-str (xtc:codegen:make-const-string
+                      (xtc:codegen:get-type-str
+                       (if (null? (car (cddddr ast)))
+                           (cadr val)
+                           (xtc:codegen:get-type-from-pretty-str (car (cddddr ast)))))))
            (type (xtc:codegen:ssa-temp)))
       (emit "\n; closure set! \n" os)
       (emit closure-str os)
@@ -1919,7 +1666,7 @@
       (emit val-str os)
 
       ;; first deref closure
-      (emit (xtc:codegen:ssa-temp "closure" (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (xtc:codegen:get-type-from-str (cadr closure)))))
+      (emit (xtc:codegen:ssa-temp "closure" (xtc:codegen:strip-ptr-depth (cadr closure)))
             " = load " (xtc:codegen:ir-pointee (cadr closure)) ", ptr " (car closure) "\n" os)
       (set! closure (xtc:codegen:ssa-temp "closure"))
 
@@ -1931,28 +1678,28 @@
       (xtc:codegen:ssa-temp "tmp" (car (xtc:codegen:ssa-temp)) "%clsvar**")
       (emit (string-append (xtc:codegen:ssa-temp "table" "%clsvar*")
                            " = load ptr, ptr " (car (xtc:codegen:ssa-temp 1)) "\n") os)
-      (emit (string-append (xtc:codegen:ssa-temp "ePtr" "i8**") " = getelementptr "
+      (emit (string-append (xtc:codegen:ssa-temp "ePtr" *xtc:codegen:ptr-ptr*) " = getelementptr "
                            (xtc:codegen:ir-pointee (cadr closure)) ", "
                            "ptr " (car closure) ", i32 0, i32 1\n") os)
 
       ;; get closure environment
       (define ePtr (xtc:codegen:ssa-temp))
-      (emit (xtc:codegen:ssa-temp "e" "i8*") " = load ptr, ptr " (car (xtc:codegen:ssa-temp "ePtr")) "\n" os)
+      (emit (xtc:codegen:ssa-temp "e" *xtc:codegen:ptr*) " = load ptr, ptr " (car (xtc:codegen:ssa-temp "ePtr")) "\n" os)
       (define e (xtc:codegen:ssa-temp))
-      (emit (xtc:codegen:ssa-temp "offset" "i32") " = call i32 @get_address_offset(i64 "
+      (emit (xtc:codegen:ssa-temp "offset" *xtc:codegen:si32*) " = call i32 @get_address_offset(i64 "
             (number->string (string-hash (caddr ast))) ", ptr " (car (xtc:codegen:ssa-temp "table")) ")\n" os)
       (define offset (xtc:codegen:ssa-temp))
 
 
-      (emit (xtc:codegen:ssa-temp "valPtr" "i8*") " = getelementptr "
+      (emit (xtc:codegen:ssa-temp "valPtr" *xtc:codegen:ptr*) " = getelementptr "
             (xtc:codegen:ir-pointee (cadr e)) ", "
             "ptr " (car e) ", i32 " (car offset) "\n" os)
-      (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp)) "i8**")
-      (emit  (xtc:codegen:ssa-temp "val" "i8*") " = load ptr, ptr " (car (xtc:codegen:ssa-temp 1)) "\n" os)
-      (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp)) (string-append (cadr val) "*"))
+      (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp)) *xtc:codegen:ptr-ptr*)
+      (emit  (xtc:codegen:ssa-temp "val" *xtc:codegen:ptr*) " = load ptr, ptr " (car (xtc:codegen:ssa-temp 1)) "\n" os)
+      (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp)) (xtc:codegen:add-ptr-depth (cadr val)))
 
       ;; type check
-      (emit (xtc:codegen:ssa-temp "check" "i1") " = call i1 @check_address_type(i64 " (number->string (string-hash (caddr ast))) ", ptr " (car (xtc:codegen:ssa-temp "table")) ", ptr " (car type) ")\n" os)
+      (emit (xtc:codegen:ssa-temp "check" *xtc:codegen:i1*) " = call i1 @check_address_type(i64 " (number->string (string-hash (caddr ast))) ", ptr " (car (xtc:codegen:ssa-temp "table")) ", ptr " (car type) ")\n" os)
       (emit  "br i1 " (car (xtc:codegen:ssa-temp "check")) ", label %then" num ", label %else" num "\n" os)
 
       ;; do then
@@ -1986,7 +1733,7 @@
       (emit closure-str os)
 
       ;; first deref closure
-      (emit (xtc:codegen:ssa-temp "closure" (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (xtc:codegen:get-type-from-str (cadr closure)))))
+      (emit (xtc:codegen:ssa-temp "closure" (xtc:codegen:strip-ptr-depth (cadr closure)))
             " = load " (xtc:codegen:ir-pointee (cadr closure)) ", ptr " (car closure) "\n" os)
       (set! closure (xtc:codegen:ssa-temp "closure"))
 
@@ -1997,7 +1744,7 @@
       (xtc:codegen:ssa-temp "tmp" (car (xtc:codegen:ssa-temp)) "%clsvar**")
       (emit (string-append (xtc:codegen:ssa-temp "table" "%clsvar*")
                            " = load ptr, ptr " (car (xtc:codegen:ssa-temp 1)) "\n") os)
-      (emit (xtc:codegen:ssa-temp "val" "i1") " = call i1 @check_address_exists(i64 "
+      (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:i1*) " = call i1 @check_address_exists(i64 "
             (number->string (string-hash (caddr ast))) ", ptr " (car (xtc:codegen:ssa-temp "table")) ")\n" os)
 
       (xtc:codegen:strip-space os))))
@@ -2011,7 +1758,7 @@
            (val-str (xtc:codegen:compiler (cadr ast) types))
            (val (xtc:codegen:ssa-temp)))
       (emit val-str os)
-      (emit (xtc:codegen:ssa-temp "val" (string-append (cadr val) "*"))
+      (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:add-ptr-depth (cadr val)))
             " = alloca " (xtc:codegen:ir-type (cadr val)) "\n" os)
       (emit "store " (xtc:codegen:ir-type (cadr val)) " " (car val) ", ptr " (car (xtc:codegen:ssa-temp)))
       (xtc:codegen:strip-space os))))
@@ -2054,7 +1801,7 @@
 (define xtc:codegen:compile:eval-var
   (lambda (var t)
     (let* ((os (xtc:emit:new-buffer)))
-      (let ((typestr (xtc:codegen:get-type-str t)))
+      (let ((typestr t))
         (emit (xtc:codegen:ssa-temp "val" typestr)
               " = load " (xtc:codegen:ir-type typestr) ", ptr"
               " %" (symbol->string var) "Ptr\n" os)
@@ -2066,12 +1813,12 @@
     (let* ((os (xtc:emit:new-buffer))
            (type (xtc:cache:get-globalvar-type (symbol->string var)))
            (type2 (xtc:codegen:strip-ptr-depth type))
-           (typestr (xtc:codegen:get-type-str type2)))
+           (typestr type2))
       (if (and (or (xtc:codegen:array? type2)
                    (xtc:codegen:vector? type2)
                    (xtc:codegen:tuple? type2))
                (= (xtc:codegen:get-ptr-depth type2) 0))
-          (xtc:codegen:ssa-temp "val" (string-append "@" (symbol->string var)) (xtc:codegen:get-type-str type))
+          (xtc:codegen:ssa-temp "val" (string-append "@" (symbol->string var)) type)
           (emit (string-append (xtc:codegen:ssa-temp "val" typestr)
                                " = load " (xtc:codegen:ir-type typestr) ", ptr"
                                " @" (symbol->string var) "\n") os))
@@ -2084,7 +1831,7 @@
            (size-str (xtc:codegen:compiler (cadr ast) types))
            (size (xtc:codegen:ssa-temp)))
       ;;(println 'size: size)
-      (if (<> (xtc:codegen:get-type-from-str (cadr size)) *xtc:codegen:si64*)
+      (if (<> (cadr size) *xtc:codegen:si64*)
           (xtc:diagnostics:print-needs-zone-size-error 'push_new_zone))
 
       (emit size-str os) ;; write size str
@@ -2092,7 +1839,7 @@
       (emit (xtc:codegen:ssa-temp "zone" "%mzone*")
             " = call ptr @llvm_zone_create(i64 " (car size) ")\n" os)
       (emit "call void @llvm_push_zone_stack(ptr " (car (xtc:codegen:ssa-temp)) ")\n" os)
-      (xtc:codegen:ssa-temp "zone_ptr" (car (xtc:codegen:ssa-temp "zone")) "i8*")
+      (xtc:codegen:ssa-temp "zone_ptr" (car (xtc:codegen:ssa-temp "zone")) *xtc:codegen:ptr*)
       (emit "store ptr " (car (xtc:codegen:ssa-temp "zone_ptr")) ", ptr %_zonei8Ptr\n" os)
 
       (let ((zone (xtc:codegen:ssa-temp "zone")))
@@ -2106,9 +1853,9 @@
            (zone (xtc:codegen:ssa-temp)))
       (emit zone-str os)
       (emit "call void @llvm_push_zone_stack(ptr " (car zone) ")\n" os)
-      (xtc:codegen:ssa-temp "zone_ptr" (car zone) "i8*")
+      (xtc:codegen:ssa-temp "zone_ptr" (car zone) *xtc:codegen:ptr*)
       (emit "store ptr " (car (xtc:codegen:ssa-temp "zone_ptr")) ", ptr %_zonei8Ptr\n" os)
-      (xtc:codegen:ssa-temp "voidmark" (xtc:codegen:get-type-str *xtc:codegen:void*))
+      (xtc:codegen:ssa-temp "voidmark" *xtc:codegen:void*)
       (xtc:codegen:strip-space os))))
 
 (define xtc:codegen:compile:create_zone
@@ -2117,7 +1864,7 @@
            (size-str (xtc:codegen:compiler (cadr ast) types))
            (size (xtc:codegen:ssa-temp)))
       ;;(println 'size: size)
-      (if (<> (xtc:codegen:get-type-from-str (cadr size)) *xtc:codegen:si64*)
+      (if (<> (cadr size) *xtc:codegen:si64*)
           (xtc:diagnostics:print-needs-zone-size-error 'create_zone))
       (emit size-str os) ;; write size str
       (emit (xtc:codegen:ssa-temp "ret" "%mzone*")
@@ -2129,7 +1876,7 @@
     (let* ((os (xtc:emit:new-buffer)))
       (emit (xtc:codegen:ssa-temp "oldzone" "%mzone*") " = call ptr @llvm_pop_zone_stack()\n" os)
       (emit (xtc:codegen:ssa-temp "newzone" "%mzone") " = call ptr @llvm_peek_zone_stack()\n" os)
-      (xtc:codegen:ssa-temp "zone_ptr" (car (xtc:codegen:ssa-temp "newzone")) "i8*")
+      (xtc:codegen:ssa-temp "zone_ptr" (car (xtc:codegen:ssa-temp "newzone")) *xtc:codegen:ptr*)
       (emit "store ptr " (car (xtc:codegen:ssa-temp "zone_ptr")) ", ptr %_zonei8Ptr\n" os)
       (let ((zone (xtc:codegen:ssa-temp "oldzone")))
         (xtc:codegen:ssa-temp "ret" (car zone) (cadr zone)))
@@ -2140,7 +1887,7 @@
     ;; (println 'apply-closure ast 'ts: types 'symstack: *xtc:codegen:sym-name-stack*)
     ;; (if ftype-provided? (println 'ftype: (car args)))
     (let* ((functiontype (if ftype-provided?
-                             (cdr (xtc:codegen:get-type-from-str (cadar (car args))))
+                             (cdr (cadar (car args)))
                              (if (and (assq (ast:call-head ast) types)
                                       (xtc:codegen:closure? (cdr (assq (ast:call-head ast) types)))
                                       (= 2 (xtc:codegen:get-ptr-depth (cdr (assq (ast:call-head ast) types)))))
@@ -2151,8 +1898,7 @@
            ;;(recursive-call (if (eq? (ast:call-head ast) (car *xtc:codegen:sym-name-stack*)) #t #f))
            (recursive-call (if (member (ast:call-head ast) *xtc:codegen:sym-name-stack*) #t #f))
            (os (xtc:emit:new-buffer))
-           (ftype (xtc:codegen:make-function-str functiontype #t))
-           (clstype (string-append "{i8*, i8*, " ftype "*}*"))
+           (clstype (cons (+ *xtc:codegen:closure* *xtc:codegen:pointer*) functiontype))
            (vars (map (lambda (arg hint)
                         (emit (xtc:codegen:compiler arg types hint) os)
                         (xtc:codegen:ssa-temp))
@@ -2165,7 +1911,7 @@
           (begin (emit (xtc:codegen:ssa-temp "val" clstype)
                        " = load ptr, ptr " (caar (car args)) "\n" os)
                  (set! v (car (xtc:codegen:ssa-temp "val"))))
-          (begin (emit (xtc:codegen:ssa-temp "vval" (string-append clstype "*"))
+          (begin (emit (xtc:codegen:ssa-temp "vval" (xtc:codegen:add-ptr-depth clstype))
                        " = load ptr, ptr %"
                        (symbol->string (ast:call-head ast)) "Ptr\n" os)
                  (emit (xtc:codegen:ssa-temp "val" clstype)
@@ -2175,22 +1921,22 @@
                            " = getelementptr " (xtc:codegen:ir-pointee clstype) ", ptr " v ", i32 0, i32 2\n") os)
       (emit (string-append (xtc:codegen:ssa-temp "ePtr" clstype) " = getelementptr "
                            (xtc:codegen:ir-pointee clstype) ", ptr " v ", i32 0, i32 1\n") os)
-      (emit (string-append (xtc:codegen:ssa-temp "f" (string-append ftype "*"))
+      (emit (string-append (xtc:codegen:ssa-temp "f" *xtc:codegen:ptr*)
                            " = load ptr, ptr " (car (xtc:codegen:ssa-temp "fPtr")) "\n") os)
-      (emit (string-append (xtc:codegen:ssa-temp "e" "i8*")
+      (emit (string-append (xtc:codegen:ssa-temp "e" *xtc:codegen:ptr*)
                            " = load ptr, ptr " (car (xtc:codegen:ssa-temp "ePtr")) "\n") os)
 
       (emit (xtc:codegen:ssa-temp "zone" "%mzone*") " = load ptr, ptr %_zonei8Ptr\n"
             os)
-      (xtc:codegen:ssa-temp "z" (car (xtc:codegen:ssa-temp "zone")) "i8*")
+      (xtc:codegen:ssa-temp "z" (car (xtc:codegen:ssa-temp "zone")) *xtc:codegen:ptr*)
       (define zone (car (xtc:codegen:ssa-temp)))
       (emit (string-append (if (xtc:codegen:void? (car functiontype))
-                               (begin (xtc:codegen:ssa-temp "result" "void") "")
-                               (string-append (xtc:codegen:ssa-temp "result" (xtc:codegen:get-type-str (car functiontype))) " = "))
+                               (begin (xtc:codegen:ssa-temp "result" *xtc:codegen:void*) "")
+                               (string-append (xtc:codegen:ssa-temp "result" (car functiontype)) " = "))
                            (if recursive-call "tail " "")
                            ;;"tail call fastcc "
                            "call fastcc "
-                           (xtc:codegen:get-ir-type (car functiontype)) " "
+                           (xtc:codegen:ir-type (car functiontype)) " "
                            (car (xtc:codegen:ssa-temp "f")) "(ptr " zone ", ptr "
                            (car (xtc:codegen:ssa-temp "e"))
                            (apply string-append (map (lambda (var)
@@ -2213,8 +1959,9 @@
            (cmp (string-append "%cmp" (number->string loop-num)))
            (after (string-append "%after" (number->string  loop-num)))
            (iterator (string-append "%" (symbol->string (caar ast)))) ; "Loop" (number->string loop-num)))
-           (iterator-type (xtc:codegen:get-type-str (cdr (assq (caar ast) types))))
-           (startstr (xtc:codegen:compiler (cadar ast) types (xtc:codegen:get-type-from-str iterator-type)))
+           (iterator-type (cdr (assq (caar ast) types)))
+           (iterator-ir (xtc:codegen:ir-type iterator-type))
+           (startstr (xtc:codegen:compiler (cadar ast) types iterator-type))
            (start (xtc:codegen:ssa-temp))
            (start-value? (> (length (car ast)) 2))
            (numstr (xtc:codegen:compiler (if start-value?
@@ -2230,35 +1977,35 @@
       (if start-value? (emit startstr os))
 
       (if (not (equal? (cdr (assq (caar ast) types))
-                       (xtc:codegen:get-type-from-str (cadr num))))
+                       (cadr num)))
 
           ;; (log-error 'Compiler 'Error: 'type 'conflict 'in 'dotimes: iterator-type (cadr num) ': (car ast))
           (xtc:diagnostics:print-type-mismatch-error iterator-type (cadr num) (car ast)))
 
       (if (and start-value?
                (not (equal? (cdr (assq (caar ast) types))
-                            (xtc:codegen:get-type-from-str (cadr start)))))
+                            (cadr start))))
           (xtc:diagnostics:print-type-mismatch-error iterator-type (cadr num) (car ast)))
 
       (if start-value?
           (emit (string-append "store " (xtc:codegen:ir-type (cadr start)) " " (car start) ", "
                                "ptr " iterator "Ptr\n") os)
-          (emit (string-append "store " iterator-type (if (xtc:codegen:fixed-point? (cadr num))
-                                                          " 0, "
-                                                          " 0.0, ")
+          (emit (string-append "store " iterator-ir (if (xtc:codegen:fixed-point? (cadr num))
+                                                        " 0, "
+                                                        " 0.0, ")
                                "ptr " iterator "Ptr\n") os))
 
       (emit (xtc:codegen:ssa-temp "val" iterator-type)
-            " = load " iterator-type ", ptr " iterator "Ptr\n" os)
+            " = load " iterator-ir ", ptr " iterator "Ptr\n" os)
 
       (emit (xtc:codegen:ssa-temp "num" (cadr num))
             (if (xtc:codegen:fixed-point? (cadr num))
                 " = add "
                 " = fadd ")
-            iterator-type " " (car num) ", "
+            iterator-ir " " (car num) ", "
             (car (xtc:codegen:ssa-temp "val")) "\n" os)
 
-      (emit (xtc:codegen:ssa-temp "comp" "i1") " = "
+      (emit (xtc:codegen:ssa-temp "comp" *xtc:codegen:i1*) " = "
             (if (xtc:codegen:fixed-point? (cadr num))
                 "icmp ult "
                 "fcmp ult ")
@@ -2274,27 +2021,27 @@
       (emit  "\n" loop-label "\n" os)
       (emit bodystr os)
       (emit (string-append "%loop_cnt" (number->string loop-num)
-                           " = load " iterator-type ", ptr " iterator "Ptr\n") os)
+                           " = load " iterator-ir ", ptr " iterator "Ptr\n") os)
       (emit (string-append "%next" (number->string loop-num)
                            (if (xtc:codegen:fixed-point? (cadr num))
                                " = add "
                                " = fadd ")
-                           iterator-type " %loop_cnt" (number->string loop-num)
+                           iterator-ir " %loop_cnt" (number->string loop-num)
                            (if (xtc:codegen:fixed-point? (cadr num))
                                ", 1\n"
                                ", 1.0\n"))
             os)
-      (emit (string-append "store " iterator-type " %next" (number->string loop-num)
+      (emit (string-append "store " iterator-ir " %next" (number->string loop-num)
                            ", ptr " iterator "Ptr\n") os)
       (emit (string-append cmp " = "
                            (if (xtc:codegen:fixed-point? (cadr num))
                                "icmp ult "
                                "fcmp ult ")
-                           (cadr num) " "
+                           (xtc:codegen:ir-type (cadr num)) " "
                            "%next" (number->string loop-num) ", " (car num) "\n") os)
       (emit  "br i1 " cmp ", label " loop ", label " after "\n" os)
       (emit  "\n" after-label "\n" os)
-      (xtc:codegen:ssa-temp "voidmark" (xtc:codegen:get-type-str *xtc:codegen:void*))
+      (xtc:codegen:ssa-temp "voidmark" *xtc:codegen:void*)
       (xtc:codegen:strip-space os))))
 
 
@@ -2321,7 +2068,7 @@
       (emit (xtc:codegen:compiler (cdr ast) types) os)
       (emit "br label " test "\n" os)
       (emit  "\nafter" loop-num-string ":\n" os)
-      (xtc:codegen:ssa-temp "voidmark" (xtc:codegen:get-type-str *xtc:codegen:void*))
+      (xtc:codegen:ssa-temp "voidmark" *xtc:codegen:void*)
       ;; (println 'output 'string:) (println os)
       (xtc:codegen:strip-space os))))
 
@@ -2341,7 +2088,7 @@
                    (xtc:codegen:compiler (ast:set!-expr ast) types t)
                    (xtc:codegen:compiler (ast:set!-expr ast) types)))
            (vv (xtc:codegen:ssa-temp))
-           (type (xtc:codegen:get-type-from-str (cadr vv))))
+           (type (cadr vv)))
       (emit "; do set!\n" os)
       (emit s2 os)
       (if global? ;; (xtc:cache:globalvar-exists? (symbol->string (ast:set!-var ast))) ;; are we are setting a global variable?
@@ -2365,7 +2112,7 @@
                           (let ((res (cons (xtc:codegen:compiler x types (if tt tt t))
                                            (xtc:codegen:ssa-temp))))
                             (if (and (not tt) (not t))
-                                (set! tt (xtc:codegen:get-type-from-str (cadr (xtc:codegen:ssa-temp)))))
+                                (set! tt (cadr (xtc:codegen:ssa-temp))))
                             res))
                         (cdr ast)
                         (if (and (not (null? hint?))
@@ -2375,7 +2122,7 @@
                             (make-list (length (cdr ast)) (caddr (car hint?)))
                             (make-list (length (cdr ast)) #f))))
              (num-elts (length elts))
-             (fullt (string-append "[" (number->string num-elts) " x " (cadr (cdar elts)) "]")))
+             (fullt (list *xtc:codegen:array* num-elts (cadr (cdar elts)))))
         (emit "; stack alloc array literal")
         (emit (caar elts) os)
         (emit (xtc:codegen:ssa-temp "arrayl" fullt) " = insertvalue " (xtc:codegen:ir-type fullt) " undef, " (xtc:codegen:ir-type (cadr (cdar elts))) " " (car (cdar elts)) ", 0\n" os)
@@ -2398,13 +2145,13 @@
            (idx (xtc:codegen:ssa-temp))
            (var-str (xtc:codegen:compiler (cadr ast) types))
            (var (xtc:codegen:ssa-temp))
-           (ttype (xtc:codegen:get-type-from-str (cadr var)))
+           (ttype (cadr var))
            (tt '()))
       ;; type tests
       (if (not (xtc:codegen:array? ttype))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr var) "invalid array type" ast))
-      (if (not (xtc:codegen:fixed-point? (xtc:codegen:get-type-from-str (cadr idx))))
-          (xtc:diagnostics:print-bad-type-error-with-ast (xtc:codegen:get-type-str t) "array index must be an integer" ast))
+      (if (not (xtc:codegen:fixed-point? (cadr idx)))
+          (xtc:diagnostics:print-bad-type-error-with-ast (cadr idx) "array index must be an integer" ast))
       (if (and (integer? (caddr ast)) (> (+ 1 (caddr ast)) (cadr ttype)))
           (xtc:diagnostics:print-index-oob-error 'array ast))
       (if (and (not (xtc:codegen:pointer? ttype))
@@ -2415,12 +2162,12 @@
       (emit "; array ref\n" os)
       (if (not (xtc:codegen:pointer? ttype)) ;; must be an array if we're not a pointer
           ;; (log-error 'Compiler 'Error: 'array-ref 'must 'take 'a 'pointer 'to 'an 'array 'not (cadr var))
-          (emit (string-append (xtc:codegen:ssa-temp "val" (xtc:codegen:get-type-str (caddr ttype))) " = extractvalue "
+          (emit (string-append (xtc:codegen:ssa-temp "val" (caddr ttype)) " = extractvalue "
                                (xtc:codegen:ir-type (cadr var)) " " (car var) ", " (car idx) "\n") os)
-          (begin (emit (string-append (xtc:codegen:ssa-temp "_val" (string-append (xtc:codegen:get-type-str (caddr ttype)) "*"))
+          (begin (emit (string-append (xtc:codegen:ssa-temp "_val" (xtc:codegen:add-ptr-depth (caddr ttype)))
                                       " = getelementptr " (xtc:codegen:ir-pointee (cadr var)) ", " (xtc:codegen:ir-type (cadr var)) " " (car var)
                                       ", i32 0, " (xtc:codegen:ir-type (cadr idx)) " " (car idx) "\n") os)
-                 (set! tt (xtc:codegen:get-type-str (caddr ttype)))
+                 (set! tt (caddr ttype))
                  (emit (xtc:codegen:ssa-temp "val" tt) " = load " (xtc:codegen:ir-type tt) ", ptr " (car (xtc:codegen:ssa-temp "_val")) "\n" os)))
       (xtc:codegen:strip-space os))))
 
@@ -2432,13 +2179,13 @@
            (idx (xtc:codegen:ssa-temp))
            (var-str (xtc:codegen:compiler (cadr ast) types))
            (var (xtc:codegen:ssa-temp))
-           (ttype (xtc:codegen:get-type-from-str (cadr var))))
+           (ttype (cadr var)))
       ;; type tests
       (if (not (xtc:codegen:array? ttype))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr var) "invalid array type" ast))
       (if (> (xtc:codegen:get-ptr-depth ttype) 1)
           (xtc:diagnostics:print-compiler-error "pointer depth too great for array-set!" ast))
-      (if (not (xtc:codegen:fixed-point? (xtc:codegen:get-type-from-str (cadr idx))))
+      (if (not (xtc:codegen:fixed-point? (cadr idx)))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr idx) "index must be an integer" ast))
       (if (and (integer? (caddr ast)) (> (+ 1 (caddr ast)) (cadr ttype)))
           (xtc:diagnostics:print-index-oob-error 'array ast))
@@ -2446,8 +2193,8 @@
       (emit var-str os)
       (emit "; array ref\n" os)
       (if (not (xtc:codegen:pointer? ttype)) ;; must be an array if we're not a pointer
-          (xtc:diagnostics:print-bad-type-error-with-ast (cadr ttype) "array-ref-ptr must take a pointer to an array" ast)
-          (emit (string-append (xtc:codegen:ssa-temp "val" (string-append (xtc:codegen:get-type-str (caddr ttype)) "*"))
+          (xtc:diagnostics:print-bad-type-error-with-ast ttype "array-ref-ptr must take a pointer to an array" ast)
+          (emit (string-append (xtc:codegen:ssa-temp "val" (xtc:codegen:add-ptr-depth (caddr ttype)))
                                " = getelementptr " (xtc:codegen:ir-pointee (cadr var)) ", " (xtc:codegen:ir-type (cadr var)) " " (car var)
                                ", i32 0, " (xtc:codegen:ir-type (cadr idx)) " " (car idx) "\n") os))
       (xtc:codegen:strip-space os))))
@@ -2460,7 +2207,7 @@
            (idx (xtc:codegen:ssa-temp))
            (var-str (xtc:codegen:compiler (cadr ast) types))
            (var (xtc:codegen:ssa-temp))
-           (ttype (xtc:codegen:get-type-from-str (cadr var)))
+           (ttype (cadr var))
            (val-str (xtc:codegen:compiler (cadddr ast) types
                                           (if (xtc:codegen:array? ttype)
                                               (caddr ttype)
@@ -2471,12 +2218,12 @@
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr var) "invalid array type" ast))
       (if (> (xtc:codegen:get-ptr-depth ttype) 1)
           (xtc:diagnostics:print-compiler-error "pointer depth too great for aset!" ast))
-      (if (not (xtc:codegen:fixed-point? (xtc:codegen:get-type-from-str (cadr idx))))
+      (if (not (xtc:codegen:fixed-point? (cadr idx)))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr idx) "index must be an integer" ast))
-      (if (not (equal? (xtc:codegen:get-type-from-str (cadr val)) ;(xtc:codegen:get-type-from-str (cadr var))
+      (if (not (equal? (cadr val)
                        (if (xtc:codegen:array? ttype)
                            (caddr ttype)
-                           (xtc:codegen:strip-ptr-depth (xtc:codegen:get-type-from-str (cadr var))))))
+                           (xtc:codegen:strip-ptr-depth (cadr var)))))
           (xtc:diagnostics:print-type-mismatch-error (cadr val) (cadr var) (car ast)))
       (if (and (integer? (caddr ast)) (> (+ 1 (caddr ast)) (cadr ttype)))
           (xtc:diagnostics:print-index-oob-error 'array ast))
@@ -2486,8 +2233,8 @@
       (emit val-str os)
       (emit "; set array\n" os)
       (if (not (xtc:codegen:pointer? ttype)) ;; must be an array if we're not a pointer
-          (xtc:diagnostics:print-bad-type-error-with-ast (cadr ttype) "aset! must take a pointer to an array" ast)
-          (begin (emit (xtc:codegen:ssa-temp "val" (string-append (xtc:codegen:get-type-str (caddr ttype)) "*"))
+          (xtc:diagnostics:print-bad-type-error-with-ast ttype "aset! must take a pointer to an array" ast)
+          (begin (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:add-ptr-depth (caddr ttype)))
                        " = getelementptr " (xtc:codegen:ir-pointee (cadr var)) ", " (xtc:codegen:ir-type (cadr var)) " " (car var)
                        ", i32 0, " (xtc:codegen:ir-type (cadr idx)) " " (car idx) "\n" os)
                  (emit "store " (xtc:codegen:ir-type (cadr val)) " " (car val) ", "
@@ -2503,22 +2250,22 @@
            (idx (xtc:codegen:ssa-temp))
            (var-str (xtc:codegen:compiler (cadr ast) types))
            (var (xtc:codegen:ssa-temp))
-           (ttype (xtc:codegen:get-type-from-str (cadr var)))
+           (ttype (cadr var))
            (tt '()))
       ;; type tests
       (if (not (xtc:codegen:pointer? ttype))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr var) "array must take a pointer to an array" ast))
-      (if (not (xtc:codegen:fixed-point? (xtc:codegen:get-type-from-str (cadr idx))))
+      (if (not (xtc:codegen:fixed-point? (cadr idx)))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr idx) "index must be an integer" ast))
       (emit index-str os)
       (emit var-str os)
       (emit "; pointer ref\n" os)
       (if (not (xtc:codegen:pointer? ttype)) ;; must be an array if we're not a pointer
-          (emit (string-append (xtc:codegen:ssa-temp "val" (xtc:codegen:get-type-str (caddr ttype))) " = extractvalue "
+          (emit (string-append (xtc:codegen:ssa-temp "val" (caddr ttype)) " = extractvalue "
                                (xtc:codegen:ir-type (cadr var)) " " (car var) ", " (car idx) "\n") os)
           (begin (emit (string-append (xtc:codegen:ssa-temp "val" (cadr var)) " = getelementptr "
                                       (xtc:codegen:ir-pointee (cadr var)) ", " (xtc:codegen:ir-type (cadr var)) " " (car var) ", " (xtc:codegen:ir-type (cadr idx)) " " (car idx) "\n") os)
-                 (set! tt (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (xtc:codegen:get-type-from-str (cadr var)))))))
+                 (set! tt (xtc:codegen:strip-ptr-depth (cadr var)))))
       (if (xtc:codegen:pointer? ttype)
           (emit (string-append (xtc:codegen:ssa-temp "val" tt) " = load " (xtc:codegen:ir-type tt) ", ptr "
                                (car (xtc:codegen:ssa-temp 1)) "\n") os))
@@ -2532,14 +2279,14 @@
            (idx (xtc:codegen:ssa-temp))
            (var-str (xtc:codegen:compiler (cadr ast) types))
            (var (xtc:codegen:ssa-temp))
-           (ttype (xtc:codegen:get-type-from-str (cadr var))))
+           (ttype (cadr var)))
       ;; type tests
       (if (not (xtc:codegen:pointer? ttype))
           (xtc:diagnostics:print-bad-type-error-with-ast ttype "must be a pointer" ast))
       (if (and (= 1 (xtc:codegen:get-ptr-depth ttype))
                (or (xtc:codegen:closure? ttype)))
           (xtc:diagnostics:print-bad-type-error-with-ast ttype "must be a pointer" ast))
-      (if (not (xtc:codegen:fixed-point? (xtc:codegen:get-type-from-str (cadr idx))))
+      (if (not (xtc:codegen:fixed-point? (cadr idx)))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr idx) "index must be an integer" ast))
       (emit index-str os)
       (emit var-str os)
@@ -2558,15 +2305,15 @@
            (idx (xtc:codegen:ssa-temp))
            (var-str (xtc:codegen:compiler (cadr ast) types))
            (var (xtc:codegen:ssa-temp))
-           (ttype (xtc:codegen:get-type-from-str (cadr var)))
+           (ttype (cadr var))
            (val-str (xtc:codegen:compiler (cadddr ast) types
                                           (xtc:codegen:strip-ptr-depth ttype)))
            (val (xtc:codegen:ssa-temp)))
       ;; type tests
       (if (not (xtc:codegen:pointer? ttype))
           (xtc:diagnostics:print-bad-type-error-with-ast ttype "must be a pointer" ast))
-      (if (not (xtc:codegen:fixed-point? (xtc:codegen:get-type-from-str (cadr idx))))
-          (xtc:diagnostics:print-bad-type-error-with-ast (xtc:codegen:get-type-from-str (cadr idx))  "index must be an integer" ast))
+      (if (not (xtc:codegen:fixed-point? (cadr idx)))
+          (xtc:diagnostics:print-bad-type-error-with-ast (cadr idx)  "index must be an integer" ast))
       ;; (if (and (= 1 (xtc:codegen:get-ptr-depth ttype))
       ;;          (or (xtc:codegen:closure? ttype)
       ;;              (xtc:codegen:array? ttype)
@@ -2577,11 +2324,11 @@
       ;;             (xtc:diagnostics:print-bad-type-error-with-ast (cadr var) (string-append "cannot be an array type, maybe you want " (cadr var) "*") ast)
       ;;             (xtc:diagnostics:print-bad-type-error-with-ast (cadr var) (string-append "cannot be a closure type, maybe you want " (cadr var) "*") ast))))
 
-      (if (not (equal? (xtc:codegen:get-type-from-str (cadr val))
-                       (xtc:codegen:strip-ptr-depth (xtc:codegen:get-type-from-str (cadr var)))))
+      (if (not (equal? (cadr val)
+                       (xtc:codegen:strip-ptr-depth (cadr var))))
           (xtc:diagnostics:print-type-mismatch-error
            (cadr val)
-           (xtc:codegen:strip-ptr-depth (xtc:codegen:get-type-from-str (cadr var))) (car ast)))
+           (xtc:codegen:strip-ptr-depth (cadr var)) (car ast)))
       ;; type tests done
       (emit index-str os)
       (emit var-str os)
@@ -2605,7 +2352,7 @@
                           (let ((res (cons (xtc:codegen:compiler x types (if tt tt t))
                                            (xtc:codegen:ssa-temp))))
                             (if (and (not tt) (not t))
-                                (set! tt (xtc:codegen:get-type-from-str (cadr (xtc:codegen:ssa-temp)))))
+                                (set! tt (cadr (xtc:codegen:ssa-temp))))
                             res))
                         (cdr ast)
                         (if (and (not (null? hint?))
@@ -2615,7 +2362,7 @@
                             (make-list (length (cdr ast)) (caddr (car hint?)))
                             (make-list (length (cdr ast)) #f))))
              (num-elts (length elts))
-             (fullt (string-append "<" (number->string num-elts) " x " (cadr (cdar elts)) ">")))
+             (fullt (list *xtc:codegen:vector* num-elts (cadr (cdar elts)))))
         (emit "; stack alloc vector literal")
         (emit (caar elts) os)
         (emit (xtc:codegen:ssa-temp "vecl" fullt) " = insertelement " (xtc:codegen:ir-type fullt) " undef, " (xtc:codegen:ir-type (cadr (cdar elts))) " " (car (cdar elts)) ", i32 0\n" os)
@@ -2639,13 +2386,13 @@
            (idx (xtc:codegen:ssa-temp))
            (var-str (xtc:codegen:compiler (cadr ast) types))
            (var (xtc:codegen:ssa-temp))
-           (ttype (xtc:codegen:get-type-from-str (cadr var)))
+           (ttype (cadr var))
            (tt '()))
       ;; type tests
       (if (not (xtc:codegen:vector? ttype))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr var) "invalid vector type" ast))
-      (if (not (xtc:codegen:fixed-point? (xtc:codegen:get-type-from-str (cadr idx))))
-          (xtc:diagnostics:print-bad-type-error-with-ast ast 'index 'must 'be 'fixed-point 'not (cadr idx)))
+      (if (not (xtc:codegen:fixed-point? (cadr idx)))
+          (xtc:diagnostics:print-bad-type-error-with-ast (cadr idx) "index must be an integer" ast))
       (emit index-str os)
       (emit var-str os)
       (emit "; vector ref\n" os)
@@ -2655,11 +2402,11 @@
       ;; (println 'ret: (caddr ttype))
       ;; (println 'pointer: (xtc:codegen:pointer? ttype))
       (if (xtc:codegen:pointer? ttype) ;; a pointer?
-          (emit (string-append (xtc:codegen:ssa-temp "vect" (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (cadr var)))) " = load " (xtc:codegen:ir-pointee (cadr var)) ", "
+          (emit (string-append (xtc:codegen:ssa-temp "vect" (xtc:codegen:strip-ptr-depth (cadr var))) " = load " (xtc:codegen:ir-pointee (cadr var)) ", "
                                (xtc:codegen:ir-type (cadr var)) " " (car var) "\n"
-                               (xtc:codegen:ssa-temp "val" (xtc:codegen:get-type-str (caddr ttype))) " = extractelement "
+                               (xtc:codegen:ssa-temp "val" (caddr ttype)) " = extractelement "
                                (xtc:codegen:ir-type (cadr (xtc:codegen:ssa-temp "vect"))) " " (car (xtc:codegen:ssa-temp "vect")) ", " (xtc:codegen:ir-type (cadr idx)) " " (car idx) "\n") os)
-          (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:get-type-str (caddr ttype))) " = extractelement "
+          (emit (xtc:codegen:ssa-temp "val" (caddr ttype)) " = extractelement "
                 (xtc:codegen:ir-type (cadr var)) " " (car var) ", " (xtc:codegen:ir-type (cadr idx)) " " (car idx) "\n" os))
       (xtc:codegen:strip-space os))))
 
@@ -2671,7 +2418,7 @@
            (idx (xtc:codegen:ssa-temp))
            (var-str (xtc:codegen:compiler (cadr ast) types))
            (var (xtc:codegen:ssa-temp))
-           (ttype (xtc:codegen:get-type-from-str (cadr var)))
+           (ttype (cadr var))
            (val-str (xtc:codegen:compiler (cadddr ast) types (caddr ttype)))
            (val (xtc:codegen:ssa-temp)))
       ;; type tests
@@ -2685,12 +2432,12 @@
       (emit val-str os)
       (emit "; set vector\n" os)
       (if (xtc:codegen:pointer? ttype) ;; must be an array if we're not a pointer
-          (emit (xtc:codegen:ssa-temp "vect" (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth ttype))) " = load " (xtc:codegen:ir-pointee (cadr var)) ", " (xtc:codegen:ir-type (cadr var)) " " (car var) "\n"
+          (emit (xtc:codegen:ssa-temp "vect" (xtc:codegen:strip-ptr-depth ttype)) " = load " (xtc:codegen:ir-pointee (cadr var)) ", " (xtc:codegen:ir-type (cadr var)) " " (car var) "\n"
                 (xtc:codegen:ssa-temp "vect2" (cadr (xtc:codegen:ssa-temp "vect"))) " = insertelement " (xtc:codegen:ir-type (cadr (xtc:codegen:ssa-temp "vect"))) " " (car (xtc:codegen:ssa-temp "vect"))
                 ", " (xtc:codegen:ir-type (cadr val)) " " (car val) ", " (xtc:codegen:ir-type (cadr idx)) " " (car idx) "\n"
                 "store " (xtc:codegen:ir-type (cadr (xtc:codegen:ssa-temp "vect2"))) " " (car (xtc:codegen:ssa-temp "vect2")) ", " (xtc:codegen:ir-type (cadr var)) " " (car var) "\n" os)
           (xtc:diagnostics:print-bad-type-error-with-ast ttype "vset! needs to be a pointer to a vector" ast))
-      (xtc:codegen:ssa-temp "voidmark" (xtc:codegen:get-type-str *xtc:codegen:void*))
+      (xtc:codegen:ssa-temp "voidmark" *xtc:codegen:void*)
       (xtc:codegen:strip-space os))))
 
 ;;
@@ -2717,10 +2464,10 @@
            (index-str (xtc:codegen:compiler (caddr ast) types *xtc:codegen:si32*)) ;; i32
            (a-str (xtc:codegen:compiler (cadr ast) types))
            (aval (xtc:codegen:ssa-temp))
-           (_at (xtc:codegen:get-type-from-str (cadr aval)))
+           (_at (cadr aval))
            (b-str (xtc:codegen:compiler (caddr ast) types))
            (bval (xtc:codegen:ssa-temp))
-           (_bt (xtc:codegen:get-type-from-str (cadr bval)))
+           (_bt (cadr bval))
            (args (cdddr ast)))
       ;; type tests
       (if (and (number? _bt) (<> _bt 108))
@@ -2738,16 +2485,16 @@
       (emit b-str os)
       ;; dereference any vector pointers
       (if (xtc:codegen:pointer? (cadr aval))
-          (begin (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (cadr aval)))) " = load " (xtc:codegen:ir-pointee (cadr aval)) ", " (xtc:codegen:ir-type (cadr aval)) " " (car aval) "\n" os)
+          (begin (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:strip-ptr-depth (cadr aval))) " = load " (xtc:codegen:ir-pointee (cadr aval)) ", " (xtc:codegen:ir-type (cadr aval)) " " (car aval) "\n" os)
                  (set! aval (xtc:codegen:ssa-temp))))
       (if (and (list? _bt)
                (xtc:codegen:pointer? (cadr bval)))
-          (begin (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (cadr bval)))) " = load " (xtc:codegen:ir-pointee (cadr bval)) ", " (xtc:codegen:ir-type (cadr bval)) " " (car bval) "\n" os)
+          (begin (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:strip-ptr-depth (cadr bval))) " = load " (xtc:codegen:ir-pointee (cadr bval)) ", " (xtc:codegen:ir-type (cadr bval)) " " (car bval) "\n" os)
                  (set! bval (xtc:codegen:ssa-temp))))
-      (emit (xtc:codegen:ssa-temp "vect" (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth _at)))
+      (emit (xtc:codegen:ssa-temp "vect" (xtc:codegen:strip-ptr-depth _at))
             " = shufflevector "
             (xtc:codegen:ir-type (cadr aval)) " " (car aval) ", "
-            (cadr aval) " " (if (number? _bt) "undef" (car bval)) ", "
+            (xtc:codegen:ir-type (cadr aval)) " " (if (number? _bt) "undef" (car bval)) ", "
             (string-append "<" (number->string (cadr _at)) " x i32> <i32 " (number->string (car args))
                            (apply string-append (map (lambda (a) (string-append ", i32 " (number->string a)))
                                                      (cdr args)))
@@ -2761,7 +2508,7 @@
               (and (not (xtc:codegen:array? (cdr t)))
                    (not (xtc:codegen:vector? (cdr t)))))
           (xtc:diagnostics:print-compiler-error "num-of-elts must take a variable of array or vector type not: " (cdr ast)))
-      (xtc:codegen:ssa-temp (number->string (cadr (cdr t))) "i64")
+      (xtc:codegen:ssa-temp (number->string (cadr (cdr t))) *xtc:codegen:si64*)
       "")))
 
 ;; returns the size of the object (first argument)
@@ -2777,8 +2524,8 @@
       (if (not (integer? d))
           (xtc:diagnostics:print-compiler-error "second argument to obj-size must be an integer number of dereferences"))
       (if (= d 0)
-          (xtc:codegen:ssa-temp (number->string (xtc:codegen:get-type-size (cdr t))) "i64")
-          (xtc:codegen:ssa-temp (number->string (xtc:codegen:get-type-size (xtc:codegen:strip-ptr-depth (cdr t) d))) "i64"))
+          (xtc:codegen:ssa-temp (number->string (xtc:codegen:get-type-size (cdr t))) *xtc:codegen:si64*)
+          (xtc:codegen:ssa-temp (number->string (xtc:codegen:get-type-size (xtc:codegen:strip-ptr-depth (cdr t) d))) *xtc:codegen:si64*))
       "")))
 
 (define xtc:codegen:compiler:ref
@@ -2788,7 +2535,7 @@
           (xtc:diagnostics:print-compiler-error "single argument to ref must be a valid variable"))
       (xtc:codegen:ssa-temp (string-append (symbol->string (cadr ast)) "Ptr")
                             (string-append "%" (symbol->string (cadr ast)) "Ptr")
-                            (xtc:codegen:get-type-str (xtc:codegen:add-ptr-depth (cdr t))))
+                            (xtc:codegen:add-ptr-depth (cdr t)))
       "")))
 
 (define xtc:codegen:compiler:zone-alloc-without-size
@@ -2798,11 +2545,11 @@
           ((t (xtc:codegen:strip-ptr-depth (car hint?))))
         (emit (xtc:codegen:ssa-temp "zone" "%mzone*") " = load ptr, ptr %_zonei8Ptr\n"
               os)
-        (emit (xtc:codegen:ssa-temp "dat" "i8*") " = call ptr @llvm_zone_malloc(ptr " (car (xtc:codegen:ssa-temp "zone")) ", "
+        (emit (xtc:codegen:ssa-temp "dat" *xtc:codegen:ptr*) " = call ptr @llvm_zone_malloc(ptr " (car (xtc:codegen:ssa-temp "zone")) ", "
               *xtc:codegen:size_t_str* " " (number->string (xtc:codegen:get-type-size t)) ")\n" os)
         (emit "call ptr @memset(ptr " (car (xtc:codegen:ssa-temp "dat")) ", i32 0, "
               *xtc:codegen:size_t_str* " " (number->string (xtc:codegen:get-type-size t)) ")\n" os)
-        (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp "dat")) (string-append (xtc:codegen:get-type-str t) "*"))
+        (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp "dat")) (xtc:codegen:add-ptr-depth t))
         (xtc:codegen:strip-space os)))))
 
 
@@ -2811,7 +2558,7 @@
     (let* ((os (xtc:emit:new-buffer)))
       (let* ((idx-str (xtc:codegen:compiler (cadr ast) types))
              (idx (xtc:codegen:ssa-temp))
-             (t (xtc:codegen:get-type-from-str (cadr idx)))
+             (t (cadr idx))
              (tt (xtc:codegen:strip-ptr-depth (car hint?)))
              (typesize (number->string (xtc:codegen:get-type-size tt))))
         ;;(xtc:codegen:convert-from-pretty-types (car hint?)))))
@@ -2819,22 +2566,22 @@
         ;;       (xtc:codegen:strip-ptr-depth (xtc:codegen:convert-from-pretty-types (car hint?)))
         ;;       (xtc:codegen:convert-from-pretty-types (caddr ast)))))
         (if (not (xtc:codegen:fixed-point? t))
-            (xtc:diagnostics:print-bad-type-error-with-ast (xtc:codegen:get-type-str t) "alloc size must be an integer" ast))
+            (xtc:diagnostics:print-bad-type-error-with-ast t "alloc size must be an integer" ast))
         (emit idx-str os)
         (if (not (member t (list *xtc:codegen:si64* *xtc:codegen:ui64*)))
-            (begin (emit (string-append (xtc:codegen:ssa-temp "tmp" "i64") " = zext " (xtc:codegen:get-type-str t) " "
+            (begin (emit (string-append (xtc:codegen:ssa-temp "tmp" *xtc:codegen:si64*) " = zext " (xtc:codegen:ir-type t) " "
                                         (car idx) " to i64\n") os)
                    (set! idx (xtc:codegen:ssa-temp))))
-        (emit (xtc:codegen:ssa-temp "zonesize" "i64") " = mul " (cadr idx) " " typesize ", " (car idx) "\n" os)
+        (emit (xtc:codegen:ssa-temp "zonesize" *xtc:codegen:si64*) " = mul " (xtc:codegen:ir-type (cadr idx)) " " typesize ", " (car idx) "\n" os)
 
         (emit (xtc:codegen:ssa-temp "zone" "%mzone*") " = load ptr, ptr %_zonei8Ptr\n"
               os)
         (emit
-         (xtc:codegen:ssa-temp "dat" "i8*") " = call ptr @llvm_zone_malloc(ptr " (car (xtc:codegen:ssa-temp "zone")) ", i64 "
+         (xtc:codegen:ssa-temp "dat" *xtc:codegen:ptr*) " = call ptr @llvm_zone_malloc(ptr " (car (xtc:codegen:ssa-temp "zone")) ", i64 "
          (car (xtc:codegen:ssa-temp "zonesize"))
          ")\n" os)
         (emit "call ptr @memset(ptr " (car (xtc:codegen:ssa-temp "dat")) ", i32 0, i64 " (car (xtc:codegen:ssa-temp "zonesize")) ")\n" os)
-        (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp "dat")) (string-append (xtc:codegen:get-type-str tt) "*"))
+        (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp "dat")) (xtc:codegen:add-ptr-depth tt))
         (xtc:codegen:strip-space os)))))
 
 
@@ -2850,9 +2597,9 @@
     (let* ((os (xtc:emit:new-buffer)))
       (let* ;;((t (xtc:codegen:convert-from-pretty-types (cadr ast))))
           ((t (xtc:codegen:strip-ptr-depth (car hint?))))
-        (emit  (xtc:codegen:ssa-temp "dat" "i8*") " = call ptr @malloc(" *xtc:codegen:size_t_str* " " (number->string (xtc:codegen:get-type-size t)) ")\n" os)
+        (emit  (xtc:codegen:ssa-temp "dat" *xtc:codegen:ptr*) " = call ptr @malloc(" *xtc:codegen:size_t_str* " " (number->string (xtc:codegen:get-type-size t)) ")\n" os)
         (emit "call ptr @memset(ptr " (car (xtc:codegen:ssa-temp "dat")) ", i32 0, " *xtc:codegen:size_t_str* " " (number->string (xtc:codegen:get-type-size t)) ")\n" os)
-        (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp "dat")) (string-append (xtc:codegen:get-type-str t) "*"))
+        (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp "dat")) (xtc:codegen:add-ptr-depth t))
         (xtc:codegen:strip-space os)))))
 
 
@@ -2861,32 +2608,32 @@
     (let* ((os (xtc:emit:new-buffer)))
       (let* ((idx-str (xtc:codegen:compiler (cadr ast) types))
              (idx (xtc:codegen:ssa-temp))
-             (t (xtc:codegen:get-type-from-str (cadr idx)))
+             (t (cadr idx))
              (tt (xtc:codegen:strip-ptr-depth (car hint?)))
              (typesize (number->string (xtc:codegen:get-type-size tt))))
         ;;(xtc:codegen:convert-from-pretty-types (car hint?)))))
         ;;(tt (xtc:codegen:convert-from-pretty-types (caddr ast))))
         (if (not (xtc:codegen:fixed-point? t))
-            (xtc:diagnostics:print-bad-type-error (xtc:codegen:get-type-str t) "alloc size must be an integer"))
+            (xtc:diagnostics:print-bad-type-error t "alloc size must be an integer"))
         (emit idx-str os)
         ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
         (if (not (member t (list *xtc:codegen:si64* *xtc:codegen:ui64*)))
-            (begin (emit (string-append (xtc:codegen:ssa-temp "tmp" "i64") " = zext " (xtc:codegen:get-type-str t) " "
+            (begin (emit (string-append (xtc:codegen:ssa-temp "tmp" *xtc:codegen:si64*) " = zext " (xtc:codegen:ir-type t) " "
                                         (car idx) " to i64\n") os)
                    (set! idx (xtc:codegen:ssa-temp))))
-        (emit (xtc:codegen:ssa-temp "zonesize" "i64") " = mul " (cadr idx) " " typesize ", " (car idx) "\n" os)
+        (emit (xtc:codegen:ssa-temp "zonesize" *xtc:codegen:si64*) " = mul " (xtc:codegen:ir-type (cadr idx)) " " typesize ", " (car idx) "\n" os)
 
         (if (string=? *xtc:codegen:size_t_str* "i32")
             (begin
-              (emit (xtc:codegen:ssa-temp "sizeb" "i32") " = trunc i64 " (car (xtc:codegen:ssa-temp "zonesize")) " to i32\n" os)
-              (emit (string-append (xtc:codegen:ssa-temp "dat" "i8*") " = call ptr @malloc(" *xtc:codegen:size_t_str* " "
+              (emit (xtc:codegen:ssa-temp "sizeb" *xtc:codegen:si32*) " = trunc i64 " (car (xtc:codegen:ssa-temp "zonesize")) " to i32\n" os)
+              (emit (string-append (xtc:codegen:ssa-temp "dat" *xtc:codegen:ptr*) " = call ptr @malloc(" *xtc:codegen:size_t_str* " "
                                    (car (xtc:codegen:ssa-temp "sizeb"))
                                    ")\n") os))
-            (emit (string-append (xtc:codegen:ssa-temp "dat" "i8*") " = call ptr @malloc(" *xtc:codegen:size_t_str* " "
+            (emit (string-append (xtc:codegen:ssa-temp "dat" *xtc:codegen:ptr*) " = call ptr @malloc(" *xtc:codegen:size_t_str* " "
                                  (car (xtc:codegen:ssa-temp "zonesize"))
                                  ")\n") os))
         (emit "call ptr @memset(ptr " (car (xtc:codegen:ssa-temp "dat")) ", i32 0, i64 " (car (xtc:codegen:ssa-temp "zonesize")) ")\n" os)
-        (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp "dat")) (string-append (xtc:codegen:get-type-str tt) "*"))
+        (xtc:codegen:ssa-temp "val" (car (xtc:codegen:ssa-temp "dat")) (xtc:codegen:add-ptr-depth tt))
         (xtc:codegen:strip-space os)))))
 
 
@@ -2902,17 +2649,17 @@
     (let* ((os (xtc:emit:new-buffer)))
       (let* ((idx-str (xtc:codegen:compiler (cadr ast) types))
              (idx (xtc:codegen:ssa-temp))
-             (t (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (car hint?)))))
+             (t (xtc:codegen:strip-ptr-depth (car hint?))))
         (emit idx-str os)
-        (emit (string-append (xtc:codegen:ssa-temp "dat" (string-append t "*")) " = alloca " (xtc:codegen:ir-type t) ", " (xtc:codegen:ir-type (cadr idx)) " " (car idx) ", align 16\n") os)
+        (emit (string-append (xtc:codegen:ssa-temp "dat" (xtc:codegen:add-ptr-depth t)) " = alloca " (xtc:codegen:ir-type t) ", " (xtc:codegen:ir-type (cadr idx)) " " (car idx) ", align 16\n") os)
         (xtc:codegen:strip-space os)))))
 
 (define xtc:codegen:compiler:stack-alloc-without-size
   (lambda (ast types hint?)
     (let* ((os (xtc:emit:new-buffer)))
       (let* ;((t (xtc:codegen:get-type-str (xtc:codegen:convert-from-pretty-types (cadr ast)))))
-          ((t (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (car hint?)))))
-        (emit (string-append (xtc:codegen:ssa-temp "dat" (string-append t "*")) " = alloca " (xtc:codegen:ir-type t) ", align 16\n") os)
+          ((t (xtc:codegen:strip-ptr-depth (car hint?))))
+        (emit (string-append (xtc:codegen:ssa-temp "dat" (xtc:codegen:add-ptr-depth t)) " = alloca " (xtc:codegen:ir-type t) ", align 16\n") os)
         (xtc:codegen:strip-space os)))))
 
 
@@ -2940,9 +2687,7 @@
                             (cdr (car hint?))
                             (make-list (length (cdr ast)) #f))))
              (num-elts (length elts))
-             (fullt (string-append "{" (caddr (car elts))
-                                   (apply string-append (map (lambda (x) (string-append ", " (caddr x))) (cdr elts)))
-                                   "}")))
+             (fullt (cons *xtc:codegen:tuple* (map caddr elts))))
         (emit "; stack alloc tuple literal")
         (emit (caar elts) os)
         (emit (xtc:codegen:ssa-temp "tuplel" fullt) " = insertvalue " (xtc:codegen:ir-type fullt) " undef, " (xtc:codegen:ir-type (cadr (cdar elts))) " " (car (cdar elts)) ", 0\n" os)
@@ -2968,10 +2713,9 @@
            (idx (xtc:codegen:ssa-temp))
            (var-str (xtc:codegen:compiler (cadr ast) types))
            (var (xtc:codegen:ssa-temp))
-           ;(atuple-type (xtc:codegen:get-type-from-str (cadr var)))
            (tuple-type (or (xtc:cache:get-namedtype-type (cadr var))
-                           (xtc:codegen:get-type-from-str (cadr var))))
-           (ttype (xtc:codegen:get-type-str tuple-type))
+                           (cadr var)))
+           (ttype tuple-type)
            (num-fields (length (cdr tuple-type)))
            ;; guard the lookup so an out-of-bounds literal index doesn't crash
            ;; here (in the let*) before the bounds check below can report it
@@ -2981,18 +2725,18 @@
                              (list-ref (cdr tuple-type) (caddr ast))
                              #f)))
       ;; type tests
-      (if (not (xtc:codegen:tuple? (xtc:codegen:get-type-from-str (cadr var))))
+      (if (not (xtc:codegen:tuple? (cadr var)))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr var) "must be a tuple" ast))
       (if (not (integer? (caddr ast)))
           (xtc:diagnostics:print-bad-type-error (caddr ast) "tref index must be an integer"))
       (if (and (integer? (caddr ast))
                (or (< (caddr ast) 0) (>= (caddr ast) num-fields)))
           (xtc:diagnostics:print-index-oob-error 'tuple ast))
-      (if (not (xtc:codegen:fixed-point? (xtc:codegen:get-type-from-str (cadr idx))))
+      (if (not (xtc:codegen:fixed-point? (cadr idx)))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr idx) "index must be an integer" ast))
       (emit var-str os)
       (emit "; tuple ref\n" os)
-      (define ttstr (xtc:codegen:get-type-str element-type))
+      (define ttstr element-type)
       ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
       ;; do a check for recursive type!
       ;; PROBABLY DON'T NEED THIS NOW WE HAVE NAMED TYPES?
@@ -3011,7 +2755,7 @@
           (if (< (xtc:codegen:get-ptr-depth tuple-type) 1)
               (emit (string-append (xtc:codegen:ssa-temp "val" ttstr) " = extractvalue "
                                    (xtc:codegen:ir-type (cadr var)) " " (car var) ", " (car idx) "\n") os)
-              (begin (emit (string-append (xtc:codegen:ssa-temp "val" (string-append ttstr "*")) " = getelementptr "
+              (begin (emit (string-append (xtc:codegen:ssa-temp "val" (xtc:codegen:add-ptr-depth ttstr)) " = getelementptr "
                                           (xtc:codegen:ir-pointee (cadr var)) ", "
                                           (xtc:codegen:ir-type (cadr var)) " " (car var) ", i64 0, i32 " (car idx) "\n") os)
                      (emit (string-append (xtc:codegen:ssa-temp "val" ttstr) " = load " (xtc:codegen:ir-type ttstr) ", ptr "
@@ -3030,8 +2774,7 @@
            (idx (xtc:codegen:ssa-temp))
            (var-str (xtc:codegen:compiler (cadr ast) types))
            (var (xtc:codegen:ssa-temp))
-           ;(tuple-type (xtc:codegen:get-type-from-str (cadr var)))
-           (tuple-type (let ((r (xtc:codegen:get-type-from-str (cadr var))))
+           (tuple-type (let ((r (cadr var)))
                          (or (xtc:cache:get-namedtype-type r) r)))
            ;(ttype (xtc:codegen:get-type-str tuple-type))
            (num-fields (length (cdr tuple-type)))
@@ -3043,18 +2786,18 @@
                              (list-ref (cdr tuple-type) (caddr ast))
                              #f)))
       ;; type tests
-      (if (not (xtc:codegen:tuple? (xtc:codegen:get-type-from-str (cadr var))))
+      (if (not (xtc:codegen:tuple? (cadr var)))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr var) "must be a tuple" ast))
       (if (not (integer? (caddr ast)))
           (xtc:diagnostics:print-bad-type-error (caddr ast) "tref index must be an integer"))
       (if (and (integer? (caddr ast))
                (or (< (caddr ast) 0) (>= (caddr ast) num-fields)))
           (xtc:diagnostics:print-index-oob-error 'tuple ast))
-      (if (not (xtc:codegen:fixed-point? (xtc:codegen:get-type-from-str (cadr idx))))
+      (if (not (xtc:codegen:fixed-point? (cadr idx)))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr idx) "index must be an integer" ast))
       (emit var-str os)
       (emit "; tuple ref\n" os)
-      (define ttstr (xtc:codegen:get-type-str element-type))
+      (define ttstr element-type)
       ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
       ;; do a check for recursive type!
       ;; PROBABLY DON'T NEED THIS NOW WE HAVE NAMED TYPES?
@@ -3070,7 +2813,7 @@
       ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
       (if (<> (xtc:codegen:get-ptr-depth tuple-type) 1)
           (xtc:diagnostics:print-bad-type-error-with-ast tuple-type "bad tuple type" ast))
-      (emit (string-append (xtc:codegen:ssa-temp "val" (string-append ttstr "*")) " = getelementptr "
+      (emit (string-append (xtc:codegen:ssa-temp "val" (xtc:codegen:add-ptr-depth ttstr)) " = getelementptr "
                            (xtc:codegen:ir-pointee (cadr var)) ", "
                            (xtc:codegen:ir-type (cadr var)) " " (car var) ", i64 0, i32 " (car idx) "\n") os)
       (xtc:codegen:strip-space os))))
@@ -3086,9 +2829,8 @@
     (let* ((os (xtc:emit:new-buffer))
            (var-str (xtc:codegen:compiler (cadr ast) types))
            (var (xtc:codegen:ssa-temp))
-           ;;(tuple-type (xtc:codegen:get-type-from-str (cadr var)))
            (tuple-type (or (xtc:cache:get-namedtype-type (cadr var))
-                           (xtc:codegen:get-type-from-str (cadr var))))
+                           (cadr var)))
            (element-type (list-ref (cdr tuple-type) (caddr ast)))
            (index-str (xtc:codegen:compiler (caddr ast) types))
            (idx (xtc:codegen:ssa-temp))
@@ -3096,9 +2838,9 @@
            (val (xtc:codegen:ssa-temp)))
       ;;(println 'var: var 'idx: idx 'val: val 'elementtype: element-type)
       ;; type tests
-      (if (not (xtc:codegen:tuple? (xtc:codegen:get-type-from-str (cadr var))))
+      (if (not (xtc:codegen:tuple? (cadr var)))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr var) "tuple must be a pointer" ast))
-      (if (not (xtc:codegen:fixed-point? (xtc:codegen:get-type-from-str (cadr idx))))
+      (if (not (xtc:codegen:fixed-point? (cadr idx)))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr idx) "index must be an integer" ast))
 
       ;; ;; check to see if we have type equivelency but not type equality
@@ -3113,11 +2855,11 @@
       (emit var-str os)
       (emit val-str os)
       (emit "; set tuple\n" os)
-      (define ttstr (xtc:codegen:get-type-str element-type))
+      (define ttstr element-type)
       ;; (println '(cadr var) (cadr var) '(car var) (car var) '(cadr val) (cadr val) '(car val) (car val) '(car idx) (car idx))
       (if (<> (xtc:codegen:get-ptr-depth tuple-type) 1)
           (xtc:diagnostics:print-bad-type-error-with-ast tuple-type "cannot set element into tuple type" ast))
-      (emit (string-append (xtc:codegen:ssa-temp "val" (string-append ttstr "*")) " = getelementptr "
+      (emit (string-append (xtc:codegen:ssa-temp "val" (xtc:codegen:add-ptr-depth ttstr)) " = getelementptr "
                            (xtc:codegen:ir-pointee (cadr var)) ", "
                            (xtc:codegen:ir-type (cadr var)) " " (car var) ", i64 0, i32 " (car idx) "\n") os)
       (emit (string-append "store " (xtc:codegen:ir-type (cadr val)) " " (car val) ", "
@@ -3153,9 +2895,9 @@
           (emit "ret void\n" os)
           (let ((type (cadr (cdr (assq (ast:ret-name ast) types)))))
             ;(println 'type: type)
-            (if (and (not (equal? (xtc:codegen:get-type-from-str (cadr (xtc:codegen:ssa-temp))) type))
+            (if (and (not (equal? (cadr (xtc:codegen:ssa-temp)) type))
                      (not (equal? (ast:ret-name ast) (ast:ret-expr ast)))) ;; this line is a weird catch for outer let??
-                (xtc:codegen:emit-bitcast "retval" val (xtc:codegen:get-type-str type) os))
+                (xtc:codegen:emit-bitcast "retval" val type os))
             (emit "ret " (xtc:codegen:ir-type (cadr (xtc:codegen:ssa-temp))) " " (car (xtc:codegen:ssa-temp)) "\n" os)))
       ;;(println 'os2: os)
       (xtc:codegen:strip-space os))))
@@ -3169,34 +2911,34 @@
                        (cons (xtc:codegen:compiler a types)
                              (xtc:codegen:ssa-temp)))
                      (cdr ast)))
-          (va (xtc:codegen:ssa-temp "val" "i32")))
+          (va (xtc:codegen:ssa-temp "val" *xtc:codegen:si32*)))
       (cond ((equal? (car ast) 'printf)
-             (if (<> (xtc:codegen:get-type-from-str (car (cdr (cdr (car args)))))
+             (if (<> (car (cdr (cdr (car args))))
                      (xtc:codegen:add-ptr-depth *xtc:codegen:si8*))
                  (xtc:diagnostics:print-bad-type-error-with-ast
-                  (xtc:codegen:get-type-from-str (car (cdr (cdr (car args)))))
+                  (car (cdr (cdr (car args))))
                   "first argument must be a format string" ast)))
             ((member (car ast) '(fprintf fscanf))
-             (if (<> (xtc:codegen:get-type-from-str (car (cdr (cdr (car args)))))
+             (if (<> (car (cdr (cdr (car args))))
                      (xtc:codegen:add-ptr-depth *xtc:codegen:si8*))
                  (xtc:diagnostics:print-bad-type-error-with-ast
-                  (xtc:codegen:get-type-from-str (car (cdr (cdr (car args)))))
+                  (car (cdr (cdr (car args))))
                   "first argument must be stdc FILE*" ast))
-             (if (<> (xtc:codegen:get-type-from-str (car (cdr (cdr (cadr args)))))
+             (if (<> (car (cdr (cdr (cadr args))))
                      (xtc:codegen:add-ptr-depth *xtc:codegen:si8*))
                  (xtc:diagnostics:print-bad-type-error-with-ast
-                  (xtc:codegen:get-type-from-str (car (cdr (cdr (cadr args)))))
+                  (car (cdr (cdr (cadr args))))
                   "second argument must be a format string" ast)))
             ((member (car ast) '(sprintf sscanf))
-             (if (<> (xtc:codegen:get-type-from-str (car (cdr (cdr (car args)))))
+             (if (<> (car (cdr (cdr (car args))))
                      (xtc:codegen:add-ptr-depth *xtc:codegen:si8*))
                  (xtc:diagnostics:print-bad-type-error-with-ast
-                  (xtc:codegen:get-type-from-str (car (cdr (cdr (car args)))))
+                  (car (cdr (cdr (car args))))
                   "first argument must be allocated memory" ast))
-             (if (<> (xtc:codegen:get-type-from-str (car (cdr (cdr (cadr args)))))
+             (if (<> (car (cdr (cdr (cadr args))))
                      (xtc:codegen:add-ptr-depth *xtc:codegen:si8*))
                  (xtc:diagnostics:print-bad-type-error-with-ast
-                  (xtc:codegen:get-type-from-str (car (cdr (cdr (cadr args)))))
+                  (car (cdr (cdr (cadr args))))
                   "second argument must be a format string" ast)))
             (else (xtc:diagnostics:print-bad-type-error "" "Bad VARARGS func!")))
       (if (equal? (car ast) 'printf)
@@ -3236,7 +2978,7 @@
                                   (car hint?)))))
              (a (xtc:codegen:compiler (cadr ast) types))
              (aval (xtc:codegen:ssa-temp))
-             (t (xtc:codegen:get-type-from-str (cadr aval)))
+             (t (cadr aval))
              (b (xtc:codegen:compiler (caddr ast) types t))
              (bval (xtc:codegen:ssa-temp))
              (os (xtc:emit:new-buffer))
@@ -3251,8 +2993,8 @@
             (xtc:diagnostics:print-type-conflict-error (cadr aval) (cadr bval) ast))
 
         (if (and (xtc:codegen:number? (cadr aval))
-                 (<> (xtc:codegen:get-type-from-str (cadr aval))
-                     (xtc:codegen:get-type-from-str (cadr bval))))
+                 (<> (cadr aval)
+                     (cadr bval)))
             (if (number? (cadr ast))
                 (set-car! (cdr aval) (cadr bval))
                 (if (number? (caddr ast))
@@ -3262,32 +3004,22 @@
         (emit a os)
         (emit b os)
         ;(println (cadr aval) '>> (cadr bval) '>> type '>> hint?)
-        ;; do llvm float constant check
-        (if (and (number? type)
-                 (= *xtc:codegen:fp32* (xtc:codegen:get-type-from-str type)))
-            (begin (if (number? (cadr ast)) (set-car! aval (llvm:convert-float (car aval))))
-                   (if (number? (caddr ast)) (set-car! bval (llvm:convert-float (car bval))))))
 
-        ;; do llvm double constant check
-        (if (and (number? type)
-                 (= *xtc:codegen:fp64* (xtc:codegen:get-type-from-str type)))
-            (begin (if (number? (cadr ast)) (set-car! aval (xtc:codegen:double-literal (cadr ast))))
-                   (if (number? (caddr ast)) (set-car! bval (xtc:codegen:double-literal (caddr ast))))))
 
         ;; dereference any vector pointers
         (if (and (xtc:codegen:pointer? (cadr aval))
                  (xtc:codegen:vector? (cadr aval)))
-            (begin (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (cadr aval)))) " = load " (xtc:codegen:ir-pointee (cadr aval)) ", " (xtc:codegen:ir-type (cadr aval)) " " (car aval) "\n" os)
+            (begin (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:strip-ptr-depth (cadr aval))) " = load " (xtc:codegen:ir-pointee (cadr aval)) ", " (xtc:codegen:ir-type (cadr aval)) " " (car aval) "\n" os)
                    (set! aval (xtc:codegen:ssa-temp))))
         (if (and (xtc:codegen:pointer? (cadr bval))
                  (xtc:codegen:vector? (cadr bval)))
-            (begin (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (cadr bval)))) " = load " (xtc:codegen:ir-pointee (cadr bval)) ", " (xtc:codegen:ir-type (cadr bval)) " " (car bval) "\n" os)
+            (begin (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:strip-ptr-depth (cadr bval))) " = load " (xtc:codegen:ir-pointee (cadr bval)) ", " (xtc:codegen:ir-type (cadr bval)) " " (car bval) "\n" os)
                    (set! bval (xtc:codegen:ssa-temp))))
         (if (and (xtc:codegen:vector? (cadr bval))
                  (xtc:codegen:pointer? type))
-            (set! type (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth type))))
+            (set! type (xtc:codegen:strip-ptr-depth type)))
 
-        (let* ((typet (xtc:codegen:get-type-from-str (cadr aval)))
+        (let* ((typet (cadr aval))
                (typetest (if (xtc:codegen:vector? typet) ;(xtc:codegen:number? typet)
                              (caddr typet)
                              typet)))
@@ -3299,10 +3031,10 @@
           ;; need this to transpose float values
           (if (or (xtc:codegen:fixed-point? typetest)
                   (xtc:codegen:pointer? typetest))
-              (emit (string-append (xtc:codegen:ssa-temp "cmp" (xtc:codegen:get-type-str typet)) " = icmp " (list-ref icmps v)
+              (emit (string-append (xtc:codegen:ssa-temp "cmp" typet) " = icmp " (list-ref icmps v)
                                    " " (xtc:codegen:ir-type type) " " (car aval)
                                    ", " (car bval) "\n") os)
-              (emit (string-append (xtc:codegen:ssa-temp "cmp" (xtc:codegen:get-type-str typet)) " = fcmp " (list-ref fcmps v)
+              (emit (string-append (xtc:codegen:ssa-temp "cmp" typet) " = fcmp " (list-ref fcmps v)
                                    " " (xtc:codegen:ir-type type) " " (car aval)
                                    ", " (car bval) "\n") os)))
         ;(println 'os: os)
@@ -3329,7 +3061,7 @@
            (os (xtc:emit:new-buffer))
            (type (if (null? type-hint)
                      (cadr aval)
-                     (xtc:codegen:get-type-str type-hint))))
+                     type-hint)))
       ;; sanity check
       (if (not (and (xtc:codegen:number? (cadr aval))
                     (xtc:codegen:number? (cadr bval))))
@@ -3338,21 +3070,21 @@
       (emit b os)
       ;(print (car aval) '>> (car bval) '>> type)
       ;; do llvm float constant check
-      (if (= *xtc:codegen:fp32* (xtc:codegen:get-type-from-str type))
+      (if (= *xtc:codegen:fp32* type)
           (begin (if (number? (cadr ast)) (set-car! aval (llvm:convert-float (car aval))))
                  (if (number? (caddr ast)) (set-car! bval (llvm:convert-float (car bval))))))
       ;; do llvm double constant check
-      (if (= *xtc:codegen:fp64* (xtc:codegen:get-type-from-str type))
+      (if (= *xtc:codegen:fp64* type)
           (begin (if (number? (cadr ast)) (set-car! aval (xtc:codegen:double-literal (cadr ast))))
                  (if (number? (caddr ast)) (set-car! bval (xtc:codegen:double-literal (caddr ast))))))
 
       ;; need this to transpose float values
-      (if (xtc:codegen:fixed-point? (xtc:codegen:get-type-from-str type))
+      (if (xtc:codegen:fixed-point? type)
           (emit (string-append (xtc:codegen:ssa-temp "val" type) " = srem"
-                               " " type " " (car aval)
+                               " " (xtc:codegen:ir-type type) " " (car aval)
                                ", " (car bval) "\n") os)
           (emit (string-append (xtc:codegen:ssa-temp "val" type) " = frem"
-                               " " type " " (car aval)
+                               " " (xtc:codegen:ir-type type) " " (car aval)
                                ", " (car bval) "\n") os))
       (xtc:codegen:strip-space os))))
 
@@ -3395,10 +3127,10 @@
                         (number? (caddr ast)))
                     (if (number? (cadr ast))
                         (begin
-                          (set! astr (xtc:codegen:compiler `(bitconvert ,(cadr ast) ,(string->symbol (cadr bval))) types))
+                          (set! astr (xtc:codegen:compiler `(bitconvert ,(cadr ast) ,(string->symbol (xtc:codegen:pretty-print-type (cadr bval)))) types))
                           (set! aval (xtc:codegen:ssa-temp)))
                         (begin
-                          (set! bstr (xtc:codegen:compiler `(bitconvert ,(caddr ast) ,(string->symbol (cadr aval))) types))
+                          (set! bstr (xtc:codegen:compiler `(bitconvert ,(caddr ast) ,(string->symbol (xtc:codegen:pretty-print-type (cadr aval)))) types))
                           (set! bval (xtc:codegen:ssa-temp))))
                     (xtc:diagnostics:print-type-conflict-error (cadr aval)
                                                                (cadr bval)
@@ -3412,7 +3144,7 @@
         (emit bstr os)
         (emit cstr os)
         (emit (string-append (xtc:codegen:ssa-temp "val" (cadr aval)) " = call "
-                             (cadr aval) " @llvm." (symbol->string (car ast)) "." (cdr (assoc (cadr aval) mls))
+                             (xtc:codegen:ir-type (cadr aval)) " @llvm." (symbol->string (car ast)) "." (cdr (assoc (xtc:codegen:ir-type (cadr aval)) mls))
                              "(" (xtc:codegen:ir-type (cadr aval)) " " (car aval)
                              (if bval (string-append ", " (xtc:codegen:ir-type (cadr bval)) " " (car bval)) "")
                              (if cval (string-append ", " (xtc:codegen:ir-type (cadr cval)) " " (car cval)) "")
@@ -3439,13 +3171,13 @@
              (aval (xtc:codegen:ssa-temp))
              (b (if (null? type-hint) ;; use a to provide hint for b
                     (xtc:codegen:compiler (caddr ast) types
-                                          (xtc:codegen:get-type-from-str (cadr (xtc:codegen:ssa-temp))))
+                                          (cadr (xtc:codegen:ssa-temp)))
                     (xtc:codegen:compiler (caddr ast) types type-hint)))
              (bval (xtc:codegen:ssa-temp))
              (os (xtc:emit:new-buffer))
              (type (if (null? type-hint)
                        (cadr aval)
-                       (xtc:codegen:get-type-str type-hint))))
+                       type-hint)))
 
         ;; sanity checks
         (if (not (or (and (xtc:codegen:number? (cadr aval))
@@ -3455,52 +3187,42 @@
             (xtc:diagnostics:print-type-conflict-error (cadr aval) (cadr bval) ast))
 
         (if (and (xtc:codegen:number? (cadr aval))
-                 (<> (xtc:codegen:get-type-from-str (cadr aval))
-                     (xtc:codegen:get-type-from-str (cadr bval))))
+                 (<> (cadr aval)
+                     (cadr bval)))
             (if (number? (cadr ast))
                 (set-car! (cdr aval) (cadr bval))
                 (if (number? (caddr ast))
                     (set-car! (cdr bval) (cadr aval))
                     (xtc:diagnostics:print-type-conflict-error (cadr aval) (cadr bval) ast))))
 
-        (set! type (if (null? type-hint) (cadr aval) (xtc:codegen:get-type-str type-hint)))
+        (set! type (if (null? type-hint) (cadr aval) type-hint))
         (emit a os)
         (emit b os)
         ;(print (car aval) '>> (car bval) '>> type)
-        ;; do llvm float constant check
-        (if (and (number? type)
-                 (= *xtc:codegen:fp32* (xtc:codegen:get-type-from-str type)))
-            (begin (if (number? (cadr ast)) (set-car! aval (llvm:convert-float (car aval))))
-                   (if (number? (caddr ast)) (set-car! bval (llvm:convert-float (car bval))))))
-        ;; do llvm double constant check
-        (if (and (number? type)
-                 (= *xtc:codegen:fp64* (xtc:codegen:get-type-from-str type)))
-            (begin (if (number? (cadr ast)) (set-car! aval (xtc:codegen:double-literal (cadr ast))))
-                   (if (number? (caddr ast)) (set-car! bval (xtc:codegen:double-literal (caddr ast))))))
         ;; dereference any vector pointers
         (if (and (xtc:codegen:pointer? (cadr aval))
                  (xtc:codegen:vector? (cadr aval)))
-            (begin (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (cadr aval)))) " = load " (xtc:codegen:ir-pointee (cadr aval)) ", " (xtc:codegen:ir-type (cadr aval)) " " (car aval) "\n" os)
+            (begin (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:strip-ptr-depth (cadr aval))) " = load " (xtc:codegen:ir-pointee (cadr aval)) ", " (xtc:codegen:ir-type (cadr aval)) " " (car aval) "\n" os)
                    (set! aval (xtc:codegen:ssa-temp))))
         (if (and (xtc:codegen:pointer? (cadr bval))
                  (xtc:codegen:vector? (cadr bval)))
-            (begin (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (cadr bval)))) " = load " (xtc:codegen:ir-pointee (cadr bval)) ", " (xtc:codegen:ir-type (cadr bval)) " " (car bval) "\n" os)
+            (begin (emit (xtc:codegen:ssa-temp "val" (xtc:codegen:strip-ptr-depth (cadr bval))) " = load " (xtc:codegen:ir-pointee (cadr bval)) ", " (xtc:codegen:ir-type (cadr bval)) " " (car bval) "\n" os)
                    (set! bval (xtc:codegen:ssa-temp))))
         (if (and (xtc:codegen:vector? (cadr bval))
                  (xtc:codegen:pointer? type))
-            (set! type (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth type))))
+            (set! type (xtc:codegen:strip-ptr-depth type)))
 
-        (let* ((typet (xtc:codegen:get-type-from-str type))
+        (let* ((typet type)
                (typetest (if (xtc:codegen:number? typet) typet
                              (caddr typet))))
           ;; (println 'mathcheck: typetest)
           ;; need this to transpose float values
           (if (xtc:codegen:fixed-point? typetest)
               (emit (string-append (xtc:codegen:ssa-temp "val" type) " = " (list-ref icmps v)
-                                   " " type " " (car aval)
+                                   " " (xtc:codegen:ir-type type) " " (car aval)
                                    ", " (car bval) "\n") os)
               (emit (string-append (xtc:codegen:ssa-temp "val" type) " = " (list-ref fcmps v)
-                                   " " type " " (car aval)
+                                   " " (xtc:codegen:ir-type type) " " (car aval)
                                    ", " (car bval) "\n") os)))
 
         (xtc:codegen:strip-space os)))))
@@ -3519,11 +3241,24 @@
       (emit b os)
       (emit (string-append (xtc:codegen:ssa-temp "val" type)
                            " = " (list-ref bitops v)
-                           " " type " " (car aval) ", " (car bval) "\n") os)
+                           " " (xtc:codegen:ir-type type) " " (car aval) ", " (car bval) "\n") os)
       ;;(println 'bitwise 'ast: ast)
       ;;(println 'bitwise 'ir: os)
       (xtc:codegen:strip-space os))))
 
+
+;; The operand of a cast or an fptrcall, which can be a C or static function:
+;; its address.
+(define xtc:codegen:compiler:address
+  (lambda (ast types)
+    (if (and (symbol? ast)
+             (not (assq ast types))
+             (xtc:cache:nativefunc-exists? (symbol->string ast))
+             (not (xtc:cache:closure-exists? (symbol->string ast))))
+        (let ((name (symbol->string ast)))
+          (xtc:codegen:ssa-temp "__fptr" (string-append "@" name) (xtc:cache:get-nativefunc-type name))
+          "")
+        (xtc:codegen:compiler ast types))))
 
 (define xtc:codegen:compiler:bitcast
   (lambda (ast types . hint?)
@@ -3532,11 +3267,11 @@
              (null? (cddr ast)))
         (xtc:diagnostics:print-could-not-resolve-type-error ast "try forcing the cast"))
     (let* ((os (xtc:emit:new-buffer))
-           (a (xtc:codegen:compiler (cadr ast) types))
+           (a (xtc:codegen:compiler:address (cadr ast) types))
            (at (xtc:codegen:ssa-temp))
            (type-str (if (null? (cddr ast))
-                         (xtc:codegen:get-type-str (car hint?))
-                         (xtc:codegen:get-type-str (xtc:codegen:convert-from-pretty-types (caddr ast))))))
+                         (car hint?)
+                         (xtc:codegen:convert-from-pretty-types (caddr ast)))))
       (emit a os)
       (xtc:codegen:emit-bitcast "val" at type-str os)
       (xtc:codegen:strip-space os))))
@@ -3548,17 +3283,17 @@
              (null? (cddr ast)))
         (xtc:diagnostics:print-could-not-resolve-type-error ast "try forcing the conversion"))
     (let* ((os (xtc:emit:new-buffer))
-           (a (xtc:codegen:compiler (cadr ast) types))
+           (a (xtc:codegen:compiler:address (cadr ast) types))
            (at (xtc:codegen:ssa-temp))
            (type-str (if (null? (cddr ast))
-                         (xtc:codegen:get-type-str (car hint?))
-                         (xtc:codegen:get-type-str (xtc:codegen:convert-from-pretty-types (caddr ast))))))
+                         (car hint?)
+                         (xtc:codegen:convert-from-pretty-types (caddr ast)))))
       (emit a os)
-      (let ((from (xtc:codegen:get-type-from-str (cadr at)))
-            (to (xtc:codegen:get-type-from-str type-str)))
+      (let ((from (cadr at))
+            (to type-str))
         ;; (println 'convert: from '-> to)
         (cond ((and (number? to) (= to *xtc:codegen:void*))
-               (xtc:codegen:ssa-temp "voidmark" (xtc:codegen:get-type-str *xtc:codegen:void*)))
+               (xtc:codegen:ssa-temp "voidmark" *xtc:codegen:void*))
               ((and (xtc:codegen:pointer? from) ;; must be pointer -> pointer
                     (xtc:codegen:pointer? to))  ;; do standard bitcast
                (xtc:codegen:emit-bitcast "val" at type-str os))
@@ -3566,7 +3301,7 @@
                (xtc:codegen:emit-bitcast "val" at type-str os))
               ((xtc:codegen:pointer? from) ;; to must be value
                ;; first convert pointer to int
-               (emit (xtc:codegen:ssa-temp "val1" "i64") " = ptrtoint " (xtc:codegen:get-ir-type from) " " (car at) " to i64\n" os)
+               (emit (xtc:codegen:ssa-temp "val1" *xtc:codegen:si64*) " = ptrtoint " (xtc:codegen:ir-type from) " " (car at) " to i64\n" os)
                ;; now convert i64 into correct final type
                (cond ((= to *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val" type-str) " = sitofp i64 " (car (xtc:codegen:ssa-temp "val1")) " to double\n" os))
                      ((= to *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val" type-str) " = sitofp i64 " (car (xtc:codegen:ssa-temp "val1")) " to float\n" os))
@@ -3578,70 +3313,70 @@
                      (else (xtc:diagnostics:print-unsupported-conversion-error from to))))
               ((xtc:codegen:pointer? to) ;; from must be a value
                ;; first convert from to i64
-               (cond ((= from *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val1" "i64") " = fptosi double " (car at) " to i64\n" os))
-                     ((= from *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val1" "i64") " = fptosi float " (car at) " to i64\n" os))
-                     ((= from *xtc:codegen:si64*) (xtc:codegen:ssa-temp "val1" (car at) "i64"))
-                     ((= from *xtc:codegen:si32*) (emit (xtc:codegen:ssa-temp "val1" "i64") " = sext i32 " (car at) " to i64\n" os))
-                     ((= from *xtc:codegen:si16*) (emit (xtc:codegen:ssa-temp "val1" "i64") " = sext i16 " (car at) " to i64\n" os))
-                     ((= from *xtc:codegen:si8*) (emit (xtc:codegen:ssa-temp "val1" "i64") " = sext i8 " (car at) " to i64\n" os))
-                     ((= from *xtc:codegen:i1*) (emit (xtc:codegen:ssa-temp "val1" "i64") " = zext i1 " (car at) " to i64\n" os))
+               (cond ((= from *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val1" *xtc:codegen:si64*) " = fptosi double " (car at) " to i64\n" os))
+                     ((= from *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val1" *xtc:codegen:si64*) " = fptosi float " (car at) " to i64\n" os))
+                     ((= from *xtc:codegen:si64*) (xtc:codegen:ssa-temp "val1" (car at) *xtc:codegen:si64*))
+                     ((= from *xtc:codegen:si32*) (emit (xtc:codegen:ssa-temp "val1" *xtc:codegen:si64*) " = sext i32 " (car at) " to i64\n" os))
+                     ((= from *xtc:codegen:si16*) (emit (xtc:codegen:ssa-temp "val1" *xtc:codegen:si64*) " = sext i16 " (car at) " to i64\n" os))
+                     ((= from *xtc:codegen:si8*) (emit (xtc:codegen:ssa-temp "val1" *xtc:codegen:si64*) " = sext i8 " (car at) " to i64\n" os))
+                     ((= from *xtc:codegen:i1*) (emit (xtc:codegen:ssa-temp "val1" *xtc:codegen:si64*) " = zext i1 " (car at) " to i64\n" os))
                      (else (xtc:diagnostics:print-unsupported-conversion-error from to)))
                (emit (xtc:codegen:ssa-temp "val" type-str) " = inttoptr i64 " (car (xtc:codegen:ssa-temp "val1")) " to " (xtc:codegen:ir-type type-str) "\n" os))
               ((= to *xtc:codegen:fp64*)
-               (cond ((= from *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val" "double") " = fpext float " (car at) " to double\n" os))
-                     ((= from *xtc:codegen:si64*) (emit (xtc:codegen:ssa-temp "val" "double") " = sitofp i64 " (car at) " to double\n" os))
-                     ((= from *xtc:codegen:si32*) (emit (xtc:codegen:ssa-temp "val" "double") " = sitofp i32 " (car at) " to double\n" os))
-                     ((= from *xtc:codegen:si16*) (emit (xtc:codegen:ssa-temp "val" "double") " = sitofp i16 " (car at) " to double\n" os))
-                     ((= from *xtc:codegen:si8*) (emit (xtc:codegen:ssa-temp "val" "double") " = sitofp i8 " (car at) " to double\n" os))
-                     ((= from *xtc:codegen:i1*) (emit (xtc:codegen:ssa-temp "val" "double") " = uitofp i1 " (car at) " to double\n" os))
+               (cond ((= from *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:fp64*) " = fpext float " (car at) " to double\n" os))
+                     ((= from *xtc:codegen:si64*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:fp64*) " = sitofp i64 " (car at) " to double\n" os))
+                     ((= from *xtc:codegen:si32*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:fp64*) " = sitofp i32 " (car at) " to double\n" os))
+                     ((= from *xtc:codegen:si16*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:fp64*) " = sitofp i16 " (car at) " to double\n" os))
+                     ((= from *xtc:codegen:si8*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:fp64*) " = sitofp i8 " (car at) " to double\n" os))
+                     ((= from *xtc:codegen:i1*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:fp64*) " = uitofp i1 " (car at) " to double\n" os))
                      (else (xtc:diagnostics:print-unsupported-conversion-error from to))))
               ((= to *xtc:codegen:fp32*)
-               (cond ((= from *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val" "float") " = fptrunc double " (car at) " to float\n" os))
-                     ((= from *xtc:codegen:si64*) (emit (xtc:codegen:ssa-temp "val" "float") " = sitofp i64 " (car at) " to float\n" os))
-                     ((= from *xtc:codegen:si32*) (emit (xtc:codegen:ssa-temp "val" "float") " = sitofp i32 " (car at) " to float\n" os))
-                     ((= from *xtc:codegen:si16*) (emit (xtc:codegen:ssa-temp "val" "float") " = sitofp i16 " (car at) " to float\n" os))
-                     ((= from *xtc:codegen:si8*) (emit (xtc:codegen:ssa-temp "val" "float") " = sitofp i8 " (car at) " to float\n" os))
-                     ((= from *xtc:codegen:i1*) (emit (xtc:codegen:ssa-temp "val" "float") " = uitofp i1 " (car at) " to float\n" os))
+               (cond ((= from *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:fp32*) " = fptrunc double " (car at) " to float\n" os))
+                     ((= from *xtc:codegen:si64*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:fp32*) " = sitofp i64 " (car at) " to float\n" os))
+                     ((= from *xtc:codegen:si32*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:fp32*) " = sitofp i32 " (car at) " to float\n" os))
+                     ((= from *xtc:codegen:si16*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:fp32*) " = sitofp i16 " (car at) " to float\n" os))
+                     ((= from *xtc:codegen:si8*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:fp32*) " = sitofp i8 " (car at) " to float\n" os))
+                     ((= from *xtc:codegen:i1*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:fp32*) " = uitofp i1 " (car at) " to float\n" os))
                      (else (xtc:diagnostics:print-unsupported-conversion-error from to))))
               ((= to *xtc:codegen:si64*)
-               (cond ((= from *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val" "i64") " = fptosi double " (car at) " to i64\n" os))
-                     ((= from *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val" "i64") " = fptosi float " (car at) " to i64\n" os))
-                     ((= from *xtc:codegen:si32*) (emit (xtc:codegen:ssa-temp "val" "i64") " = sext i32 " (car at) " to i64\n" os))
-                     ((= from *xtc:codegen:si16*) (emit (xtc:codegen:ssa-temp "val" "i64") " = sext i16 " (car at) " to i64\n" os))
-                     ((= from *xtc:codegen:si8*) (emit (xtc:codegen:ssa-temp "val" "i64") " = sext i8 " (car at) " to i64\n" os))
-                     ((= from *xtc:codegen:i1*) (emit (xtc:codegen:ssa-temp "val" "i64") " = zext i1 " (car at) " to i64\n" os))
+               (cond ((= from *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si64*) " = fptosi double " (car at) " to i64\n" os))
+                     ((= from *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si64*) " = fptosi float " (car at) " to i64\n" os))
+                     ((= from *xtc:codegen:si32*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si64*) " = sext i32 " (car at) " to i64\n" os))
+                     ((= from *xtc:codegen:si16*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si64*) " = sext i16 " (car at) " to i64\n" os))
+                     ((= from *xtc:codegen:si8*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si64*) " = sext i8 " (car at) " to i64\n" os))
+                     ((= from *xtc:codegen:i1*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si64*) " = zext i1 " (car at) " to i64\n" os))
                      (else (xtc:diagnostics:print-unsupported-conversion-error from to))))
               ((= to *xtc:codegen:si32*)
-               (cond ((= from *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val" "i32") " = fptosi double " (car at) " to i32\n" os))
-                     ((= from *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val" "i32") " = fptosi float " (car at) " to i32\n" os))
-                     ((= from *xtc:codegen:si64*) (emit (xtc:codegen:ssa-temp "val" "i32") " = trunc i64 " (car at) " to i32\n" os))
-                     ((= from *xtc:codegen:si16*) (emit (xtc:codegen:ssa-temp "val" "i32") " = sext i16 " (car at) " to i32\n" os))
-                     ((= from *xtc:codegen:si8*) (emit (xtc:codegen:ssa-temp "val" "i32") " = sext i8 " (car at) " to i32\n" os))
-                     ((= from *xtc:codegen:i1*) (emit (xtc:codegen:ssa-temp "val" "i32") " = zext i1 " (car at) " to i32\n" os))
+               (cond ((= from *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si32*) " = fptosi double " (car at) " to i32\n" os))
+                     ((= from *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si32*) " = fptosi float " (car at) " to i32\n" os))
+                     ((= from *xtc:codegen:si64*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si32*) " = trunc i64 " (car at) " to i32\n" os))
+                     ((= from *xtc:codegen:si16*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si32*) " = sext i16 " (car at) " to i32\n" os))
+                     ((= from *xtc:codegen:si8*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si32*) " = sext i8 " (car at) " to i32\n" os))
+                     ((= from *xtc:codegen:i1*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si32*) " = zext i1 " (car at) " to i32\n" os))
                      (else (xtc:diagnostics:print-unsupported-conversion-error from to))))
               ((= to *xtc:codegen:si16*)
-               (cond ((= from *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val" "i16") " = fptosi double " (car at) " to i16\n" os))
-                     ((= from *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val" "i16") " = fptosi float " (car at) " to i16\n" os))
-                     ((= from *xtc:codegen:si64*) (emit (xtc:codegen:ssa-temp "val" "i16") " = trunc i64 " (car at) " to i16\n" os))
-                     ((= from *xtc:codegen:si32*) (emit (xtc:codegen:ssa-temp "val" "i16") " = trunc i32 " (car at) " to i16\n" os))
-                     ((= from *xtc:codegen:si8*) (emit (xtc:codegen:ssa-temp "val" "i16") " = sext i8 " (car at) " to i16\n" os))
-                     ((= from *xtc:codegen:i1*) (emit (xtc:codegen:ssa-temp "val" "i16") " = zext i1 " (car at) " to i16\n" os))
+               (cond ((= from *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si16*) " = fptosi double " (car at) " to i16\n" os))
+                     ((= from *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si16*) " = fptosi float " (car at) " to i16\n" os))
+                     ((= from *xtc:codegen:si64*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si16*) " = trunc i64 " (car at) " to i16\n" os))
+                     ((= from *xtc:codegen:si32*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si16*) " = trunc i32 " (car at) " to i16\n" os))
+                     ((= from *xtc:codegen:si8*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si16*) " = sext i8 " (car at) " to i16\n" os))
+                     ((= from *xtc:codegen:i1*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si16*) " = zext i1 " (car at) " to i16\n" os))
                      (else (xtc:diagnostics:print-unsupported-conversion-error from to))))
               ((= to *xtc:codegen:si8*)
-               (cond ((= from *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val" "i8") " = fptosi double " (car at) " to i8\n" os))
-                     ((= from *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val" "i8") " = fptosi float " (car at) " to i8\n" os))
-                     ((= from *xtc:codegen:si64*) (emit (xtc:codegen:ssa-temp "val" "i8") " = trunc i64 " (car at) " to i8\n" os))
-                     ((= from *xtc:codegen:si32*) (emit (xtc:codegen:ssa-temp "val" "i8") " = trunc i32 " (car at) " to i8\n" os))
-                     ((= from *xtc:codegen:si16*) (emit (xtc:codegen:ssa-temp "val" "i8") " = trunc i16 " (car at) " to i8\n" os))
-                     ((= from *xtc:codegen:i1*) (emit (xtc:codegen:ssa-temp "val" "i8") " = zext i1 " (car at) " to i8\n" os))
+               (cond ((= from *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si8*) " = fptosi double " (car at) " to i8\n" os))
+                     ((= from *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si8*) " = fptosi float " (car at) " to i8\n" os))
+                     ((= from *xtc:codegen:si64*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si8*) " = trunc i64 " (car at) " to i8\n" os))
+                     ((= from *xtc:codegen:si32*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si8*) " = trunc i32 " (car at) " to i8\n" os))
+                     ((= from *xtc:codegen:si16*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si8*) " = trunc i16 " (car at) " to i8\n" os))
+                     ((= from *xtc:codegen:i1*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:si8*) " = zext i1 " (car at) " to i8\n" os))
                      (else (xtc:diagnostics:print-unsupported-conversion-error from to))))
               ((= to *xtc:codegen:i1*)
-               (cond ((= from *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val" "i1") " = fptoui double " (car at) " to i1\n" os))
-                     ((= from *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val" "i1") " = fptoui float " (car at) " to i1\n" os))
-                     ((= from *xtc:codegen:si64*) (emit (xtc:codegen:ssa-temp "val" "i1") " = trunc i64 " (car at) " to i1\n" os))
-                     ((= from *xtc:codegen:si32*) (emit (xtc:codegen:ssa-temp "val" "i1") " = trunc i32 " (car at) " to i1\n" os))
-                     ((= from *xtc:codegen:si16*) (emit (xtc:codegen:ssa-temp "val" "i1") " = trunc i16 " (car at) " to i1\n" os))
-                     ((= from *xtc:codegen:si8*) (emit (xtc:codegen:ssa-temp "val" "i1") " = trunc i8 " (car at) " to i1\n" os))
+               (cond ((= from *xtc:codegen:fp64*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:i1*) " = fptoui double " (car at) " to i1\n" os))
+                     ((= from *xtc:codegen:fp32*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:i1*) " = fptoui float " (car at) " to i1\n" os))
+                     ((= from *xtc:codegen:si64*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:i1*) " = trunc i64 " (car at) " to i1\n" os))
+                     ((= from *xtc:codegen:si32*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:i1*) " = trunc i32 " (car at) " to i1\n" os))
+                     ((= from *xtc:codegen:si16*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:i1*) " = trunc i16 " (car at) " to i1\n" os))
+                     ((= from *xtc:codegen:si8*) (emit (xtc:codegen:ssa-temp "val" *xtc:codegen:i1*) " = trunc i8 " (car at) " to i1\n" os))
                      (else (xtc:diagnostics:print-unsupported-conversion-error from to))))))
       (xtc:codegen:strip-space os))))
 
@@ -3652,7 +3387,7 @@
            (a (xtc:codegen:compiler (cadr ast) types))
            (at (xtc:codegen:ssa-temp)))
       (emit a os)
-      (emit  (xtc:codegen:ssa-temp "val" "i1") " = icmp eq " (xtc:codegen:ir-type (cadr at)) " " (car at) ", null\n" os)
+      (emit  (xtc:codegen:ssa-temp "val" *xtc:codegen:i1*) " = icmp eq " (xtc:codegen:ir-type (cadr at)) " " (car at) ", null\n" os)
       (xtc:codegen:strip-space os))))
 
 
@@ -3682,8 +3417,8 @@
       (define b (if elset (xtc:codegen:ssa-temp) #f))
 
       (if (and elset
-               (not (equal? (xtc:codegen:get-type-from-str (cadr a))
-                            (xtc:codegen:get-type-from-str (cadr b)))))
+               (not (equal? (cadr a)
+                            (cadr b))))
           (xtc:diagnostics:print-if-type-conflict-error (cadr a) (cadr b)))
       (xtc:codegen:strip-space os))))
 
@@ -3727,8 +3462,8 @@
       (define b (if elset (xtc:codegen:ssa-temp) #f))
 
       (if (and elset
-               (not (equal? (xtc:codegen:get-type-from-str (cadr a))
-                            (xtc:codegen:get-type-from-str (cadr b)))))
+               (not (equal? (cadr a)
+                            (cadr b))))
           (xtc:diagnostics:print-if-type-conflict-error (cadr a) (cadr b)))
 
       (emit  "\nifcont" num ":\n" os)
@@ -3762,7 +3497,7 @@
            ;; plain JIT lookup with no alias to consult
            (fname (xtc:driver:resolve-adhoc-name (symbol->string (caddr ast))))
            (ftypes (if (assq (caddr ast) types)
-                       (map (lambda (a) (xtc:codegen:get-type-str a)) (cddr (assq (caddr ast) types)))
+                       (cddr (assq (caddr ast) types))
                        (xtc:cache:get-closure-arg-types fname)))
            (callback_func_name_str (xtc:codegen:compiler (string-append fname "_callback") types))
            (callback_func_name (xtc:codegen:ssa-temp))
@@ -3771,16 +3506,12 @@
            (cbzone (xtc:codegen:ssa-temp))
            (astargs (cddddr ast))
            (args (map (lambda (a hint)
-                        (cons (xtc:codegen:compiler a types (xtc:codegen:get-type-from-str hint)) (xtc:codegen:ssa-temp)))
+                        (cons (xtc:codegen:compiler a types hint) (xtc:codegen:ssa-temp)))
                       astargs
                       (cdr ftypes)))
-           (struct_type1 (string-append "{ void(i8*, %mzone*)*, i8*, %mzone*}*"))
-           (struct_type2 (if (null? args)
-                             ""
-                             (string-append "{ " (cadr (cdr (car args)))
-                                            (apply string-append  ;; void ptr first to hold "_callback" function
-                                                   (map (lambda (a) (string-append ", " (cadr (cdr a)))) (cdr args)))
-                                            "}*")))
+           ;; the _callback function, its arguments' struct and the zone
+           (struct_type1 (list (+ *xtc:codegen:tuple* *xtc:codegen:pointer*) *xtc:codegen:ptr* *xtc:codegen:ptr* "%mzone*"))
+           (struct_type2 (cons (+ *xtc:codegen:tuple* *xtc:codegen:pointer*) (map caddr args)))
            (total_size1 (* (/ (sys:pointer-size) 8) 3))
            (total_size2 (if (null? args) 0 (xtc:codegen:get-type-size (xtc:codegen:strip-ptr-depth struct_type2)))))
       (if (not (xtc:codegen:fixed-point? (cadr time)))
@@ -3789,24 +3520,24 @@
           (xtc:diagnostics:print-bad-arity-error ast))
 
       (emit timestr os)
-      (emit (xtc:codegen:ssa-temp "dat1_" "i8*") " = call ccc ptr @malloc(" *xtc:codegen:size_t_str* " " (number->string total_size1) ")\n" os)
+      (emit (xtc:codegen:ssa-temp "dat1_" *xtc:codegen:ptr*) " = call ccc ptr @malloc(" *xtc:codegen:size_t_str* " " (number->string total_size1) ")\n" os)
       (xtc:codegen:ssa-temp "struct1_" (car (xtc:codegen:ssa-temp "dat1_")) struct_type1)
       (if (null? args)
-          (xtc:codegen:ssa-temp "dat2_" "null" "i8*")
+          (xtc:codegen:ssa-temp "dat2_" "null" *xtc:codegen:ptr*)
           (begin
-            (emit (xtc:codegen:ssa-temp "dat2_" "i8*") " = call ccc ptr @malloc(" *xtc:codegen:size_t_str* " " (number->string total_size2) ")\n" os)
+            (emit (xtc:codegen:ssa-temp "dat2_" *xtc:codegen:ptr*) " = call ccc ptr @malloc(" *xtc:codegen:size_t_str* " " (number->string total_size2) ")\n" os)
             (xtc:codegen:ssa-temp "struct2_" (car (xtc:codegen:ssa-temp "dat2_")) struct_type2)))
 
       (emit callback_func_name_str os)
 
-      (emit (xtc:codegen:ssa-temp "funcptr_ptr" "i8*") " = call ccc ptr @llvm_get_function_ptr(ptr " (car callback_func_name) ")\n" os)
-      (xtc:codegen:ssa-temp "funcptr" (car (xtc:codegen:ssa-temp "funcptr_ptr")) "void(i8*, %mzone*)*")
+      (emit (xtc:codegen:ssa-temp "funcptr_ptr" *xtc:codegen:ptr*) " = call ccc ptr @llvm_get_function_ptr(ptr " (car callback_func_name) ")\n" os)
+      (xtc:codegen:ssa-temp "funcptr" (car (xtc:codegen:ssa-temp "funcptr_ptr")) *xtc:codegen:ptr*)
 
       (emit cbzonestr os)
 
       (emit (apply string-append (map (lambda (a n)
                                         (string-append (car a)
-                                                       (xtc:codegen:ssa-temp "ptr" (string-append (cadr (cdr a)) "*")) " = getelementptr "
+                                                       (xtc:codegen:ssa-temp "ptr" (xtc:codegen:add-ptr-depth (cadr (cdr a)))) " = getelementptr "
                                                        (xtc:codegen:ir-pointee struct_type2) ", ptr "
                                                        (car (xtc:codegen:ssa-temp "struct2_")) ", i32 0, i32 " (number->string n) "\n"
                                                        "store " (xtc:codegen:ir-type (cadr (cdr a))) " " (car (cdr a)) ", "
@@ -3816,12 +3547,12 @@
             os)
 
       ;; now add both {fptr, struct2 and the mzone} to struct1
-      (emit (xtc:codegen:ssa-temp "ptr" "void(i8*, %mzone*)**") " = getelementptr " (xtc:codegen:ir-pointee struct_type1) ", ptr "
+      (emit (xtc:codegen:ssa-temp "ptr" *xtc:codegen:ptr-ptr*) " = getelementptr " (xtc:codegen:ir-pointee struct_type1) ", ptr "
             (car (xtc:codegen:ssa-temp "struct1_")) ", i32 0, i32 0\n"
             "store " (xtc:codegen:ir-type (cadr (xtc:codegen:ssa-temp "funcptr"))) " " (car (xtc:codegen:ssa-temp "funcptr")) ", "
             (xtc:codegen:ir-type (cadr (xtc:codegen:ssa-temp "ptr"))) " " (car (xtc:codegen:ssa-temp "ptr")) "\n"
             os)
-      (emit (xtc:codegen:ssa-temp "ptr" "i8**") " = getelementptr " (xtc:codegen:ir-pointee struct_type1) ", ptr "
+      (emit (xtc:codegen:ssa-temp "ptr" *xtc:codegen:ptr-ptr*) " = getelementptr " (xtc:codegen:ir-pointee struct_type1) ", ptr "
             (car (xtc:codegen:ssa-temp "struct1_")) ", i32 0, i32 1\n"
             "store " (xtc:codegen:ir-type (cadr (xtc:codegen:ssa-temp "dat2_"))) " " (car (xtc:codegen:ssa-temp "dat2_")) ", "
             (xtc:codegen:ir-type (cadr (xtc:codegen:ssa-temp "ptr"))) " " (car (xtc:codegen:ssa-temp "ptr")) "\n"
@@ -3834,12 +3565,12 @@
 
       (emit "call ccc void @llvm_schedule_callback(" (xtc:codegen:ir-type (cadr time)) " " (car time) ", "
             "ptr " (car (xtc:codegen:ssa-temp "dat1_")) ")\n" os)
-      (xtc:codegen:ssa-temp "voidmark" (xtc:codegen:get-type-str *xtc:codegen:void*))
+      (xtc:codegen:ssa-temp "voidmark" *xtc:codegen:void*)
       (xtc:codegen:strip-space os))))
 
 (define xtc:codegen:compiler:void
   (lambda (ast types)
-    (xtc:codegen:ssa-temp "voidmark" (xtc:codegen:get-type-str *xtc:codegen:void*))
+    (xtc:codegen:ssa-temp "voidmark" *xtc:codegen:void*)
     ""))
 
 ;; this is (possibly?) broken for poly funcs
@@ -3873,37 +3604,15 @@
            (ftypes (or (xtc:cache:get-closure-arg-types fname)
                        (xtc:cache:get-nativefunc-arg-types fname)))
            (args (map (lambda (a hint)
-                        (cons (xtc:codegen:compiler a types (xtc:codegen:get-type-from-str hint)) (xtc:codegen:ssa-temp)))
+                        (cons (xtc:codegen:compiler a types hint) (xtc:codegen:ssa-temp)))
                       (cdr ast)
                       (cdr ftypes))))
       (if (<> (length args) (length (cdr ftypes)))
           (xtc:diagnostics:print-bad-arity-error ast))
 
-      ;; this here for structural typing on function call
-      ;; can be commented out without effecting anything else!!
-      (if *xtc:diagnostics:allow-structural-calls
-          (set! args
-                (map (lambda (p ft)
-                       (let* ((atype (cadr (cdr p)))
-                              (aname (car (cdr p)))
-                              (abass (xtc:codegen:get-type-from-str (xtc:codegen:get-base-type atype)))
-                              (ftbass (xtc:codegen:get-type-from-str (xtc:codegen:get-base-type ft))))
-                         (if (string? abass) (set! abass (xtc:codegen:get-type-from-str (xtc:cache:get-named-type abass))))
-                         (if (string? ftbass) (set! ftbass (xtc:codegen:get-type-from-str (xtc:cache:get-named-type ftbass))))
-                         (if (and (not (equal? (xtc:codegen:get-type-from-str atype)
-                                               (xtc:codegen:get-type-from-str ft)))
-                                  (equal? abass ftbass))
-                             (cons (string-append
-                                    (car p)
-                                    (xtc:codegen:ssa-temp "val" ft)
-                                    " = bitcast " (xtc:codegen:ir-type atype) " " aname " to " (xtc:codegen:ir-type ft) "\n")
-                                   (xtc:codegen:ssa-temp))
-                             p)))
-                     args (cdr ftypes))))
-
       (emit (apply string-append (map car args)) os)
       (emit (string-append (if (xtc:codegen:void? (car ftypes))
-                               (begin (xtc:codegen:ssa-temp "res" "void") "")
+                               (begin (xtc:codegen:ssa-temp "res" *xtc:codegen:void*) "")
                                (string-append (xtc:codegen:ssa-temp "res" (car ftypes)) " = "))
                            ;; "tail "
                            "call " (xtc:codegen:function-calling-convention fname)
@@ -3915,8 +3624,8 @@
                                                (aname (car (cdr p))))
                                            ;(print p ft i)
                                            ;(if (not (string=? atype ft))
-                                           (if (not (equal? (xtc:codegen:get-type-from-str atype)
-                                                            (xtc:codegen:get-type-from-str ft)))
+                                           (if (not (equal? atype
+                                                            ft))
                                                (xtc:diagnostics:print-type-mismatch-error atype (xtc:codegen:pretty-print-type ft) ast))
                                            (string-append (if (> i 0) ", " "")
                                                           (xtc:codegen:ir-type atype) " " aname)))
@@ -3929,16 +3638,9 @@
 (define xtc:codegen:compiler:fptrcall
   (lambda (ast types . hint?)
     (let* ((os (xtc:emit:new-buffer))
-           (fptrstr (xtc:codegen:compiler (cadr ast) types))
+           (fptrstr (xtc:codegen:compiler:address (cadr ast) types))
            (fptr (xtc:codegen:ssa-temp))
-           (ftypes (xtc:codegen:get-type-from-str (cadr fptr)))
-           (ftypestr (string-append (xtc:codegen:get-type-str (cadr ftypes))
-                                    " (" (if (null? (cddr ftypes)) ")*"
-                                             (string-append (xtc:codegen:get-type-str (caddr ftypes))
-                                                            (apply string-append (map (lambda (v)
-                                                                                        (string-append ", " (xtc:codegen:get-type-str v)))
-                                                                                      (cdddr ftypes)))
-                                                            ")*"))))
+           (ftypes (cadr fptr))
            (args (map (lambda (a hint)
                         (cons (xtc:codegen:compiler a types hint) (xtc:codegen:ssa-temp)))
                       (cddr ast)
@@ -3947,18 +3649,18 @@
           (xtc:diagnostics:print-bad-arity-error ast))
       (emit fptrstr os)
       (emit (apply string-append (map (lambda (p) (car p)) args)) os)
-      (xtc:codegen:ssa-temp "fptr" (car fptr) ftypestr)
+      (xtc:codegen:ssa-temp "fptr" (car fptr) *xtc:codegen:ptr*)
       (emit (string-append (if (xtc:codegen:void? (cadr ftypes))
-                               (begin (xtc:codegen:ssa-temp "res" "void") "")
-                               (string-append (xtc:codegen:ssa-temp "res" (xtc:codegen:get-type-str (cadr ftypes))) " = "))
+                               (begin (xtc:codegen:ssa-temp "res" *xtc:codegen:void*) "")
+                               (string-append (xtc:codegen:ssa-temp "res" (cadr ftypes)) " = "))
                            "call ccc "
-                           (xtc:codegen:get-ir-type (cadr ftypes)) " " (car (xtc:codegen:ssa-temp "fptr")) "("
+                           (xtc:codegen:ir-type (cadr ftypes)) " " (car (xtc:codegen:ssa-temp "fptr")) "("
                            (apply string-append
                                   (map (lambda (p ft i)
                                          (let ((atype (cadr (cdr p)))
                                                (aname (car (cdr p))))
-                                           (if (not (equal? (xtc:codegen:get-type-from-str atype)
-                                                            ft)) ;(xtc:codegen:get-type-from-str ft)))
+                                           (if (not (equal? atype
+                                                            ft))
                                                (xtc:diagnostics:print-type-mismatch-error ft atype ast))
                                            (string-append (if (> i 0) ", " "")
                                                           (xtc:codegen:ir-type atype) " " aname)))
@@ -3997,15 +3699,12 @@
                             (if (xtc:cache:nativefunc-exists? (symbol->string ast))
                                 (let ((name (symbol->string ast))
                                       (ftypes (xtc:cache:get-nativefunc-arg-types (symbol->string ast))))
-                                  (begin (xtc:codegen:ssa-temp "__fptr" (string-append "@" name) "i8*")
+                                  (begin (xtc:codegen:ssa-temp "__fptr" (string-append "@" name) *xtc:codegen:ptr*)
                                          ""))
                                 (xtc:codegen:compiler:closure-from-getter (symbol->string ast)))
                             (if (xtc:cache:nativefunc-exists? (symbol->string ast))
-                                (let ((name (symbol->string ast))
-                                      (ftypes (xtc:cache:get-nativefunc-arg-types (symbol->string ast))))
-                                  (begin (xtc:codegen:ssa-temp "__fptr" (string-append "@" name)
-                                                               (string-append (car ftypes) " (" (string-join (cdr ftypes) ",") ")*"))
-                                         ""))
+                                (xtc:diagnostics:print-compiler-error
+                                 "a C or static function is not a closure, so call it from a lambda" ast)
                                 (xtc:diagnostics:print-missing-identifier-error ast 'variable)))))
                    ((number? ast)
                     ;; (println 'number: 'ast: ast 'hint: hint?)
@@ -4022,14 +3721,14 @@
                           (if (and (not (null? hint?))
                                    (xtc:codegen:number? (car hint?)))
                               (cond ((= *xtc:codegen:fp32* (car hint?))
-                                     (xtc:codegen:ssa-temp (llvm:convert-float (number->string ast)) (xtc:codegen:get-type-str (car hint?))))
+                                     (xtc:codegen:ssa-temp (llvm:convert-float (number->string ast)) (car hint?)))
                                     ((= *xtc:codegen:fp64* (car hint?))
-                                     (xtc:codegen:ssa-temp (xtc:codegen:double-literal ast) (xtc:codegen:get-type-str (car hint?))))
+                                     (xtc:codegen:ssa-temp (xtc:codegen:double-literal ast) (car hint?)))
                                     (else
-                                     (xtc:codegen:ssa-temp (number->string ast) (xtc:codegen:get-type-str (car hint?)))))
+                                     (xtc:codegen:ssa-temp (number->string ast) (car hint?))))
                               (if (integer? ast)
-                                  (xtc:codegen:ssa-temp (number->string ast) "i64")
-                                  (xtc:codegen:ssa-temp (xtc:codegen:double-literal ast) "double")))
+                                  (xtc:codegen:ssa-temp (number->string ast) *xtc:codegen:si64*)
+                                  (xtc:codegen:ssa-temp (xtc:codegen:double-literal ast) *xtc:codegen:fp64*)))
                           "")))
                    ((string? ast)
                     (xtc:codegen:make-const-string ast))
@@ -4043,7 +3742,7 @@
                    ((equal? (car ast) 'create_zone) (xtc:codegen:compile:create_zone ast types))
                    ((equal? (car ast) 'pop_zone) (xtc:codegen:compile:pop_zone ast types))
                    ((member (car ast) '(impc_null))
-                    (begin (xtc:codegen:ssa-temp "null" "null" (if (null? hint?) "i8*" (xtc:codegen:get-type-str (car hint?))))
+                    (begin (xtc:codegen:ssa-temp "null" "null" (if (null? hint?) *xtc:codegen:ptr* (car hint?)))
                            ""))
                    ((member (car ast) '(__make-static))
                     (let* ((fstr (xtc:codegen:compile:make-static ast types)))

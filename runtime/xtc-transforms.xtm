@@ -888,13 +888,13 @@ Continue executing `body' forms until `test-expression' returns #f"
                (symbol->string (ast:call-arg ast 1))
                (xtc:desugar:first-transform (ast:call-arg ast 2) inbody?)
                (if (> (length args) 3)
-                   (xtc:codegen:get-type-str (xtc:codegen:convert-from-pretty-types (ast:call-arg ast 3))))))
+                   (sexpr->string (ast:call-arg ast 3)))))
         ((eq? head 'cref) ;; (cref closure name [type])
          (list 'closure-ref
                (xtc:desugar:first-transform (ast:call-arg ast 0) inbody?)
                (symbol->string (ast:call-arg ast 1))
                (if (> (length args) 2)
-                   (xtc:codegen:get-type-str (xtc:codegen:convert-from-pretty-types (ast:call-arg ast 2))))))
+                   (sexpr->string (ast:call-arg ast 2)))))
         ((eq? head 'refcheck)
          (list 'closure-refcheck
                (xtc:desugar:first-transform (ast:call-arg ast 0) inbody?)

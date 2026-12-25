@@ -1280,9 +1280,7 @@
 (define _dsp:set!
   (lambda (zerolatency? name . args)
     (let* ((nn (if (symbol? name) (symbol->string name) name))
-           (ft (xtc:cache:get-closure-arg-types nn))
-           (ct (if ft
-                   (map (lambda (x) (xtc:codegen:get-type-from-str x)) ft)
+           (ct (or (xtc:cache:get-closure-arg-types nn)
                    (log-error 'Function name 'does 'not 'exist 'or 'is 'not 'compiled))))
       (cond ((equal? ct (list *xtc:codegen:double*
                               *xtc:codegen:double*

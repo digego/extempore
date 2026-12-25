@@ -151,13 +151,13 @@
 ;; called from C.
 (define xtc:driver:emit-thunk-ir
   (lambda (symname-string suffix cc stub-type closure-type closure-type--)
-    (let* ((rettype (xtc:codegen:get-type-str (car stub-type)))
+    (let* ((rettype (car stub-type))
            (argtypes (cdr stub-type))
            (argnames (make-list-with-proc (length argtypes)
                                           (lambda (i) (string-append "%arg_" (atom->string i))))))
       ;; zeroext: a C caller reads a returned bool as a whole byte
-      (string-append "define dllexport " cc " " (if (string=? rettype "i1") "zeroext " "") (xtc:codegen:ir-type rettype) " @" symname-string suffix "("
-                     (string-join (map (lambda (t n) (string-append (xtc:codegen:get-ir-type t) " " n))
+      (string-append "define dllexport " cc " " (if (equal? rettype *xtc:codegen:i1*) "zeroext " "") (xtc:codegen:ir-type rettype) " @" symname-string suffix "("
+                     (string-join (map (lambda (t n) (string-append (xtc:codegen:ir-type t) " " n))
                                        argtypes argnames)
                                   ",")
                      ") alwaysinline nounwind \n"
@@ -172,7 +172,7 @@
                      "%ee = load ptr, ptr %ePtr\n"
                      (if (xtc:codegen:void? (car stub-type)) "" "%result = ")
                      "call fastcc " (xtc:codegen:ir-type rettype) " %ff(ptr %_zonei8, ptr %ee"
-                     (apply string-append (map (lambda (t n) (string-append ", " (xtc:codegen:get-ir-type t) " " n))
+                     (apply string-append (map (lambda (t n) (string-append ", " (xtc:codegen:ir-type t) " " n))
                                                argtypes argnames))
                      ")\nret " (xtc:codegen:ir-type rettype)
                      (if (xtc:codegen:void? (car stub-type)) "\n" " %result\n")
@@ -230,16 +230,14 @@
                                         (cons (+ *xtc:codegen:closure*
                                                  *xtc:codegen:pointer*
                                                  *xtc:codegen:pointer*)
-                                              (map (lambda (x) (xtc:codegen:get-type-from-str x))
-                                                   (xtc:cache:get-closure-arg-types symname-string)))
+                                              (xtc:cache:get-closure-arg-types symname-string))
                                         (cdr (assq symname types))))))
           (xtc:diagnostics:print-no-redefinitions-error
            symname
            (xtc:codegen:pptype (cons (+ *xtc:codegen:closure*
                                         *xtc:codegen:pointer*
                                         *xtc:codegen:pointer*)
-                                     (map (lambda (x) (xtc:codegen:get-type-from-str x))
-                                          (xtc:cache:get-closure-arg-types symname-string))))
+                                     (xtc:cache:get-closure-arg-types symname-string)))
            (xtc:codegen:pptype (cdr (assq symname types)))))
       ;(log-error "stop")
       (if *xtc:globals:print-ast* (println '---------------------------------))
@@ -259,7 +257,7 @@
           (let* ((closure-type (cadr (xtc:codegen:ssa-temp)))
                  ;; compile scheme_ir specifically for static functions
                  (scheme_ir (xtc:bind:make-static-scheme-wrapper-ir (symbol->string symname) closure-type)))
-            (xtc:cache:register-new-nativefunc (symbol->string symname) (xtc:codegen:get-type-from-str closure-type) "" '())
+            (xtc:cache:register-new-nativefunc (symbol->string symname) closure-type "" '())
             (if (string? scheme_ir) (llvm:compile-ir scheme_ir))
             (if (output-port? *xtc:aot:current-output-port*)
                 (begin ;; (write `(llvm:bind-symbol ,library ,(symbol->string symname)) *xtc:aot:current-output-port*)
@@ -286,7 +284,7 @@
              (xtc:codegen:pretty-print-type closure-type)
              0 "[static]"))
           (let* ((closure-type (cadr (xtc:codegen:ssa-temp))) ;; normal closure
-                 (closure-type-- (xtc:codegen:get-type-str (xtc:codegen:strip-ptr-depth (xtc:codegen:get-type-from-str closure-type))))
+                 (closure-type-- (xtc:codegen:strip-ptr-depth closure-type))
                  ;; Check if closure has a type. If not, this is first compilation and we need stubs.
                  (compile-stub? (or (not (xtc:cache:closure-exists? symname-string))
                                     (null? (xtc:cache:get-closure-type symname-string))))
@@ -328,27 +326,18 @@
                                            "then:\ncall ccc void @llvm_destroy_zone_after_delay(ptr %oldzone2, i64 441000)\nbr label %cont\n"
                                            "cont:\n"
                                            "ret void\n}\n\n"))
-                 (stub-type (xtc:codegen:get-closure-type-from-str closure-type))
+                 (stub-type (cdr closure-type))
                  (getter-ir (string-append "define dllexport ccc ptr @" symname-string "_getter() alwaysinline nounwind {\n"
                                            "entry:\n"
                                            "%ptr = getelementptr [1 x ptr], ptr @" symname-string "_var, i32 0, i32 0\n"
                                            "%func = load ptr, ptr %ptr\n"
                                            "ret ptr %func\n}\n\n"))
-                 (cb-struct-type (if (null? (cdr stub-type))
-                                     '()
-                                     (string-append ;"{void(i8*)*"
-                                      "{"
-                                      (xtc:codegen:get-type-str (cadr stub-type))
-                                      (apply string-append
-                                             (map (lambda (a)
-                                                    (string-append ", " (xtc:codegen:get-type-str a)))
-                                                  (cddr stub-type)))
-                                      "}*")))
+                 (cb-struct-type (cons (+ *xtc:codegen:tuple* *xtc:codegen:pointer*) (cdr stub-type)))
                  (callback-ir (string-append "define dllexport ccc void @" (string-append symname-string "_callback(ptr %dat, ptr %inzone) alwaysinline nounwind {\n"
                                                                                           "entry:\n"
                                                                                           (apply string-append (map (lambda (n t ap a)
                                                                                                                       (string-append ap " = getelementptr " (xtc:codegen:ir-type (xtc:codegen:strip-ptr-depth cb-struct-type)) ", ptr %dat, i32 0, i32 " (number->string n) "\n"
-                                                                                                                                     a " = load " (xtc:codegen:get-ir-type t) ", ptr " ap "\n"))
+                                                                                                                                     a " = load " (xtc:codegen:ir-type t) ", ptr " ap "\n"))
                                                                                                                     (make-list-with-proc (- (length stub-type) 1) (lambda (i) i)) ;(+ i 1)))
                                                                                                                     (cdr stub-type)
                                                                                                                     (make-list-with-proc (- (length stub-type) 1)
@@ -366,11 +355,11 @@
                                                                                           "%ff = load ptr, ptr %fPtr\n"
                                                                                           "%ee = load ptr, ptr %ePtr\n"
                                                                                           (if (xtc:codegen:void? (car stub-type)) "" "%result = ")
-                                                                                          "call fastcc " (xtc:codegen:get-ir-type (car stub-type)) " %ff(ptr %inzone, ptr %ee"
+                                                                                          "call fastcc " (xtc:codegen:ir-type (car stub-type)) " %ff(ptr %inzone, ptr %ee"
                                                                                           ;;"call ccc " (xtc:codegen:get-type-str (car stub-type)) " %ff(ptr %_zonei8, ptr %ee"
                                                                                           (apply string-append (map (lambda (t n)
                                                                                                                       (string-append ", "
-                                                                                                                                     (xtc:codegen:get-ir-type t)
+                                                                                                                                     (xtc:codegen:ir-type t)
                                                                                                                                      " " n))
                                                                                                                     (cdr stub-type)
                                                                                                                     (make-list-with-proc (length (cdr stub-type))
@@ -459,11 +448,11 @@
                                                                     "%ff = load ptr, ptr %fPtr\n"
                                                                     "%ee = load ptr, ptr %ePtr\n"
                                                                     (if (xtc:codegen:void? (car stub-type)) "" "%result = ")
-                                                                    "call fastcc " (xtc:codegen:get-ir-type (car stub-type)) " %ff(ptr %_zonei8, ptr %ee"
+                                                                    "call fastcc " (xtc:codegen:ir-type (car stub-type)) " %ff(ptr %_zonei8, ptr %ee"
 
                                                                     (apply string-append
                                                                            (map (lambda (t n)
-                                                                                  (string-append ", " (xtc:codegen:get-ir-type t) " " n))
+                                                                                  (string-append ", " (xtc:codegen:ir-type t) " " n))
                                                                                 (cdr stub-type)
                                                                                 (make-list-with-proc (length (cdr stub-type))
                                                                                                      (lambda (i) (string-append "%arg_" (atom->string i))))))
@@ -544,7 +533,7 @@
             (if *xtc:globals:compile*
                 ;; make sure the (now resolved) function types hit the
                 ;; closure/nativefunc cache
-                (let ((closure-type-list (xtc:codegen:get-type-from-str closure-type)))
+                (let ((closure-type-list closure-type))
                   (if (and (xtc:cache:closure-exists? symname-string)
                            (xtc:aot:currently-compiling?))
                       (if (not (equal? closure-type-list (xtc:cache:get-closure-type symname-string)))

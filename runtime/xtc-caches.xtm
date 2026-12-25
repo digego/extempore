@@ -314,7 +314,7 @@
     (let ((type (xtc:cache:get-closure-type name)))
       (if (or (not type) (null? type))
           #f
-          (map xtc:codegen:get-type-str (cdr type))))))
+          (cdr type)))))
 
 (define xtc:cache:closure-exists?
   (lambda (closure-name)
@@ -870,7 +870,7 @@
     (let ((type (xtc:cache:get-nativefunc-type name)))
       (if (or (not type) (null? type))
           #f
-          (map xtc:codegen:get-type-str (cdr type))))))
+          (cdr type)))))
 
 (define xtc:cache:nativefunc-exists?
   (lambda (nativefunc-name)
@@ -1508,18 +1508,6 @@
   (lambda (name)
     (if (symbol? name) (set! name (symbol->string name)))
     (hashtable-ref *xtc:cache:generictype-cache* name)))
-
-;; checks both named types and poly types
-(define xtc:cache:get-named-type
-  (lambda (name)
-    (or (xtc:cache:get-generictype-candidate-types name)
-        (xtc:cache:get-polytype-candidate-types name)
-        (let ((from-cache (xtc:cache:get-namedtype-type name)))
-          (and from-cache
-               ;; because the old (pre-mcjit) version used
-               ;; llvm:get-named-type, which returned the type in
-               ;; LLVM IR format, we convert to this format
-               (xtc:codegen:get-type-str from-cache))))))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

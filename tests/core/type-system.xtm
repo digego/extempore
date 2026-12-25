@@ -98,13 +98,14 @@
 ;; an i64 after a narrower field, tail padding after one, a non-power-of-two
 ;; vector (rounded up by LLVM), nested tuples and array fields.
 
-(xtmtest-result (xtc:codegen:get-type-size "{i1,i64}") 16 "type-size {i1,i64}")
-(xtmtest-result (xtc:codegen:get-type-size "{i64,float}") 16 "type-size {i64,float}")
-(xtmtest-result (xtc:codegen:get-type-size "{i32,i64,i32}") 24 "type-size {i32,i64,i32}")
-(xtmtest-result (xtc:codegen:get-type-size "<3 x float>") 16 "type-size <3 x float>")
-(xtmtest-result (xtc:codegen:get-type-size "{<3 x float>,i1}") 32 "type-size {<3 x float>,i1}")
-(xtmtest-result (xtc:codegen:get-type-size "{i1,{i32,i64}}") 24 "type-size {i1,{i32,i64}}")
-(xtmtest-result (xtc:codegen:get-type-size "{[3 x i8],i64}") 16 "type-size {[3 x i8],i64}")
+(define type-size (lambda (pretty) (xtc:codegen:get-type-size (xtc:codegen:get-type-from-pretty-str pretty))))
+(xtmtest-result (type-size "<i1,i64>") 16 "type-size <i1,i64>")
+(xtmtest-result (type-size "<i64,float>") 16 "type-size <i64,float>")
+(xtmtest-result (type-size "<i32,i64,i32>") 24 "type-size <i32,i64,i32>")
+(xtmtest-result (type-size "/3,float/") 16 "type-size /3,float/")
+(xtmtest-result (type-size "</3,float/,i1>") 32 "type-size </3,float/,i1>")
+(xtmtest-result (type-size "<i1,<i32,i64>>") 24 "type-size <i1,<i32,i64>>")
+(xtmtest-result (type-size "<|3,i8|,i64>") 16 "type-size <|3,i8|,i64>")
 
 (bind-type Pad1 <i1,i64>)
 (bind-type Pad2 <i64,float>)
@@ -203,3 +204,22 @@
 
 (xtmtest-result (convert_i32_to_i16 70000) 4464)
 (xtmtest-result (convert_i32_to_i16 -2) -2)
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;
+;; Mistakes which the compiler has to report
+
+(bind-func test_mistake_call (lambda (f:[double,double]* x:double) (f x)))
+
+;; a C or static function isn't a closure, though a cast or fptrcall takes its
+;; address
+(bind-func static test_mistake_static (lambda (x:double) (* x 2.0)))
+(xtmtest-compile-fails (bind-func test_mistake_c (lambda () (test_mistake_call atan 1.0))))
+(xtmtest-compile-fails (bind-func test_mistake_s (lambda () (test_mistake_call test_mistake_static 1.0))))
+(bind-func test_c_function_address
+  (lambda () (if (null? (cast fdim i8*)) 0.0 (fptrcall fdim 5.0 1.0))))
+(xtmtest-result (test_c_function_address) 4.0)
+
+;; an array in a tuple, where a pointer to it is needed
+(xtmtest-compile-fails
+ (bind-func test_mistake_aset (lambda (t:<i64,|64,float|>*) (aset! (tref t 1) 0 1.0) 1)))
