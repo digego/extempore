@@ -311,6 +311,32 @@ TEST_F(Isolated, StoppingItLeavesTheRest) {
     EXPECT_EQ(s7_current_input_port(sc), sEmptyPort);
 }
 
+// A stop can come between any two of the evaluator's operations, and s7 doesn't
+// always have an environment as the current one then: a call with three arguments
+// keeps the second there. These functions have no body of two forms, so the hook
+// is only called every 1,024 operations, and nesting makes each round's loop a
+// different length, so that the stops fall all over it.
+TEST_F(Isolated, TheCollectorRunsAfterAStopAnywhere) {
+    static int calls;
+    load(
+        "(define big 123456)"
+        "(define (inside a) (let ((b a)) (if (pair? b) (inside (car b)) b)))"
+        "(define (three a b c) (if (pair? a) a (list a b c)))"
+        "(define (forever x) (if (three (inside x) (inside (+ big 1)) (inside 3)) (forever x) x))");
+    for (int depth = 0; depth < 40; ++depth) {
+        const std::string code =
+            "(forever '" + std::string(depth, '(') + "1" + std::string(depth, ')') + ")";
+        for (int stop = 0; stop < 40; ++stop) {
+            calls = stop;
+            s7_set_begin_hook(sc, [](s7_scheme*, bool* Quit) { *Quit = calls-- == 0; });
+            s7_eval_c_string(sc, code.c_str());
+            s7_set_begin_hook(sc, nullptr);
+            ASSERT_EQ(calls, -1);
+            ASSERT_EQ(eval("(begin (gc) (three (inside 1) (inside 2) (inside 3)))"), "(1 2 3)");
+        }
+    }
+}
+
 TEST_F(Isolated, ManyInARow) {
     EXPECT_EQ(eval("(begin (do ((i 0 (+ i 1))) ((= i 20000))"
                    "         (isolated (lambda () (set! x (+ x 1)))))"

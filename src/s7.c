@@ -56619,6 +56619,7 @@ static bool call_begin_hook(s7_scheme *sc)
 #if With_History
       slot_set_value(sc->error_history, sc->F);
 #endif
+      set_curlet(sc, sc->rootlet); /* extempore: it may not be a let here, see op_any_closure_3p and the comment in error_nr */
       let_set_outlet(sc->owlet, sc->curlet);
       sc->value = make_symbol(sc, "begin-hook-interrupt", 20);
       /* otherwise the evaluator returns whatever random thing is in sc->value (normally #<closure>)
