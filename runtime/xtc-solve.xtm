@@ -630,6 +630,17 @@
                (xtc:type:napp? t))
            (not (xtc:type:project-field-term aggterm idx))))))
 
+;; Whether an aggregate has turned out to be a type with no elements.
+(define xtc:solve:no-elements?
+  (lambda (aggterm)
+    (let ((t (if (xtc:type:ptr? aggterm) (xtc:type:ptr-to aggterm) aggterm)))
+      (not (or (xtc:type:var? t)
+               (xtc:type:tuple? t)
+               (xtc:type:array? t)
+               (xtc:type:vector? t)
+               (xtc:type:named? t)
+               (xtc:type:napp? t))))))
+
 (define xtc:solve:discharge-projects
   (lambda (pending intern subst)
     (let loop ((ps pending) (subst subst) (still '()) (progress #f))
@@ -706,6 +717,12 @@
                                            " of " (xtc:type:to-pretty aggterm intern))))
                    ((xtc:solve:tuple-index-oob? aggterm (cadddr c))
                     (xtc:diagnostics:print-index-oob-error 'tuple (cadddr c)))
+                   ((xtc:solve:no-elements? aggterm)
+                    (xtc:solve:conflict!
+                     (lambda (ground)
+                       (xtc:diagnostics:note
+                        (string-append (xtc:type:to-pretty aggterm intern)
+                                       " is not a tuple, an array or a vector, nor a pointer to one\n")))))
                    (else
                     (loop (cdr ps) subst (cons c still) progress)))))))))))
 

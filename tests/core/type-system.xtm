@@ -226,3 +226,8 @@
 
 ;; the maths functions take floats
 (xtmtest-compile-fails (bind-func test_mistake_sin (lambda (x:i64) (sin x))))
+
+;; an element of something without elements, and an index known only when it runs
+(xtmtest-compile-fails (bind-func test_mistake_tref (lambda (x:i64) (tref x 0))))
+(xtmtest-compile-fails (bind-func test_mistake_aref (lambda (x:i64*) (let ((y (aref x 0))) 1))))
+(xtmtest-compile-fails (bind-func test_mistake_index (lambda (t:<i64,i64>* i:i64) (tset! t i 1))))

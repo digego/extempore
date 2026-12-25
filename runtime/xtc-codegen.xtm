@@ -2694,6 +2694,18 @@
         (xtc:codegen:strip-space os)))))
 
 
+;; The type of the element which AST, a tref, a tref-ptr or a tset!, is for.
+(define xtc:codegen:tuple-element-type
+  (lambda (tuple-type ast)
+    (let ((index (caddr ast)))
+      (if (not (xtc:codegen:tuple? tuple-type))
+          (xtc:diagnostics:print-bad-type-error-with-ast tuple-type "must be a tuple" ast))
+      (if (not (integer? index))
+          (xtc:diagnostics:print-compiler-error "the index of a tuple must be a literal integer" ast))
+      (if (not (< -1 index (length (cdr tuple-type))))
+          (xtc:diagnostics:print-index-oob-error 'tuple ast))
+      (list-ref (cdr tuple-type) index))))
+
 (define xtc:codegen:compiler:tuple-ref
   (lambda (ast types)
     ;; arg 1 for tuples must be a symbol
@@ -2707,22 +2719,8 @@
            (tuple-type (or (xtc:cache:get-namedtype-type (cadr var))
                            (cadr var)))
            (ttype tuple-type)
-           (num-fields (length (cdr tuple-type)))
-           ;; guard the lookup so an out-of-bounds literal index doesn't crash
-           ;; here (in the let*) before the bounds check below can report it
-           (element-type (if (and (integer? (caddr ast))
-                                  (>= (caddr ast) 0)
-                                  (< (caddr ast) num-fields))
-                             (list-ref (cdr tuple-type) (caddr ast))
-                             #f)))
+           (element-type (xtc:codegen:tuple-element-type tuple-type ast)))
       ;; type tests
-      (if (not (xtc:codegen:tuple? (cadr var)))
-          (xtc:diagnostics:print-bad-type-error-with-ast (cadr var) "must be a tuple" ast))
-      (if (not (integer? (caddr ast)))
-          (xtc:diagnostics:print-bad-type-error (caddr ast) "tref index must be an integer"))
-      (if (and (integer? (caddr ast))
-               (or (< (caddr ast) 0) (>= (caddr ast) num-fields)))
-          (xtc:diagnostics:print-index-oob-error 'tuple ast))
       (if (not (xtc:codegen:fixed-point? (cadr idx)))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr idx) "index must be an integer" ast))
       (emit var-str os)
@@ -2768,22 +2766,8 @@
            (tuple-type (let ((r (cadr var)))
                          (or (xtc:cache:get-namedtype-type r) r)))
            ;(ttype (xtc:codegen:get-type-str tuple-type))
-           (num-fields (length (cdr tuple-type)))
-           ;; guard the lookup so an out-of-bounds literal index doesn't crash
-           ;; here (in the let*) before the bounds check below can report it
-           (element-type (if (and (integer? (caddr ast))
-                                  (>= (caddr ast) 0)
-                                  (< (caddr ast) num-fields))
-                             (list-ref (cdr tuple-type) (caddr ast))
-                             #f)))
+           (element-type (xtc:codegen:tuple-element-type tuple-type ast)))
       ;; type tests
-      (if (not (xtc:codegen:tuple? (cadr var)))
-          (xtc:diagnostics:print-bad-type-error-with-ast (cadr var) "must be a tuple" ast))
-      (if (not (integer? (caddr ast)))
-          (xtc:diagnostics:print-bad-type-error (caddr ast) "tref index must be an integer"))
-      (if (and (integer? (caddr ast))
-               (or (< (caddr ast) 0) (>= (caddr ast) num-fields)))
-          (xtc:diagnostics:print-index-oob-error 'tuple ast))
       (if (not (xtc:codegen:fixed-point? (cadr idx)))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr idx) "index must be an integer" ast))
       (emit var-str os)
@@ -2822,15 +2806,13 @@
            (var (xtc:codegen:ssa-temp))
            (tuple-type (or (xtc:cache:get-namedtype-type (cadr var))
                            (cadr var)))
-           (element-type (list-ref (cdr tuple-type) (caddr ast)))
+           (element-type (xtc:codegen:tuple-element-type tuple-type ast))
            (index-str (xtc:codegen:compiler (caddr ast) types))
            (idx (xtc:codegen:ssa-temp))
            (val-str (xtc:codegen:compiler (cadddr ast) types element-type))
            (val (xtc:codegen:ssa-temp)))
       ;;(println 'var: var 'idx: idx 'val: val 'elementtype: element-type)
       ;; type tests
-      (if (not (xtc:codegen:tuple? (cadr var)))
-          (xtc:diagnostics:print-bad-type-error-with-ast (cadr var) "tuple must be a pointer" ast))
       (if (not (xtc:codegen:fixed-point? (cadr idx)))
           (xtc:diagnostics:print-bad-type-error-with-ast (cadr idx) "index must be an integer" ast))
 

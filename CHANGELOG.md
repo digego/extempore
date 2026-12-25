@@ -62,6 +62,10 @@ closure or a tuple with a type variable in it, such as the `[!b,!a]*` of a
 generic type's parameters or in whether an argument is a pointer, where the
 second replaced the first.
 
+A `tref`, `aref` or `vref` of something which isn't a tuple, an array or a
+vector, and a `tset!` whose index is a variable, say what is wrong, where they
+showed an error from inside the compiler.
+
 A `bind-func`'s zone size is used: `(bind-func f 1000000 ...)` allocates that
 much for `f` when it is compiled, where only a library compiled ahead of time
 did. `not`, `free`, `pdref` and `quote` with two arguments are an error, where
