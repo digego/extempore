@@ -1,10 +1,10 @@
 #ifndef S7_H
 #define S7_H
 
-#define S7_VERSION "11.7"
-#define S7_DATE "5-Feb-2026"
+#define S7_VERSION "11.9"
+#define S7_DATE "25-Dec-2026"
 #define S7_MAJOR_VERSION 11
-#define S7_MINOR_VERSION 7
+#define S7_MINOR_VERSION 9
 
 #include <stdint.h>           /* for int64_t */
 
@@ -12,7 +12,7 @@ typedef int64_t s7_int;
 typedef double s7_double;
 
 #ifndef __cplusplus
-#ifndef _MSC_VER
+#if (!defined(_MSC_VER)) || (_MSC_VER >= 1800)
   #include <stdbool.h>
 #else
 #ifndef true
@@ -59,9 +59,10 @@ s7_scheme *s7_init(void);
    * s7_pointer is a Scheme object of any (Scheme) type
    * s7_init creates the interpreter.
    */
-void s7_free(s7_scheme *sc);
+void s7_free(s7_scheme *sc);                                         /* free all the memory associated with just the given interpreter */
 
 typedef s7_pointer (*s7_function)(s7_scheme *sc, s7_pointer args);   /* that is, obj = func(s7, args) -- args is a list of arguments */
+typedef s7_pointer (*s7_chooser)(s7_scheme *sc, s7_pointer func, int32_t args, s7_pointer expr);
 typedef s7_pointer (*s7_pfunc)(s7_scheme *sc);
 
 s7_pointer s7_f(s7_scheme *sc);                                      /* #f */
@@ -290,6 +291,7 @@ bool s7_is_real(s7_pointer p);                                               /* 
 s7_double s7_real(s7_pointer p);                                             /* Scheme real -> C double */
 s7_pointer s7_make_real(s7_scheme *sc, s7_double num);                       /* C double -> Scheme real */
 s7_pointer s7_make_mutable_real(s7_scheme *sc, s7_double n);
+s7_pointer s7_wrap_real(s7_scheme *sc, s7_double x);
 s7_double s7_number_to_real(s7_scheme *sc, s7_pointer x);                    /* x can be any kind of number */
 s7_double s7_number_to_real_with_caller(s7_scheme *sc, s7_pointer x, const char *caller);
 s7_double s7_number_to_real_with_location(s7_scheme *sc, s7_pointer x, s7_pointer caller);
@@ -446,7 +448,7 @@ s7_pointer s7_sublet(s7_scheme *sc, s7_pointer env, s7_pointer bindings);   /* (
 s7_pointer s7_inlet(s7_scheme *sc, s7_pointer bindings);                    /* (inlet ...) */
 s7_pointer s7_varlet(s7_scheme *sc, s7_pointer env, s7_pointer symbol, s7_pointer value); /* (varlet env symbol value) */
 s7_pointer s7_let_to_list(s7_scheme *sc, s7_pointer env);                   /* (let->list env) */
-bool s7_is_let(s7_pointer e);                                               /* )let? e) */
+bool s7_is_let(s7_pointer e);                                               /* (let? e) */
 s7_pointer s7_let_ref(s7_scheme *sc, s7_pointer env, s7_pointer sym);       /* (let-ref e sym) */
 s7_pointer s7_let_set(s7_scheme *sc, s7_pointer env, s7_pointer sym, s7_pointer val); /* (let-set! e sym val) */
 s7_pointer s7_openlet(s7_scheme *sc, s7_pointer e);                         /* (openlet e) */
@@ -499,10 +501,10 @@ s7_pointer s7_define_variable(s7_scheme *sc, const char *name, s7_pointer value)
 s7_pointer s7_define_variable_with_documentation(s7_scheme *sc, const char *name, s7_pointer value, const char *help);
 s7_pointer s7_define_constant(s7_scheme *sc, const char *name, s7_pointer value);
 s7_pointer s7_define_constant_with_documentation(s7_scheme *sc, const char *name, s7_pointer value, const char *help);
-s7_pointer s7_define_constant_with_environment(s7_scheme *sc, s7_pointer envir, const char *name, s7_pointer value);
+s7_pointer s7_define_constant_with_environment(s7_scheme *sc, s7_pointer env, const char *name, s7_pointer value);
   /* These functions add a symbol and its binding to either the top-level environment
-   *    or the 'env' passed as the second argument to s7_define.  Except for s7_define, they return
-   *    the name as a symbol.
+   *    or the 'env' passed as the second argument to s7_define and s7_define_constant_with_environment.
+   *    Except for s7_define, they return the name as a symbol.
    *
    *    s7_define_variable(sc, "*features*", s7_nil(sc));
    *
@@ -534,6 +536,7 @@ s7_pointer s7_arity(s7_scheme *sc, s7_pointer x);                           /* (
 const char *s7_help(s7_scheme *sc, s7_pointer obj);                         /* (help obj) */
 s7_pointer s7_make_continuation(s7_scheme *sc);                             /* call/cc... (see example below) */
 s7_pointer s7_function_let(s7_scheme *sc, s7_pointer obj);                  /* obj is from s7_make_c_function and friends */
+s7_pointer s7_function_set_chooser(s7_scheme *sc, s7_pointer func, s7_chooser chooser);
 
 const char *s7_documentation(s7_scheme *sc, s7_pointer p);                  /* (documentation x) if any (don't free the string) */
 const char *s7_set_documentation(s7_scheme *sc, s7_pointer p, const char *new_doc);
@@ -725,8 +728,8 @@ s7_pointer s7_iterate(s7_scheme *sc, s7_pointer iter);         /* (iterate iter)
 
 s7_pointer s7_copy(s7_scheme *sc, s7_pointer args);            /* (copy ...) */
 s7_pointer s7_fill(s7_scheme *sc, s7_pointer args);            /* (fill! ...) */
-s7_pointer s7_type_of(s7_scheme *sc, s7_pointer arg);          /* (type-of arg) */
-
+s7_pointer s7_type_of(s7_scheme *sc, s7_pointer obj);          /* (type-of obj) */
+s7_pointer s7_type_name(s7_scheme *sc, s7_pointer obj);        /* (type-name obj) */
 
 
 /* -------------------------------------------------------------------------------- */
@@ -987,6 +990,10 @@ bool s7_is_bignum(s7_pointer obj);
  *
  *        s7 changes
  *
+ * 17-Jun:    s7_wrap_real, s7_function_set_chooser, s7_chooser typedef.
+ * 5-Apr:     read-bytes, write-bytes.
+ * 31-Mar-26: s7_type_name, goto-active?
+ * --------
  * 7-Oct:     s7_safety_t and s7_defun.
  * 2-Oct:     s7_c_object_set_value.
  * 7-June:    *s7* 'hash-table-missing-key-value and 'iterator-at-end-value.
@@ -994,7 +1001,7 @@ bool s7_is_bignum(s7_pointer obj);
  * 3-Apr:     c-object-let.
  * 10-Mar-24: s7_make_int_vector_wrapper.
  * --------
- * 31-Dec:    s7_function_let as an experiment.
+ * 31-Dec:    s7_function_let.
  * 31-Aug:    s7_define_expansion.
  * 26-Aug:    deprecate s7_immutable and add s7_set_immutable with s7_scheme* argument.
  * 16-Aug:    s7 complex vectors.
