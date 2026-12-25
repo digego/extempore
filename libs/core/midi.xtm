@@ -1100,7 +1100,9 @@ failure."
                 (*s7-catch* #t
                             (lambda () ((if (symbol? (cdr entry)) (eval (cdr entry)) (cdr entry))
                                         (midi:message status)))
-                            (lambda args (log:emit 'error 'midi "a listener failed:" args)))
+                            (lambda (tag info)
+                              (log:emit 'error 'midi "a listener failed:"
+                                        (sys:error-message tag (copy info)))))
                 (loop (midi_scheme_receive (car entry)))))))
       *midi:listeners*)
      (if (pair? *midi:listeners*)

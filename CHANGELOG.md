@@ -60,6 +60,10 @@ literal can come first in a comparison or a bitwise operation of any type:
 `(= 4 x)` and `(<< 1 x)` only compiled for an `i64`, and `(< 0.3 x)` for a
 `double`.
 
+When a pattern, a change which was waiting for its cycle or a MIDI listener
+fails, the log has the error's message. It had s7's internal form of it, such as
+`(wrong-type-arg ("~A argument, ~S, is ~A but should be ~A" car 5 ...))`.
+
 Binding a type again with other fields is an error, unless it is a generic one.
 The new fields were ignored, and nothing said so. An error in a function which
 `bind-type` makes, or in any code inside `sys:with-quiet-compiler`, is reported

@@ -1526,8 +1526,9 @@
                       (*studio:change-time* (studio:time-at cycle)))
                      (for-each (lambda (change)
                                  (*s7-catch* #t change
-                                             (lambda args
-                                               (studio:error "a change due at cycle" (* 1.0 cycle) "failed:" args))))
+                                             (lambda (tag info)
+                                               (studio:error "a change due at cycle" (* 1.0 cycle) "failed:"
+                                                             (sys:error-message tag (copy info))))))
                                changes))))
 
 ;; Queue the patterns' notes for the next so many seconds. A change which is
@@ -1549,9 +1550,10 @@
              (lambda (entry)
                (*s7-catch* #t
                            (lambda () (studio:play-span (cdr entry) from to studio:time-at (car entry)))
-                           (lambda args
+                           (lambda (tag info)
                              (studio:warn-once (list 'broken (car entry))
-                                               "the pattern" (car entry) "failed:" args))))
+                                               "the pattern" (car entry) "failed:"
+                                               (sys:error-message tag (copy info))))))
              *studio:patterns*))
         (if (> to *studio:scheduled-to*) (set! *studio:scheduled-to* to))
         (if due

@@ -116,6 +116,28 @@
 (play-to 3)
 (xtmtest-result (played) '((2 c)) "and-the-next-change-is-made-at-once")
 
+;; an error in a pattern or a change which is under way is logged, and the rest
+;; play on
+(restart)
+(define late-car
+  (lambda (x)
+    (studio:make-pattern (lambda (from end) (if (>= from 1) (list (car x)) '())))))
+(define logged '())
+(let ((log-it studio:error))
+  (set! studio:error (lambda args (set! logged (cons args logged))))
+  (d1 'b)
+  (d2 (late-car 5))
+  (at-cycle 2 (studio:change (lambda () (vector-ref (vector 1) 1))))
+  (play-to 1)
+  (play-to 3)
+  (set! studio:error log-it))
+(xtmtest-result (played) '((0 b) (1 b) (2 b)) "the-others-play-on")
+(xtmtest-result (reverse logged)
+                '(("the pattern" d2 "failed:" "car argument, 5, is an integer but should be a pair")
+                  ("a change due at cycle" 2.0 "failed:"
+                   "vector-ref second argument, 1, is out of range (it is too large)"))
+                "and-the-log-says-what-was-wrong")
+
 ;; the other things which change the music
 (restart)
 (at-cycle 1 (ctl 'bass 'cutoff 500))
