@@ -11,14 +11,6 @@
 // add_address_table); do not turn it into a map.
 
 namespace extemp::closure_table {
-EXPORT closure_address_table* get_address_table(const char* name, closure_address_table* table) {
-    for (; table; table = table->next) {
-        if (std::string_view(table->name) == name) {
-            return table;
-        }
-    }
-    return nullptr;
-}
 
 EXPORT uint32_t get_address_offset(uint64_t id, closure_address_table* table) {
     for (; table; table = table->next) {

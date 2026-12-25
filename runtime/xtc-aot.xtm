@@ -188,18 +188,6 @@
 ;; polytype
 ;; generictype
 
-(define xtc:aot:get-llvm-path
-  (lambda ()
-    (let ((path_from_env (sys:command-output (xtc:aot:unix-or-windows "echo $EXT_LLVM_DIR" "echo %EXT_LLVM_DIR%"))))
-      (cond
-        ((not (or (string=? path_from_env "") (string=? path_from_env "%EXT_LLVM_DIR%")))
-         (xtc:aot:sanitize-platform-path path_from_env))
-        ((not (null? (sys:directory-list (string-append (sys:share-dir) "/llvm"))))
-         (xtc:aot:sanitize-platform-path (string-append (sys:share-dir) "/llvm")))
-        (else
-         (log:emit 'warning 'compiler "could not find llvm path")
-         #f)))))
-
 ;; insert arbitrary sexp into the AOT-compilation
 ;; file, otherwise do nothing
 (define-macro (xtc:aot:insert-forms . forms)
@@ -209,13 +197,6 @@
                   `(begin (write ',sexp *xtc:aot:current-output-port*)
                           (newline *xtc:aot:current-output-port*)))
                 forms))))
-
-;; insert arbitrary sexp into the AOT-compilation
-(define xtc:aot:insert-sexpr
-  (lambda (sexpr)
-    (if (output-port? *xtc:aot:current-output-port*)
-        (begin (write sexpr *xtc:aot:current-output-port*)
-               (newline *xtc:aot:current-output-port*)))))
 
 (define-macro (xtc:aot:do-or-emit . forms)
   (if (not (output-port? *xtc:aot:current-output-port*))

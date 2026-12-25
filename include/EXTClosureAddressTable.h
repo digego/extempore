@@ -18,8 +18,6 @@ struct closure_address_table {
     struct closure_address_table* next;
 };
 
-EXPORT closure_address_table*
-get_address_table(const char* name, extemp::closure_table::closure_address_table* table);
 EXPORT closure_address_table* add_address_table(llvm_zone_t* zone, char* name, uint32_t offset,
                                                 char* type, int alloctype,
                                                 closure_address_table* table);

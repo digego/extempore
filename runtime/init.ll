@@ -36,12 +36,6 @@
 ;; Note: Type definitions and declarations from bitcode.ll are already
 ;; available when this file is compiled, so we only define what's unique here.
 
-;; DSP wrapper function pointer types
-%wt = type double (ptr, ptr, double, i64, i64, ptr)
-%wts = type double (ptr, ptr, ptr, i64, i64, ptr)
-%wt_f = type float (ptr, ptr, float, i64, i64, ptr)
-%wts_f = type float (ptr, ptr, ptr, i64, i64, ptr)
-
 ;; Double-precision sample DSP wrapper
 define dllexport double @imp_dsp_wrapper(ptr %_zonei8, ptr %closure, double %sample, i64 %time, i64 %channel, ptr %data)
 {
@@ -88,13 +82,4 @@ entry:
   %e = load ptr, ptr %ePtr
   %result = tail call fastcc float %f(ptr %_zonei8, ptr %e, ptr %sample, i64 %time, i64 %channel, ptr %data)
   ret float %result
-}
-
-;; Get the environment pointer from a closure
-define dllexport ptr @impc_get_env(ptr %impz, ptr %closure)
-{
-entry:
-  %ePtr = getelementptr { ptr, ptr, ptr }, ptr %closure, i32 0, i32 1
-  %e = load ptr, ptr %ePtr
-  ret ptr %e
 }

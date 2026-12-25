@@ -363,7 +363,6 @@
                                                                                                                     (make-list-with-proc (- (length stub-type) 1)
                                                                                                                                          (lambda (i) (string-append "%arg_" (atom->string i))))))
                                                                                           ;"%_zone = call ccc ptr @llvm_peek_zone_stack()\n"
-                                                                                          ;"%_zone = call ccc ptr @llvm_zone_callback_setup()\n"
                                                                                           ;"%_zonei8 = bitcast ptr %_zone to ptr\n"
                                                                                           "call ccc void @llvm_push_zone_stack(ptr %inzone)\n"
                                                                                           "%ptr = getelementptr [1 x ptr], ptr @" symname-string "_var, i32 0, i32 0\n"

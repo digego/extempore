@@ -65,7 +65,6 @@ EXPORT llvm_zone_t* llvm_pop_zone_stack();
 EXPORT llvm_zone_t* llvm_peek_zone_stack_extern();
 EXPORT void llvm_push_zone_stack_extern(llvm_zone_t* Zone);
 EXPORT llvm_zone_t* llvm_zone_create_extern(uint64_t Size);
-EXPORT llvm_zone_t* llvm_zone_callback_setup();
 
 // While one is alive, this thread has only the zones which it had when its
 // stack was Base: the ones pushed since are out of the way of code which runs

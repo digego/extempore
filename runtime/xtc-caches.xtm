@@ -488,7 +488,6 @@
             ("funlockfile" . #((213 -1 108) "" ())) ;; libpthread
             ("fwrite" . #((213 2 108 2 2 108) "" ())) ;; libc
             ;;    ("get_address_offset" . #((213 4 108 "%clsvar*") "" ())) ;; internal
-            ;;    ("get_address_table" . #((213 "%clsvar*" 108 "%clsvar*") "" ())) ;; internal
             ("getc" . #((213 4 108) "" ())) ;; libc
             ("getc_unlocked" . #((213 4 108) "" ())) ;; libc
             ("getchar" . #((213 4) "" ())) ;; libc
@@ -900,13 +899,6 @@
   (lambda (closure-or-nativefunc-name)
     (or (xtc:cache:closure-exists? closure-or-nativefunc-name)
         (xtc:cache:nativefunc-exists? closure-or-nativefunc-name))))
-
-(define xtc:cache:get-closure-or-nativefunc-arg-types
-  (lambda (closure-or-nativefunc-name)
-    (let ((res (xtc:cache:get-closure-arg-types closure-or-nativefunc-name)))
-      (if (or (not res) (null? res))
-          (xtc:cache:get-nativefunc-arg-types closure-or-nativefunc-name)
-          res))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;
 ;; polymorphic functions
@@ -1412,20 +1404,6 @@
               ;; (println 'best: w ': (length weights) '-> (assoc w weights))
               (cdddr (assoc w weights))))))))
 
-(define xtc:cache:genericfunc-pretty-print
-  (lambda (name)
-    (if (symbol? name) (set! name (symbol->string name)))
-    (let ((candidates (reverse (or (hashtable-ref *xtc:cache:genericfunc-cache* name) '()))))
-      (if (null? candidates)
-          (begin
-            (print "No generic specialisations found for ")
-            (print-with-colors *xtc:globals:pretty-print-name-color* 'default #t (print name))
-            (println))
-          (xtc:cache:pretty-print-candidates
-           "Generic specialisations for " name
-           (map (lambda (gf-list) (cons (car gf-list) (caddr gf-list))) candidates))))
-    #t))
-
 ;;;;;;;;;;;;;;;;;;;;
 ;; polymorphic types
 ;; -----------------
@@ -1482,17 +1460,6 @@
     (let ((candidates (xtc:cache:get-polytype-candidate-list polytype-name)))
       (and candidates
            (map (lambda (func-vector) (vector-ref func-vector 1)) candidates)))))
-
-(define xtc:cache:polytype-pretty-print
-  (lambda (polytype-name)
-    (let ((candidates (xtc:cache:get-polytype-candidate-list polytype-name)))
-      (and candidates
-           (xtc:cache:pretty-print-candidates
-            "Polymorphic types for " polytype-name
-            (map (lambda (func-vector)
-                   (cons (vector-ref func-vector 0)
-                         (xtc:codegen:pretty-print-type (vector-ref func-vector 1))))
-                 candidates))))))
 
 ;;;;;;;;;;;;;;;;
 ;; generic types

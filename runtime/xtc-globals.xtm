@@ -172,7 +172,6 @@
 
 (define *xtc:globals:pretty-print-name-color* 'green)
 (define *xtc:globals:pretty-print-type-color* 'yellow)
-(define *xtc:globals:pretty-print-error-color* 'red)
 (define *xtc:globals:pretty-print-code-color* 'cyan)
 
 ;; Compiler diagnostics
@@ -439,20 +438,6 @@
                              (print " to ")
                              (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print (if (number? to) (xtc:codegen:get-type-str to) to) "\n"))))))
 
-(define xtc:diagnostics:print-could-not-resolve-types_find-expr
-  (lambda (name ast)
-    (cond ((atom? ast) #f)
-          ((and (pair? ast)
-                (symbol? (car ast))
-                (equal? name (car ast)))
-           (vector ast))
-          ((pair? ast)
-           (list (xtc:diagnostics:print-could-not-resolve-types_find-expr
-                  name (car ast))
-                 (xtc:diagnostics:print-could-not-resolve-types_find-expr
-                  name (cdr ast))))
-          (else #f))))
-
 (define xtc:diagnostics:print-could-not-resolve-type-error
   (lambda (types . message)
     (xtc:diagnostics:raise 'xtlang-type-error
@@ -489,13 +474,6 @@
                                    (print ":")
                                    (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print (cadr split-name) "\n")))
                                  (print-with-colors *xtc:globals:pretty-print-name-color* 'default #t (print name "\n")))))))
-
-(define xtc:diagnostics:print-missing-generic-type-error
-  (lambda (type-name)
-    (xtc:diagnostics:raise 'xtlang-type-error
-                           (lambda ()
-                             (print "cannot find generic type ")
-                             (print-with-colors *xtc:globals:pretty-print-type-color* 'default #f (print type-name "\n"))))))
 
 (define xtc:diagnostics:print-not-during-aot-error
   (lambda ()

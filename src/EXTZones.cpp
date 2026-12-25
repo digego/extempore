@@ -298,26 +298,6 @@ EXPORT llvm_zone_t* llvm_zone_create_extern(uint64_t Size) {
     return llvm_zone_create(Size);
 }
 
-namespace {
-
-thread_local llvm_zone_t* tls_llvm_callback_zone = nullptr;
-
-inline llvm_zone_t* llvm_threads_get_callback_zone() {
-    if (!tls_llvm_callback_zone) [[unlikely]] {
-        tls_llvm_callback_zone =
-            llvm_zone_create(uint64_t{1024} * 1024);  // default callback zone 1M
-    }
-    return tls_llvm_callback_zone;
-}
-
-}  // namespace
-
-EXPORT llvm_zone_t* llvm_zone_callback_setup() {
-    auto zone(llvm_threads_get_callback_zone());
-    llvm_push_zone_stack(zone);
-    return llvm_zone_reset(zone);
-}
-
 SetAside::SetAside(llvm_zone_stack*& Base) : mBase(Base), mTop(llvm_threads_get_zone_stack()) {
     for (llvm_zone_stack* zone = mTop; zone != mBase; zone = zone->tail) {
         if (!zone) {  // Base has been popped, so none of these were pushed since

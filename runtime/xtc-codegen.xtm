@@ -1019,17 +1019,6 @@
             (loop (+ i 1)))))
     table))
 
-(define xtc:codegen:convert-types
-  (lambda (t)
-    ;(print 't: t)
-    (if (null? t) '()
-        (if (atom? t)
-            (xtc:codegen:get-type-from-str (sexpr->string t))
-            (map (lambda (t)
-                   (xtc:codegen:convert-types t))
-                 t)))))
-
-
 (define xtc:codegen:str-list-check
   (lambda (type)
     ;; (println 'ir:str-list-check type)
@@ -1348,27 +1337,6 @@
               (emit  " %" (symbol->string (car arg)) os))))
       (xtc:codegen:strip-space os))))
 
-
-(define xtc:codegen:make-string
-  (lambda (ast)
-    (let* ((os (xtc:emit:new-buffer))
-           (cnt 0))
-      (emit (xtc:codegen:ssa-temp "zone" "%mzone*") " = load ptr, ptr %_zonei8Ptr\n"
-            os)
-      (emit (xtc:codegen:ssa-temp "string" "i8*") " = call ptr @llvm_zone_malloc(ptr "
-            (car (xtc:codegen:ssa-temp "zone")) ", i64 " (number->string (+ 1 (string-length ast))) ")\n" os)
-      (define strname (car (xtc:codegen:ssa-temp)))
-      (for-each (lambda (char)
-                  (emit (string-append (xtc:codegen:ssa-temp "val" "i8*") " = "
-                                       "getelementptr i8, ptr " strname
-                                       ", i32 " (number->string cnt) "\n") os)
-                  (emit (string-append "store i8 " (number->string (char->integer char))
-                                       ", ptr " (car (xtc:codegen:ssa-temp)) "\n") os)
-                  (set! cnt (+ cnt 1)))
-                (append (string->list ast) (list (integer->char 0))))
-      (xtc:codegen:ssa-temp "string" (car (xtc:codegen:ssa-temp "string")) (cadr (xtc:codegen:ssa-temp "string")))
-      (xtc:codegen:strip-space os))))
-
 (define xtc:codegen:make-const-string
   (lambda (ast)
     (let* ((os (xtc:emit:new-buffer))
@@ -1462,10 +1430,8 @@
                (varname (if (regex:match? (symbol->string (car e)) "__sub$")
                             (cadr (regex:matched (symbol->string (car e)) "(.*)__sub$"))
                             (symbol->string (car e))))
-               ;(name-str (xtc:codegen:make-string varname))
                (name-str (xtc:codegen:make-const-string varname))
                (name (xtc:codegen:ssa-temp))
-               ;(type-str (xtc:codegen:make-string (xtc:codegen:get-type-str (cdr e))))
                (type-str (xtc:codegen:make-const-string (xtc:codegen:get-type-str (cdr e))))
                (type (xtc:codegen:ssa-temp)))
           (emit name-str os2)
@@ -2063,16 +2029,6 @@
             " = alloca " (xtc:codegen:ir-type (cadr val)) "\n" os)
       (emit "store " (xtc:codegen:ir-type (cadr val)) " " (car val) ", ptr " (car (xtc:codegen:ssa-temp)))
       (xtc:codegen:strip-space os))))
-
-;; (xtc:codegen:gcnt [increment])
-;; (xtc:codegen:gcnt) ;; get current cnt
-;; (xtc:codegen:gcnt 2) ;; increment current cnt by 2
-(define xtc:codegen:gcnt
-  (let ((cnt 0))
-    (lambda args
-      (if (not (null? args))
-          (set! cnt (+ (car args) cnt)))
-      cnt)))
 
 ;; xtc:codegen:ssa-temp
 ;; usage:

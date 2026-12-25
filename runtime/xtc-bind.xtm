@@ -22,19 +22,6 @@
       (let ((entry (assoc 'xtm_exp_result types)))
         (if entry (cdr entry) '())))))
 
-(define xtc:bind:get-global-var-types
-  (lambda (ast)
-    (if (atom? ast)
-        (if (and (symbol? ast)
-                 (xtc:cache:globalvar-exists? (symbol->string ast)))
-            (cons ast (string->symbol (xtc:codegen:pretty-print-type (xtc:codegen:strip-ptr-depth (xtc:cache:get-globalvar-type (symbol->string ast))))))
-            #f)
-        (if (pair? ast)
-            (list (xtc:bind:get-global-var-types (car ast))
-                  (xtc:bind:get-global-var-types (cdr ast)))
-            #f))))
-
-
 (define xtc:bind:make-static-scheme-wrapper-ir
   (lambda (symname-string closure-type)
     (let* ((stub-type (xtc:codegen:get-closure-type-from-str closure-type))
@@ -195,8 +182,7 @@
   ;; if aot and func already exists then bomb out
   (if (and (output-port? *xtc:aot:current-output-port*)
            (xtc:cache:closure-exists? (symbol->string (car args))))
-      (begin ;; (xtc:aot:insert-sexpr `(println 'Warning: ',(car args) 'is 'overriden)) ;; insert warning into aot file
-        #t)
+      #t
       ;; if doc-string exists!
       (let ((func-name (car (regex:type-split (symbol->string (car args)) ":")))
             (zone-size (if (number? (cadr args)) (cadr args) *xtc:globals:default-zone-size*))
@@ -292,8 +278,7 @@
   ;; if aot and func already exists then bomb out
   (if (and (output-port? *xtc:aot:current-output-port*)
            (xtc:cache:closure-exists? (symbol->string (car args))))
-      (begin ;; (xtc:aot:insert-sexpr `(println 'Warning: ',(car args) 'is 'overriden)) ;; insert warning into aot file
-        #t)
+      #t
       ;; if doc-string exists!
       (let ((func-name (car (regex:type-split (symbol->string (car args)) ":")))
             (zone-size (if (number? (cadr args)) (cadr args) *xtc:globals:default-zone-size*))
@@ -435,20 +420,6 @@
  "bind an xtlang type alias"
  '(alias-name alias-target optional-docstring))
 
-(define xtc:bind:word-upcase
-  (lambda (w)
-    (let* ((n (string->list w))
-           (u (char-upcase (car n)))
-           (n1 (list->string (cons u (cdr n)))))
-      n1)))
-
-(define xtc:bind:word-downcase
-  (lambda (w)
-    (let* ((n (string->list w))
-           (u (char-downcase (car n)))
-           (n1 (list->string (cons u (cdr n)))))
-      n1)))
-
 ;; #316: a tuple field that is a pointer to a named type is normally deep
 ;; copied/freed/zcopied via that type's hcopy/hfree/zcopy poly. Opaque runtime
 ;; pointers such as mzone* have no such poly candidate, so emitting the deep call
@@ -517,8 +488,6 @@
            (arglst1 (make-list-with-proc (length a) (lambda (i) (string->symbol (string-append "arg_" (atom->string i))))))
            (arglst2 (range (length a)))
            (namestr (symbol->string name))
-           ;;(namestrup (xtc:bind:word-upcase (symbol->string name)))
-           ;;(namestrdown (xtc:bind:word-downcase (symbol->string name)))
            (ctype (string-append "["
                                  (if generic
                                      ;(apply string-append namestr ":" type "*"
@@ -1236,17 +1205,6 @@ e.g.
                 (sys:pop-memzone))
               (xtc:diagnostics:print-missing-identifier-error (string->symbol setter) 'closure-setter))))))
 
-(define xtc:bind:create-scm-wrapper?
-  (lambda (func-name)
-    (cl:every
-     (lambda (type)
-       (or (xtc:codegen:void? type)
-           (xtc:codegen:floating-point? type)
-           (xtc:codegen:fixed-point? type)
-           (xtc:codegen:pointer? type)))
-     (map xtc:codegen:get-type-from-str
-          (xtc:cache:get-closure-or-nativefunc-arg-types func-name)))))
-
 (define xtc:bind:adhoc-scheme-wrapper
   (lambda (polyname funcname)
     `(define ,(string->symbol polyname)
@@ -1375,29 +1333,6 @@ e.g.
 
 ;; old name (for compatibility)
 (define constrain-generic constrain-genericfunc)
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;;
-;; specialize generic type!
-;;
-(define xtc:bind:specialize-generictype
-  (lambda (sym . types)
-    ;; (println 'xtc:bind:specialize-generictype 'sym: sym types)
-    (if (not (xtc:cache:get-generictype-candidate-types (string->symbol sym)))
-        (xtc:diagnostics:print-missing-generic-type-error sym)
-        (let ((printspec *xtc:globals:print-code-specialization-compiles*))
-          (set! *xtc:globals:print-code-specialization-compiles* #t)
-          (for-each
-           (lambda (t)
-             (if (regex:match? t ":")
-                 (set! t (cadr (regex:type-split t ":"))))
-             (let ((newname (string-append sym "_poly_" (cname-encode t))))
-               (if (llvm:compile-ir (string-append "%" newname " = type " (xtc:codegen:get-ir-type (xtc:codegen:get-type-from-pretty-str t))))
-                   (xtc:bind:compile-type-dataconstructors (string->symbol newname) t #f #t #t #t)
-                   (xtc:diagnostics:print-compiler-error "failed to compile IR in xtc:bind:specialize-generictype" sym))))
-           types)
-          (set! *xtc:globals:print-code-specialization-compiles* printspec)
-          #t))))
 
 ;; force specializations on a generic funtion
 (define xtc:bind:specialize-genericfunc

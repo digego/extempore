@@ -95,8 +95,6 @@
 ;; A closure / function type: (closure return-type arg-type ...).
 (define xtc:type:closure      (lambda (ret . args) (cons 'closure (cons ret args))))
 (define xtc:type:closure?     (lambda (t) (and (pair? t) (eq? (car t) 'closure))))
-(define xtc:type:closure-ret  (lambda (t) (cadr t)))
-(define xtc:type:closure-args (lambda (t) (cddr t)))
 
 (define xtc:type:named      (lambda (name) (list 'named name)))
 (define xtc:type:named?     (lambda (t) (and (pair? t) (eq? (car t) 'named))))
@@ -114,11 +112,6 @@
 (define xtc:type:napp?     (lambda (t) (and (pair? t) (eq? (car t) 'napp))))
 (define xtc:type:napp-name (lambda (t) (cadr t)))
 (define xtc:type:napp-args (lambda (t) (cddr t)))
-
-;; A base (nullary) type is any symbol --- the constructor tags above only ever
-;; appear as the head of a list, never as a term in their own right.
-(define xtc:type:base?
-  (lambda (t) (symbol? t)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; substitutions       ;;

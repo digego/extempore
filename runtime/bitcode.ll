@@ -10,13 +10,11 @@
 
 ; Closure address table functions (implemented in C++)
 declare ptr @add_address_table(ptr, ptr, i32, ptr, i32, ptr) nounwind
-declare ptr @get_address_table(ptr, ptr) nounwind
 declare i32 @get_address_offset(i64, ptr) nounwind
 declare i1 @check_address_type(i64, ptr, ptr) nounwind
 declare i1 @check_address_exists(i64, ptr) nounwind
 
 ; Zone memory management functions (implemented in C++)
-declare ptr @llvm_zone_callback_setup() nounwind
 declare ptr @llvm_pop_zone_stack() nounwind
 declare void @llvm_zone_destroy(ptr) nounwind
 declare void @llvm_zone_print(ptr) nounwind
