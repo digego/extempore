@@ -73,6 +73,10 @@ too.
 vector as `_`, where it didn't compile, and all of a tuple of six elements,
 where it showed the fifth twice.
 
+On Windows, `println` in xtlang writes everything in order when the output is a
+file or a pipe. `printf`, `fprintf`, `sprintf`, `sscanf` and `fscanf` came from
+another C library than the other functions, with its own stdout.
+
 xtlang can call `rename`, `getc`, `tmpfile`, `rint`, `lround` and 21 more
 functions of the C library, which didn't compile in 0.9. `rint` and `logb`
 return a floating-point number, `ilogb` an `i32`, and so does `lrint`, since a C

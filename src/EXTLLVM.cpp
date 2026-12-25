@@ -90,6 +90,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 
@@ -1186,6 +1187,16 @@ const std::pair<const char*, void*> kRuntimeSymbols[] = {
     {"sys_sharedir", (void*)&sys_sharedir},
     {"sys_slurp_file", (void*)&sys_slurp_file},
     {"fp80_to_double_portable", (void*)&fp80_to_double_portable},
+#ifdef _WIN32
+    // Inline functions of stdio.h there. The only DLL which exports them is
+    // msvcrt.dll, and its stdout and files aren't those of ucrtbase.dll, which
+    // putchar, fopen and the others come from.
+    {"printf", (void*)&printf},
+    {"fprintf", (void*)&fprintf},
+    {"sprintf", (void*)&sprintf},
+    {"fscanf", (void*)&fscanf},
+    {"sscanf", (void*)&sscanf},
+#endif
 };
 
 }  // namespace

@@ -83,3 +83,15 @@
                (= (rename "std-test-a" "std-test-b") 0)
                (= (remove "std-test-b") 0)))))))
 (xtmtest-result (test_c_files) 1)
+
+;; what printf's family takes and what the others give belong to one C library
+(bind-func test_c_formatted_file
+  (lambda ()
+    (let ((file (fopen "std-test-c" "wb+")) (n:i32* (salloc)))
+      (fprintf file "%d %s" 42 "abc")
+      (rewind file)
+      (fscanf file "%d" n)
+      (fclose file)
+      (remove "std-test-c")
+      (pref n 0))))
+(xtmtest-result (test_c_formatted_file) 42)
