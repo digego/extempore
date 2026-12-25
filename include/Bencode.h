@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -55,6 +56,11 @@ struct Value {
 const Value* find(const Dict& D, std::string_view Key);
 // The string entry for Key, or "" if it is absent or not a string.
 std::string_view findString(const Dict& D, std::string_view Key);
+// The integer entry for Key, if there is one.
+std::optional<std::int64_t> findInteger(const Dict& D, std::string_view Key);
+// The list or dictionary entry for Key, empty if it is absent or neither.
+const List& findList(const Dict& D, std::string_view Key);
+const Dict& findDict(const Dict& D, std::string_view Key);
 
 void encode(const Value& V, std::string& Out);
 std::string encode(const Value& V);

@@ -368,6 +368,13 @@ class Server {
     }
 
   private:
+    // The open document which is File, or the end.
+    std::map<std::string, Document>::const_iterator documentFor(const std::string& File) const {
+        return std::ranges::find_if(m_documents, [&](const auto& Entry) {
+            return sameFile(pathFromUri(Entry.first), File);
+        });
+    }
+
     // --- transport
 
     std::optional<json::Value> readMessage() {
@@ -816,16 +823,13 @@ class Server {
     // The extempore's word of something about to happen.
     void eventComing(const bencode::Dict& Message) {
         const auto micros = [&](const char* Key) {
-            const bencode::Value* value = bencode::find(Message, Key);
-            return std::chrono::microseconds(value && value->isInteger() ? value->integer : 0);
+            return std::chrono::microseconds(bencode::findInteger(Message, Key).value_or(0));
         };
         std::vector<RunningCode::Step> steps;
-        if (const bencode::Value* sent = bencode::find(Message, "steps"); sent && sent->isList()) {
-            for (const auto& step : sent->list) {
-                if (step.isList() && step.list.size() == 2 && step.list[0].isString() &&
-                    step.list[1].isInteger()) {
-                    steps.emplace_back(step.list[0].string, step.list[1].integer);
-                }
+        for (const auto& step : bencode::findList(Message, "steps")) {
+            if (step.isList() && step.list.size() == 2 && step.list[0].isString() &&
+                step.list[1].isInteger()) {
+                steps.emplace_back(step.list[0].string, step.list[1].integer);
             }
         }
         m_running.hear(std::string(bencode::findString(Message, "extempore/event")),
@@ -1144,13 +1148,10 @@ class Server {
                               {"prefix", bencode::Value(prefix)}};
         addCall(message, text, cursor);
         const auto reply = ask(uri, std::move(message), Lock);
-        const bencode::Value* candidates = reply ? bencode::find(*reply, "completions") : nullptr;
-        static const bencode::List none;
-        const bencode::List& sent = candidates && candidates->isList() ? candidates->list : none;
-        if (const bencode::Value* flag =
-                reply ? bencode::find(*reply, "extempore/more") : nullptr) {
-            more = flag->isInteger() && flag->integer == 1;
-        }
+        static const bencode::Dict none;
+        const bencode::Dict& answered = reply ? *reply : none;
+        const bencode::List& sent = bencode::findList(answered, "completions");
+        more = bencode::findInteger(answered, "extempore/more") == 1;
         // a name the extempore has defined is described when it is the one
         // chosen (resolve): its arguments, type and documentation
         const auto describedLater = [&](json::Object& Item, const std::string& Name) {
@@ -1370,16 +1371,13 @@ class Server {
         if (file.empty()) {
             return nullptr;
         }
-        const bencode::Value* line = bencode::find(known->info, "line");
         const std::int64_t at =
-            line && line->isInteger() ? std::max<std::int64_t>(line->integer, 1) : 1;
+            std::max<std::int64_t>(bencode::findInteger(known->info, "line").value_or(1), 1);
         json::Object fallback{
             {"start", json::Object{{"line", at - 1}, {"character", 0}}},
             {"end", json::Object{{"line", at - 1}, {"character", 0}}},
         };
-        const auto open = std::ranges::find_if(m_documents, [&](const auto& Entry) {
-            return sameFile(pathFromUri(Entry.first), file);
-        });
+        const auto open = documentFor(file);
         if (open != m_documents.end()) {
             auto place = placeIn(open->second.text, known->name);
             return location(open->first, place ? std::move(*place) : std::move(fallback));
@@ -1473,16 +1471,10 @@ class Server {
         const bool failed = bencode::find(Message, "failed") != nullptr;
         // the line the form which failed starts on, where the error has one,
         // and the line the code starts on
-        std::int64_t errorLine = 0;
-        std::string report;
-        if (const bencode::Value* error = bencode::find(Message, "extempore/error");
-            error && error->isDict()) {
-            const bencode::Value* line = bencode::find(error->dict, "line");
-            errorLine = line && line->isInteger() ? line->integer : 0;
-            report = trimmed(bencode::findString(error->dict, "message"));
-        }
-        const bencode::Value* line = bencode::find(Message, "line");
-        const std::int64_t first = line && line->isInteger() ? line->integer : 1;
+        const bencode::Dict& error = bencode::findDict(Message, "extempore/error");
+        const std::int64_t errorLine = bencode::findInteger(error, "line").value_or(0);
+        const std::string report = trimmed(bencode::findString(error, "message"));
+        const std::int64_t first = bencode::findInteger(Message, "line").value_or(1);
 
         const std::string file(bencode::findString(Message, "file"));
 
@@ -1566,11 +1558,7 @@ class Server {
                            const std::vector<forms::Form>& Forms, std::int64_t ErrorLine,
                            std::int64_t First) const {
         const std::string file(bencode::findString(Message, "file"));
-        const auto holds = [&](const auto& Entry) {
-            return sameFile(pathFromUri(Entry.first), file);
-        };
-        const auto found =
-            file.empty() ? m_documents.end() : std::ranges::find_if(m_documents, holds);
+        const auto found = file.empty() ? m_documents.end() : documentFor(file);
         if (found != m_documents.end()) {
             const std::string_view text = found->second.text;
             const std::size_t at = forms::offsetOf(text, std::size_t(First), 1);
@@ -1842,14 +1830,11 @@ class Server {
                 value && value->isString()) {
                 pending.values.push_back(value->string);
             }
-            if (const bencode::Value* error = bencode::find(message, "extempore/error");
-                error && error->isDict()) {
-                if (const bencode::Value* line = bencode::find(error->dict, "line");
-                    line && line->isInteger()) {
-                    pending.errorLine = line->integer;
-                }
-                pending.message = std::string(bencode::findString(error->dict, "message"));
-                pending.kind = std::string(bencode::findString(error->dict, "kind"));
+            if (const bencode::Dict& error = bencode::findDict(message, "extempore/error");
+                !error.empty()) {
+                pending.errorLine = bencode::findInteger(error, "line").value_or(pending.errorLine);
+                pending.message = std::string(bencode::findString(error, "message"));
+                pending.kind = std::string(bencode::findString(error, "kind"));
             }
             using nrepl::client::hasStatus;
             pending.failed |= hasStatus(message, "eval-error") || hasStatus(message, "error");
@@ -1888,20 +1873,18 @@ class Server {
     // it, which editAnswered answers. A file which isn't open here is
     // not-open, for the server to try its other editors.
     void bufferRequest(const std::shared_ptr<Link>& Link_, const bencode::Dict& Message) {
-        const bencode::Value* number = bencode::find(Message, "extempore/buffer");
-        if (!number || !number->isInteger()) {
+        const auto number = bencode::findInteger(Message, "extempore/buffer");
+        if (!number) {
             return;
         }
         bencode::Dict reply{{"op", bencode::Value("extempore/buffer-reply")},
-                            {"extempore/buffer", bencode::Value(number->integer)}};
+                            {"extempore/buffer", bencode::Value(*number)}};
         const auto answer = [&](const char* Key, bencode::Value Is) {
             reply[Key] = std::move(Is);
             Link_->connection.send(std::move(reply));
         };
         const std::string file(bencode::findString(Message, "file"));
-        const auto found = std::ranges::find_if(m_documents, [&](const auto& Entry) {
-            return sameFile(pathFromUri(Entry.first), file);
-        });
+        const auto found = documentFor(file);
         if (found == m_documents.end()) {
             answer("not-open", 1);
             return;
@@ -1974,8 +1957,7 @@ class Server {
             const std::size_t last = differs.find_last_not_of(" \t\r\n");
             show = begin + same + (last == std::string_view::npos ? 0 : last + 1);
         }
-        m_edits.emplace(id,
-                        Edit{Link_, number->integer, uri, std::move(text), begin, newEnd, show});
+        m_edits.emplace(id, Edit{Link_, *number, uri, std::move(text), begin, newEnd, show});
         write(json::Object{
             {"id", id},
             {"method", "workspace/applyEdit"},

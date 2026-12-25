@@ -132,11 +132,7 @@ void Connection::shutdown() {
 }
 
 bool hasStatus(const Dict& Msg, std::string_view Status) {
-    const Value* statuses = bencode::find(Msg, "status");
-    if (!statuses || !statuses->isList()) {
-        return false;
-    }
-    for (const auto& status : statuses->list) {
+    for (const auto& status : bencode::findList(Msg, "status")) {
         if (status.isString() && status.string == Status) {
             return true;
         }
@@ -476,8 +472,7 @@ int buffer(const Target& To, const BufferOptions& Options) {
     }
     // where the new text is, less the space around it
     const auto offset = [&](const char* Key) {
-        const Value* at = bencode::find(*reply, Key);
-        return std::min(text.size(), std::size_t(at && at->isInteger() ? at->integer : 0));
+        return std::min(text.size(), std::size_t(bencode::findInteger(*reply, Key).value_or(0)));
     };
     std::size_t begin = offset("begin");
     std::size_t end = std::max(begin, offset("end"));
@@ -528,37 +523,24 @@ int status(const Target& To) {
         std::cerr << "extempore: the connection closed" << std::endl;
         return 2;
     }
-    std::string version = "?";
-    if (const Value* versions = bencode::find(reply, "versions"); versions && versions->isDict()) {
-        if (const Value* xtm = bencode::find(versions->dict, "extempore"); xtm && xtm->isDict()) {
-            version = std::string(bencode::findString(xtm->dict, "version-string"));
-        }
+    const Dict& xtm = bencode::findDict(bencode::findDict(reply, "versions"), "extempore");
+    const auto version = bencode::findString(xtm, "version-string");
+    std::cout << "extempore " << (version.empty() ? "?" : version) << " at " << address(To, port)
+              << "\nprocesses:";
+    const Dict& aux = bencode::findDict(reply, "aux");
+    for (const auto& name : bencode::findList(aux, "extempore/processes")) {
+        std::cout << " " << name.string;
     }
-    std::cout << "extempore " << version << " at " << address(To, port) << "\nprocesses:";
-    if (const Value* aux = bencode::find(reply, "aux"); aux && aux->isDict()) {
-        if (const Value* names = bencode::find(aux->dict, "extempore/processes");
-            names && names->isList()) {
-            for (const auto& name : names->list) {
-                std::cout << " " << name.string;
-            }
-        }
-    }
-    if (const Value* aux = bencode::find(reply, "aux"); aux && aux->isDict()) {
-        if (const Value* names = bencode::find(aux->dict, "extempore/editors");
-            names && names->isList() && !names->list.empty()) {
-            std::cout << "\neditors:";
-            for (const auto& name : names->list) {
-                std::cout << " " << name.string;
-            }
+    if (const auto& editors = bencode::findList(aux, "extempore/editors"); !editors.empty()) {
+        std::cout << "\neditors:";
+        for (const auto& name : editors) {
+            std::cout << " " << name.string;
         }
     }
     std::cout << "\nops:\n";
-    if (const Value* ops = bencode::find(reply, "ops"); ops && ops->isDict()) {
-        for (const auto& [name, info] : ops->dict) {
-            std::cout << "  " << name << std::string(name.size() < 12 ? 12 - name.size() : 0, ' ')
-                      << " " << (info.isDict() ? bencode::findString(info.dict, "doc") : "")
-                      << "\n";
-        }
+    for (const auto& [name, info] : bencode::findDict(reply, "ops")) {
+        std::cout << "  " << name << std::string(name.size() < 12 ? 12 - name.size() : 0, ' ')
+                  << " " << (info.isDict() ? bencode::findString(info.dict, "doc") : "") << "\n";
     }
     std::cout.flush();
     return 0;

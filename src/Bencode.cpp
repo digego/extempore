@@ -15,6 +15,23 @@ std::string_view findString(const Dict& D, std::string_view Key) {
     return (v && v->isString()) ? std::string_view(v->string) : std::string_view();
 }
 
+std::optional<std::int64_t> findInteger(const Dict& D, std::string_view Key) {
+    const Value* v = find(D, Key);
+    return (v && v->isInteger()) ? std::optional(v->integer) : std::nullopt;
+}
+
+const List& findList(const Dict& D, std::string_view Key) {
+    static const List none;
+    const Value* v = find(D, Key);
+    return (v && v->isList()) ? v->list : none;
+}
+
+const Dict& findDict(const Dict& D, std::string_view Key) {
+    static const Dict none;
+    const Value* v = find(D, Key);
+    return (v && v->isDict()) ? v->dict : none;
+}
+
 namespace {
 
 void encodeString(std::string_view S, std::string& Out) {

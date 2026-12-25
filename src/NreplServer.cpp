@@ -679,8 +679,8 @@ class Server {
     // An editor's answer: what it read or did (or err, why not), which goes
     // back to whoever asked; or not-open.
     void editorReplied(const std::shared_ptr<Connection>& Conn, Dict Msg) {
-        const Value* number = bencode::find(Msg, "extempore/buffer");
-        const auto found = m_buffers.find(number && number->isInteger() ? number->integer : 0);
+        const auto found =
+            m_buffers.find(bencode::findInteger(Msg, "extempore/buffer").value_or(0));
         if (found == m_buffers.end()) {
             return;  // another editor has answered it
         }
