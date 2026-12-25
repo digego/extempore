@@ -336,6 +336,13 @@ extempore_add_example_as_test(examples/external/portmidi.xtm 10 examples-audio)
 extempore_add_example_as_test(examples/external/sampler.xtm 10 examples-audio ASSETS)
 extempore_add_example_as_test(examples/external/sing_a_song.xtm 10 examples-audio)
 
+# Skipped where the machine can't do what they need. CI's macOS machines can't
+# broadcast, and its Windows ones have a MIDI output which can't be opened.
+set_tests_properties(examples/core/topclock_metro.xtm PROPERTIES
+    SKIP_REGULAR_EXPRESSION "osc: could not send message")
+set_tests_properties(examples/external/portmidi-output.xtm PROPERTIES
+    SKIP_REGULAR_EXPRESSION "PortMIDI error opening output port")
+
 # WebGPU graphics examples
 if(EXTERNAL_SHLIBS_GRAPHICS)
     extempore_add_example_as_test(examples/external/webgpu-triangle.xtm 10 examples-graphics)
