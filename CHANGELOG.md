@@ -5,6 +5,8 @@ really bad at keeping a changelog. But hopefully we'll be better in the future.
 
 ## Unreleased
 
+`io:osc:start-server` no longer takes `"TCP-OSC"`: OSC servers are UDP only.
+
 The music plays on while xtlang compiles. In a session LLVM compiles on a thread
 of its own, and the rest of the compiler lets callbacks run as it goes: temporal
 recursions, the studio's patterns and OSC messages. Loading an instrument used

@@ -61,10 +61,6 @@ uint32_t unswap32i(uint32_t a);
 
 namespace extemp {
 
-// Connection types accepted by io:osc:start-server.
-constexpr int OSC_UDP_TYPE = 1;
-constexpr int OSC_TCP_TYPE = 2;
-
 // What a server does with what arrives: a compiled function, if it has one,
 // comes before the Scheme function.
 struct OscReceiver {
@@ -99,21 +95,6 @@ class OSC {
     UdpSocket& getSocket() {
         return m_socket;
     }
-    int getConnectionType() const {
-        return conn_type;
-    }
-    void setConnectionType(int type) {
-        conn_type = type;
-    }
-#ifndef _WIN32
-    // The TCP-OSC listener is POSIX-only; the Windows server thread is a stub.
-    int getTcpSocketFD() const {
-        return m_tcpSocketFd;
-    }
-    void setTcpSocketFD(int fd) {
-        m_tcpSocketFd = fd;
-    }
-#endif
     EXTThread& getThread() {
         return threadOSC;
     }
@@ -146,10 +127,6 @@ class OSC {
   private:
     EXTThread threadOSC;
     UdpSocket m_socket;
-#ifndef _WIN32
-    int m_tcpSocketFd;
-#endif
-    int conn_type;  // OSC_UDP_TYPE or OSC_TCP_TYPE
     bool started;
     mutable std::mutex m_receiverMutex;
     OscReceiver m_receiver;

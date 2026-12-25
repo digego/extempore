@@ -125,13 +125,7 @@ void* EXTThread::run() {
     return m_function(m_arg);
 }
 
-int EXTThread::start(function_type EntryPoint, void* Arg) {
-    if (EntryPoint) {
-        m_function = EntryPoint;
-    }
-    if (Arg) {
-        m_arg = Arg;
-    }
+int EXTThread::start() {
     if (m_started) {
         return EINVAL;
     }

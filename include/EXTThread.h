@@ -82,9 +82,7 @@ class EXTThread {
     EXTThread(const EXTThread&) = delete;
     EXTThread& operator=(const EXTThread&) = delete;
 
-    // Optional overrides let a caller supply the entry point at start time
-    // (OSC reuses one EXTThread for either its UDP or TCP server body).
-    int start(function_type EntryPoint = nullptr, void* Arg = nullptr);
+    int start();
     int kill();  // cooperative: requests stop; the body must poll stopRequested()
     bool stopRequested() const {
         return m_stopRequested.load(std::memory_order_acquire);
