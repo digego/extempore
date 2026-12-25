@@ -503,6 +503,7 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/assets DESTINATION share/extempore
 install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/README.md
     ${CMAKE_CURRENT_SOURCE_DIR}/CHANGELOG.md
+    ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE
     DESTINATION share/doc/extempore)
 # The MSVC runtime DLLs, beside extempore.exe, so a machine without the Visual
 # C++ Redistributable runs it.
