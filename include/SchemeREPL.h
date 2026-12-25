@@ -40,6 +40,7 @@
 #include "ext/NetCompat.h"
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 
 namespace extemp {
@@ -57,6 +58,7 @@ class SchemeREPL {
     bool m_connected;
     bool m_active;
     std::recursive_mutex m_writeLock;
+    std::thread m_reader;  // throws away what the process answers
 
     // Registry of live REPLs by title; guarded by sm_replsMutex because REPLs
     // are created and looked up from different Scheme process threads.

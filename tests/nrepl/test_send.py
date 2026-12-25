@@ -265,6 +265,20 @@ class OtherMachines(unittest.TestCase):
         finally:
             xtm.stop()
 
+    def test_answers_nobody_reads_dont_stop_a_process(self) -> None:
+        # a process answers what a connected one sends it: here 20 MB of
+        # answers, which is more than a connection holds
+        xtm = Extempore()
+        try:
+            with xtm.client() as c:
+                for code in (f'(ipc:connect "127.0.0.1" "there" {xtm.eval_port - 1})',
+                             r'(dotimes (i 200) (ipc:eval-string "there" "(make-string 100000 #\\a)"))'):
+                    c.request(op="eval", code=code)
+                there = c.request(op="clone", **{"extempore/process": "utility"})[0]["new-session"]
+                self.assertEqual(values(c.request(op="eval", code="(+ 1 1)", session=there)), ["2"])
+        finally:
+            xtm.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

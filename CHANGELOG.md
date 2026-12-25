@@ -11,6 +11,10 @@ runs whatever code it is sent, and used to take connections from any machine
 which could reach it. A set which another machine connects to, with
 `ipc:connect` or from an editor, needs the call in its prelude.
 
+A process which another machine calls no longer freezes. It answered most calls,
+and once the answers nobody read had filled the connection (30,000 calls was
+enough, if each returned a long value) it stopped for good.
+
 `io:osc:start-server` no longer takes `"TCP-OSC"`: OSC servers are UDP only.
 
 An `i1` argument which Scheme passes to an xtlang function arrives as it was

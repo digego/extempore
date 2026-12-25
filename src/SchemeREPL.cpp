@@ -39,6 +39,7 @@
 #include "ext/NetCompat.h"
 #include "ext/NetUtil.h"
 
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -152,13 +153,26 @@ bool SchemeREPL::connectToProcessAtHostname(const std::string& hostname, int por
     }
     extemp::log::info("Connected to the {} process at {}:{}", m_title, hostname, port);
     m_connected = true;
+    // The process answers most of what it is sent. Nobody here wants the
+    // answers, but if they aren't read they fill the connection, and then the
+    // process waits for ever to send the next one.
+    m_reader = std::thread([socket = m_serverSocket] {
+        std::array<char, 1024> answers;
+        long got = 0;
+        do {
+            got = net::recv(socket, answers.data(), answers.size());
+        } while (got > 0 || (got < 0 && net::interrupted(net::lastError())));
+    });
     return true;
 }
 
 void SchemeREPL::closeREPL() {
     m_active = false;
     if (m_serverSocket != INVALID_SOCKET) {
-        shutdown(m_serverSocket, SHUT_RDWR);
+        shutdown(m_serverSocket, SHUT_RDWR);  // which ends m_reader
+        if (m_reader.joinable()) {
+            m_reader.join();
+        }
         closesocket(m_serverSocket);
         m_serverSocket = INVALID_SOCKET;
     }
