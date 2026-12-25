@@ -1285,8 +1285,8 @@ column-major (the same as OpenGL)
 
 (bind-func xtm_subtraction
   (lambda (b:double a:Complexd)
-    (Cpxd (- (tref a 0) b)
-          (tref a 1))))
+    (Cpxd (- b (tref a 0))
+          (* -1.0 (tref a 1)))))
 
 (bind-func Complex_subtraction_bybuf
   (lambda (a:Complexd* b:Complexd* c:Complexd* len)
@@ -1309,17 +1309,13 @@ column-major (the same as OpenGL)
 
 (bind-func xtm_multiplication
   (lambda (a:Complexd b:double)
-    (Cpxd (- (* (tref a 0) b)
-             (tref a 1))
-          (+ (tref a 0)
-             (* (tref a 1) b)))))
+    (Cpxd (* (tref a 0) b)
+          (* (tref a 1) b))))
 
 (bind-func xtm_multiplication
   (lambda (b:double a:Complexd)
-    (Cpxd (- (* (tref a 0) b)
-             (tref a 1))
-          (+ (tref a 0)
-             (* (tref a 1) b)))))
+    (Cpxd (* (tref a 0) b)
+          (* (tref a 1) b))))
 
 (bind-func Complex_multiplication_bybuf
   (lambda (a:Complexd* b:Complexd* c:Complexd* len)
@@ -1350,23 +1346,12 @@ column-major (the same as OpenGL)
 
 (bind-func xtm_division
   (lambda (a:Complexd b:double)
-    (let ((i (+ (* (tref a 0) b)
-                (tref a 1)))
-          (j (* b b))
-          (k (- (* (tref a 1) b)
-                (tref a 0) )))
-      (Cpxd (/ i j)
-            (/ k j)))))
+    (Cpxd (/ (tref a 0) b)
+          (/ (tref a 1) b))))
 
 (bind-func xtm_division
   (lambda (b:double a:Complexd)
-    (let ((i (+ (* (tref a 0) b)
-                (tref a 1)))
-          (j (* b b))
-          (k (- (* (tref a 1) b)
-                (tref a 0) )))
-      (Cpxd (/ i j)
-            (/ k j)))))
+    (/ (Cpxd b 0.0) a)))
 
 (bind-func Complex_division_bybuf
   (lambda (a:Complexd* b:Complexd* c:Complexd* len)
@@ -1400,7 +1385,7 @@ column-major (the same as OpenGL)
 (bind-func Complex_conj
   (lambda (a:Complexd)
     (Cpxd (tref a 0)
-          (* -1.0 (tref a 0)))))
+          (* -1.0 (tref a 1)))))
 
 (bind-func cart_to_pol
   (lambda (a:Complexd)
@@ -1533,8 +1518,8 @@ column-major (the same as OpenGL)
 
 (bind-func xtm_subtraction
   (lambda (b:float a:Complexf)
-    (Cpxf (- (tref a 0) b)
-          (tref a 1))))
+    (Cpxf (- b (tref a 0))
+          (* -1.0 (tref a 1)))))
 
 (bind-func Complex_subtraction_bybuf
   (lambda (a:Complexf* b:Complexf* c:Complexf* len:i64)
@@ -1565,17 +1550,13 @@ column-major (the same as OpenGL)
 
 (bind-func xtm_multiplication
   (lambda (a:Complexf b:float)
-    (Cpxf (- (* (tref a 0) b)
-             (tref a 1))
-          (+ (tref a 0)
-             (* (tref a 1) b)))))
+    (Cpxf (* (tref a 0) b)
+          (* (tref a 1) b))))
 
 (bind-func xtm_multiplication
   (lambda (b:float a:Complexf)
-    (Cpxf (- (* (tref a 0) b)
-             (tref a 1))
-          (+ (tref a 0)
-             (* (tref a 1) b)))))
+    (Cpxf (* (tref a 0) b)
+          (* (tref a 1) b))))
 
 (bind-func Complex_multiplication_bybuf
   (let ((dd:/4,float/* (alloc)))
@@ -1621,23 +1602,12 @@ column-major (the same as OpenGL)
 
 (bind-func xtm_division
   (lambda (a:Complexf b:float)
-    (let ((i (+ (* (tref a 0) b)
-                (tref a 1)))
-          (j (* b b))
-          (k (- (* (tref a 1) b)
-                (tref a 0) )))
-      (Cpxf (/ i j)
-            (/ k j)))))
+    (Cpxf (/ (tref a 0) b)
+          (/ (tref a 1) b))))
 
 (bind-func xtm_division
   (lambda (b:float a:Complexf)
-    (let ((i (+ (* (tref a 0) b)
-                (tref a 1)))
-          (j (* b b))
-          (k (- (* (tref a 1) b)
-                (tref a 0) )))
-      (Cpxf (/ i j)
-            (/ k j)))))
+    (/ (Cpxf b 0.0) a)))
 
 (bind-func Complex_division_bybuf
   (lambda (a:Complexf* b:Complexf* c:Complexf* len)
@@ -1671,7 +1641,7 @@ column-major (the same as OpenGL)
 (bind-func Complex_conj
   (lambda (a:Complexf)
     (Cpxf (tref a 0)
-          (* -1.0 (tref a 0)))))
+          (* -1.0 (tref a 1)))))
 
 (bind-func cart_to_pol
   (lambda (a:Complexf)

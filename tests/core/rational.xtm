@@ -78,6 +78,59 @@
     (xtm_equal (xtm_modulo (Rat 5 1) 2) 1)))
 (xtmtest-result (test_modulo_mixed) 1)
 
+;; each operator, with a plain number on either side of a rational: h is 1/2
+(bind-func test_mixed_i64
+  (lambda ()
+    (let ((h (Rat 1 2)))
+      (and (= (+ h 3) (Rat 7 2))
+           (= (+ 3 h) (Rat 7 2))
+           (= (- h 3) (Rat -5 2))
+           (= (- 3 h) (Rat 5 2))
+           (= (* h 3) (Rat 3 2))
+           (= (* 3 h) (Rat 3 2))
+           (= (/ h 3) (Rat 1 6))
+           (= (/ 3 h) (Rat 6 1))
+           (= (/ h -3) (Rat -1 6))
+           (= (% 3 (Rat 2 1)) (Rat 1 1))))))
+(xtmtest-result (test_mixed_i64) 1)
+
+(bind-func test_mixed_i32
+  (lambda (three:i32)
+    (let ((h (Rat 1 2)))
+      (and (= (- h three) (Rat -5 2))
+           (= (- three h) (Rat 5 2))
+           (= (/ h three) (Rat 1 6))
+           (= (/ three h) (Rat 6 1))))))
+(xtmtest-result (test_mixed_i32 3) 1)
+
+(bind-func test_mixed_double
+  (lambda ()
+    (let ((h (Rat 1 2)))
+      (and (= (+ h 3.0) 3.5)
+           (= (+ 3.0 h) 3.5)
+           (= (- h 3.0) -2.5)
+           (= (- 3.0 h) 2.5)
+           (= (* h 3.0) 1.5)
+           (= (* 3.0 h) 1.5)
+           (= (/ h 2.0) 0.25)
+           (= (/ 3.0 h) 6.0)))))
+(xtmtest-result (test_mixed_double) 1)
+
+(bind-func test_mixed_comparison
+  (lambda ()
+    (let ((h (Rat 1 2)) (yes 0) (no 0))
+      (if (< h 1) (set! yes (+ yes 1)))
+      (if (< 0 h) (set! yes (+ yes 1)))
+      (if (> h 0) (set! yes (+ yes 1)))
+      (if (> 1 h) (set! yes (+ yes 1)))
+      (if (= 2 (Rat 4 2)) (set! yes (+ yes 1)))
+      (if (<> 1 h) (set! yes (+ yes 1)))
+      (if (< 1 h) (set! no (+ no 1)))
+      (if (> 0 h) (set! no (+ no 1)))
+      (if (= 1 h) (set! no (+ no 1)))
+      (+ (* 10 yes) no))))
+(xtmtest-result (test_mixed_comparison) 60)
+
 ;; conversion to double
 (bind-func test_rtod
   (lambda ()

@@ -1421,7 +1421,7 @@
                               (xtc:infer:math-poly-name (car ast)))))
               (and pname rtype
                    (not (member #f atypes))
-                   (xtc:codegen:tuple? (car atypes))
+                   (cl:find-if xtc:codegen:tuple? atypes)
                    (begin
                      (set! *xtc:infer:op-counter* (+ *xtc:infer:op-counter* 1))
                      (let ((m (string->symbol

@@ -147,7 +147,7 @@
 
 (bind-func xtm_division
   (lambda (a:Rational b:i64)
-    (Rat (* (tref a 0) b) (* (tref a 1) 1))))
+    (Rat (tref a 0) (* (tref a 1) b))))
 
 (bind-func xtm_division
   (lambda (a:i64 b:Rational)
@@ -155,7 +155,7 @@
 
 (bind-func xtm_division
   (lambda (a:Rational b:i32)
-    (Rat (* (tref a 0) (i32toi64 b)) (* (tref a 1) 1))))
+    (Rat (tref a 0) (* (tref a 1) (i32toi64 b)))))
 
 (bind-func xtm_division
   (lambda (a:i32 b:Rational)
@@ -163,7 +163,7 @@
 
 (bind-func xtm_division
   (lambda (a:Rational b:i8)
-    (Rat (* (tref a 0) (i8toi64 b)) (* (tref a 1) 1))))
+    (Rat (tref a 0) (* (tref a 1) (i8toi64 b)))))
 
 (bind-func xtm_division
   (lambda (a:i8 b:Rational)
@@ -171,7 +171,7 @@
 
 (bind-func xtm_division
   (lambda (a:Rational b:i1)
-    (Rat (* (tref a 0) (i1toi64 b)) (* (tref a 1) 1))))
+    (Rat (tref a 0) (* (tref a 1) (i1toi64 b)))))
 
 (bind-func xtm_division
   (lambda (a:i1 b:Rational)
@@ -183,7 +183,7 @@
 
 (bind-func xtm_division
   (lambda (b:double a:Rational)
-    (/ (/ (convert (tref a 0) double) (convert (tref a 1) double)) b)))
+    (/ b (/ (convert (tref a 0) double) (convert (tref a 1) double)))))
 
 (bind-func xtm_division
   (lambda (a:Rational b:float)
@@ -191,7 +191,7 @@
 
 (bind-func xtm_division
   (lambda (b:float a:Rational)
-    (/ (/ (convert (tref a 0) float) (convert (tref a 1) float)) b)))
+    (/ b (/ (convert (tref a 0) float) (convert (tref a 1) float)))))
 
 ;; Rational addition
 
@@ -267,7 +267,7 @@
 
 (bind-func xtm_subtraction
   (lambda (b:i64 a:Rational)
-    (Rat (- (tref a 0) (* (tref a 1) b)) (tref a 1))))
+    (Rat (- (* (tref a 1) b) (tref a 0)) (tref a 1))))
 
 (bind-func xtm_subtraction
   (lambda (a:Rational b:i32)
@@ -275,7 +275,7 @@
 
 (bind-func xtm_subtraction
   (lambda (b:i32 a:Rational)
-    (Rat (- (tref a 0) (* (tref a 1) (i32toi64 b))) (tref a 1))))
+    (Rat (- (* (tref a 1) (i32toi64 b)) (tref a 0)) (tref a 1))))
 
 (bind-func xtm_subtraction
   (lambda (a:Rational b:i8)
@@ -283,7 +283,7 @@
 
 (bind-func xtm_subtraction
   (lambda (b:i8 a:Rational)
-    (Rat (- (tref a 0) (* (tref a 1) (i8toi64 b))) (tref a 1))))
+    (Rat (- (* (tref a 1) (i8toi64 b)) (tref a 0)) (tref a 1))))
 
 (bind-func xtm_subtraction
   (lambda (a:Rational b:i1)
@@ -291,7 +291,7 @@
 
 (bind-func xtm_subtraction
   (lambda (b:i1 a:Rational)
-    (Rat (- (tref a 0) (* (tref a 1) (i1toi64 b))) (tref a 1))))
+    (Rat (- (* (tref a 1) (i1toi64 b)) (tref a 0)) (tref a 1))))
 
 (bind-func xtm_subtraction
   (lambda (a:Rational b:double)
@@ -299,7 +299,7 @@
 
 (bind-func xtm_subtraction
   (lambda (b:double a:Rational)
-    (- (/ (convert (tref a 0) double) (convert (tref a 1) double)) b)))
+    (- b (/ (convert (tref a 0) double) (convert (tref a 1) double)))))
 
 (bind-func xtm_subtraction
   (lambda (a:Rational b:float)
@@ -307,7 +307,7 @@
 
 (bind-func xtm_subtraction
   (lambda (b:float a:Rational)
-    (- (/ (convert (tref a 0) float) (convert (tref a 1) float)) b)))
+    (- b (/ (convert (tref a 0) float) (convert (tref a 1) float)))))
 
 ;; Rational equality
 
@@ -408,7 +408,7 @@
 
 (bind-func xtm_lessthan
   (lambda (b:i64 a:Rational)
-    (< (tref a 0) (* b (tref a 1)))))
+    (< (* b (tref a 1)) (tref a 0))))
 
 (bind-func xtm_lessthan
   (lambda (a:Rational b:i32)
@@ -416,7 +416,7 @@
 
 (bind-func xtm_lessthan
   (lambda (b:i32 a:Rational)
-    (< (tref a 0) (* (i32toi64 b) (tref a 1)))))
+    (< (* (i32toi64 b) (tref a 1)) (tref a 0))))
 
 (bind-func xtm_lessthan
   (lambda (a:Rational b:i8)
@@ -424,7 +424,7 @@
 
 (bind-func xtm_lessthan
   (lambda (b:i8 a:Rational)
-    (< (tref a 0) (* (i8toi64 b) (tref a 1)))))
+    (< (* (i8toi64 b) (tref a 1)) (tref a 0))))
 
 (bind-func xtm_lessthan
   (lambda (a:Rational b:i1)
@@ -432,7 +432,7 @@
 
 (bind-func xtm_lessthan
   (lambda (b:i1 a:Rational)
-    (< (tref a 0) (* (i1toi64 b) (tref a 1)))))
+    (< (* (i1toi64 b) (tref a 1)) (tref a 0))))
 
 ;; Rational greaterthan
 
@@ -447,7 +447,7 @@
 
 (bind-func xtm_greaterthan
   (lambda (b:i64 a:Rational)
-    (> (tref a 0) (* b (tref a 1)))))
+    (> (* b (tref a 1)) (tref a 0))))
 
 (bind-func xtm_greaterthan
   (lambda (a:Rational b:i32)
@@ -455,7 +455,7 @@
 
 (bind-func xtm_greaterthan
   (lambda (b:i32 a:Rational)
-    (> (tref a 0) (* (i32toi64 b) (tref a 1)))))
+    (> (* (i32toi64 b) (tref a 1)) (tref a 0))))
 
 (bind-func xtm_greaterthan
   (lambda (a:Rational b:i8)
@@ -463,7 +463,7 @@
 
 (bind-func xtm_greaterthan
   (lambda (b:i8 a:Rational)
-    (> (tref a 0) (* (i8toi64 b) (tref a 1)))))
+    (> (* (i8toi64 b) (tref a 1)) (tref a 0))))
 
 (bind-func xtm_greaterthan
   (lambda (a:Rational b:i1)
@@ -471,7 +471,7 @@
 
 (bind-func xtm_greaterthan
   (lambda (b:i1 a:Rational)
-    (> (tref a 0) (* (i1toi64 b) (tref a 1)))))
+    (> (* (i1toi64 b) (tref a 1)) (tref a 0))))
 
 ;; rational modulo
 

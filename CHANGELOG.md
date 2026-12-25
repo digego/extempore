@@ -30,6 +30,11 @@ but not the lists, vectors, hash tables or other functions.
 
 `io:osc:start-server` no longer takes `"TCP-OSC"`: OSC servers are UDP only.
 
+Arithmetic between a plain number and a complex or rational one gives the right
+answer. `(* z 2.0)`, `(/ z 2.0)` and `(Complex_conj z)` were wrong for a complex
+`z`, and `(/ r 2)` doubled a rational `r`. The plain number can now come first,
+as in `(- 2.0 z)`, which didn't compile.
+
 An `i1` argument which Scheme passes to an xtlang function arrives as it was
 sent: `1` used to arrive as false. `get-closure-env` returns the closure's
 environment, where it always returned `()`. `(io:osc:start-server)` and

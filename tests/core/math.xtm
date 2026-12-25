@@ -90,6 +90,42 @@
     (println (* 1+1i 1.0))))
 (xtmtest-runs (test_complex_multiplication_2))
 
+;; each operator, with a real number on either side of a complex one
+(bind-func test_complex_equal
+  (lambda (c:Complexd re:double im:double)
+    (and (= (tref c 0) re) (= (tref c 1) im))))
+(bind-func test_complex_equal
+  (lambda (c:Complexf re:float im:float)
+    (and (= (tref c 0) re) (= (tref c 1) im))))
+
+(bind-func test_complex_with_real
+  (lambda ()
+    (let ((z (Cpxd 3.0 4.0)))
+      (and (test_complex_equal (+ z 2.0) 5.0 4.0)
+           (test_complex_equal (+ 2.0 z) 5.0 4.0)
+           (test_complex_equal (- z 2.0) 1.0 4.0)
+           (test_complex_equal (- 2.0 z) -1.0 -4.0)
+           (test_complex_equal (* z 2.0) 6.0 8.0)
+           (test_complex_equal (* 2.0 z) 6.0 8.0)
+           (test_complex_equal (/ z 2.0) 1.5 2.0)
+           (test_complex_equal (/ 2.0 (Cpxd 1.0 1.0)) 1.0 -1.0)
+           (test_complex_equal (Complex_conj z) 3.0 -4.0)))))
+(xtmtest-result (test_complex_with_real) 1)
+
+(bind-func test_complex_with_real_float
+  (lambda ()
+    (let ((z (Cpxf 3.0 4.0)) (two:float 2.0))
+      (and (test_complex_equal (+ z two) 5.0 4.0)
+           (test_complex_equal (+ two z) 5.0 4.0)
+           (test_complex_equal (- z two) 1.0 4.0)
+           (test_complex_equal (- two z) -1.0 -4.0)
+           (test_complex_equal (* z two) 6.0 8.0)
+           (test_complex_equal (* two z) 6.0 8.0)
+           (test_complex_equal (/ z two) 1.5 2.0)
+           (test_complex_equal (/ two (Cpxf 1.0 1.0)) 1.0 -1.0)
+           (test_complex_equal (Complex_conj z) 3.0 -4.0)))))
+(xtmtest-result (test_complex_with_real_float) 1)
+
 (bind-func test_clampi32
   (lambda ()
     (and (= (clamp 5:i32 0:i32 3:i32) 3)
