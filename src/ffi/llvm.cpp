@@ -43,7 +43,6 @@
 #include "llvm/Bitcode/BitcodeWriter.h"
 
 #include "llvm/ExecutionEngine/Orc/LLJIT.h"
-#include "llvm/ExecutionEngine/Orc/ThreadSafeModule.h"
 
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Passes/OptimizationLevel.h"
@@ -59,6 +58,7 @@
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
+#include "llvm/Transforms/IPO/StripDeadPrototypes.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 #ifdef EXTEMPORE_ASAN
 #include "llvm/Support/CommandLine.h"
@@ -107,6 +107,8 @@ struct CompileOptions {
 };
 
 llvm::Module* jitCompile(const std::string& String, const CompileOptions& Options);
+void optimise(llvm::Module& M, const CompileOptions& Options);
+std::unique_ptr<llvm::Module> optimised(const llvm::Module& M, const CompileOptions& Options);
 
 // The compiled modules and their types all belong to one LLVM context, which
 // the compile thread could be using. A primitive which reads them is registered
@@ -118,7 +120,7 @@ template <s7_function Primitive> pointer locked(s7_scheme* Scheme, pointer Args)
 }
 
 // The address of a compiled function. The first time one of a module's is
-// wanted is when LLVM generates its machine code.
+// wanted is when LLVM links its machine code.
 uint64_t functionAddress(s7_scheme* Scheme, const std::string& Name) {
     uint64_t address = 0;
     jit::offThread(*SchemeProcess::I(), [&] { address = jit::getFunctionAddress(Name); });
@@ -500,21 +502,28 @@ pointer llvm_print_all_modules(s7_scheme* Scheme, pointer Args)  // TODO
     return s7_t(Scheme);
 }
 
-pointer llvm_print_closure(s7_scheme* Scheme, pointer Args)  // TODO
-{
-    auto fname(argString(Scheme, Args, 1));
-    for (auto module : jit::getModules()) {
-        for (const auto& func : module->getFunctionList()) {
-            if (func.hasName() && func.getName() == fname) {
-                std::string str;
-                llvm::raw_string_ostream ss(str);
-                ss << func;
-                if (ss.str().contains('{')) {
-                    schemeWrite(Scheme, str + "\n");
+// Print a compiled function's IR as LLVM makes its machine code from it. A
+// library can take a second or two to optimise, so callbacks run meanwhile.
+pointer llvm_print_closure(s7_scheme* Scheme, pointer Args) {
+    const std::string name(argString(Scheme, Args, 1));
+    const CompileOptions options;
+    std::string ir;
+    jit::offThread(*SchemeProcess::I(), [&] {
+        jit::getThreadSafeContext().withContextDo([&](llvm::LLVMContext*) {
+            llvm::raw_string_ostream out(ir);
+            for (const auto* module : jit::getModules()) {
+                const auto* written = module->getFunction(name);
+                if (!written || written->isDeclaration()) {
+                    continue;
+                }
+                const auto made = optimised(*module, options);
+                if (const auto* func = made->getFunction(name)) {  // or it was inlined away
+                    out << *func << "\n";
                 }
             }
-        }
-    }
+        });
+    });
+    schemeWrite(Scheme, ir);
     return s7_t(Scheme);
 }
 
@@ -651,16 +660,17 @@ pointer get_named_type(s7_scheme* Scheme, pointer Args) {
 }
 
 pointer list_modules(s7_scheme* Scheme, pointer Args) {
-    // ORC keeps multiple modules. Expose the stored metadata clones.
+    // ORC keeps multiple modules. Expose the stored metadata modules.
     return makeList(Scheme, jit::getModules(),
                     [&](llvm::Module* module) { return mk_cptr(Scheme, module); });
 }
 
 pointer export_llvmmodule_bitcode(s7_scheme* Scheme, pointer Args) {
-    auto m(reinterpret_cast<llvm::Module*>(argCptr(Scheme, Args, 1)));
-    if (!m) {
+    const auto* compiled = reinterpret_cast<llvm::Module*>(argCptr(Scheme, Args, 1));
+    if (!compiled) {
         return s7_f(Scheme);
     }
+    const auto m = optimised(*compiled, CompileOptions());
     auto filename(argString(Scheme, Args, 2));
 #ifdef _WIN32
     std::string str;
@@ -778,6 +788,52 @@ std::string trimTrailingNewlines(std::string Text) {
     return Text;
 }
 
+// Run LLVM's passes over a module, as Options say.
+void optimise(llvm::Module& M, const CompileOptions& Options) {
+    if (!Options.optimize) {
+        return;
+    }
+    llvm::LoopAnalysisManager LAM;
+    llvm::FunctionAnalysisManager FAM;
+    llvm::CGSCCAnalysisManager CGAM;
+    llvm::ModuleAnalysisManager MAM;
+
+    // With the target machine the passes know the host's vector registers and
+    // costs; without it the loop vectoriser does nothing.
+    llvm::PassBuilder PB(jit::TM.get());
+    PB.registerModuleAnalyses(MAM);
+    PB.registerCGSCCAnalyses(CGAM);
+    PB.registerFunctionAnalyses(FAM);
+    PB.registerLoopAnalyses(LAM);
+    PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
+
+    llvm::OptimizationLevel optLevel;
+    switch (Options.level) {
+    case 0:
+        optLevel = llvm::OptimizationLevel::O0;
+        break;
+    case 1:
+        optLevel = llvm::OptimizationLevel::O1;
+        break;
+    case 3:
+        optLevel = llvm::OptimizationLevel::O3;
+        break;
+    case 2:
+    default:
+        optLevel = llvm::OptimizationLevel::O2;
+        break;
+    }
+    PB.buildPerModuleDefaultPipeline(optLevel).run(M, MAM);
+}
+
+// A module's IR as LLVM makes its machine code from it: what jit::getModules()
+// has is the IR which the xtlang compiler wrote.
+std::unique_ptr<llvm::Module> optimised(const llvm::Module& M, const CompileOptions& Options) {
+    auto copy = llvm::CloneModule(M);
+    optimise(*copy, Options);
+    return copy;
+}
+
 llvm::Module* jitCompile(const std::string& irString, const CompileOptions& Options) {
     llvm::Module* modulePtr = nullptr;
 
@@ -840,56 +896,31 @@ llvm::Module* jitCompile(const std::string& irString, const CompileOptions& Opti
             }
         }
 
-        // Optimise.
-        if (Options.optimize) {
-            llvm::LoopAnalysisManager LAM;
-            llvm::FunctionAnalysisManager FAM;
-            llvm::CGSCCAnalysisManager CGAM;
-            llvm::ModuleAnalysisManager MAM;
-
-            // With the target machine the passes know the host's vector
-            // registers and costs; without it the loop vectoriser does nothing.
-            llvm::PassBuilder PB(jit::TM.get());
-            PB.registerModuleAnalyses(MAM);
-            PB.registerCGSCCAnalyses(CGAM);
-            PB.registerFunctionAnalyses(FAM);
-            PB.registerLoopAnalyses(LAM);
-            PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
-
-            llvm::OptimizationLevel optLevel;
-            switch (Options.level) {
-            case 0:
-                optLevel = llvm::OptimizationLevel::O0;
-                break;
-            case 1:
-                optLevel = llvm::OptimizationLevel::O1;
-                break;
-            case 3:
-                optLevel = llvm::OptimizationLevel::O3;
-                break;
-            case 2:
-            default:
-                optLevel = llvm::OptimizationLevel::O2;
-                break;
-            }
-            llvm::ModulePassManager MPM = PB.buildPerModuleDefaultPipeline(optLevel);
-            MPM.run(*mod, MAM);
-        }
-#ifdef EXTEMPORE_ASAN
-        instrumentForASan(*mod);
-#endif
-
-        // Work out what the module exports and imports, clone it for
-        // the metadata view, and hand both to the JIT under one tracker.
-        auto symbols = jit::collectModuleSymbols(*mod);
+        // Others read the module's IR. The functions it declares and doesn't use
+        // are no part of that: bind-lib takes one which is there for one which is
+        // bound.
+        llvm::ModuleAnalysisManager unused;
+        llvm::StripDeadPrototypesPass().run(*mod, unused);
+        llvm::Module* metadata = mod.get();
+        auto symbols = jit::collectModuleSymbols(*metadata);
         const auto exportedNames = symbols.exports;
-        auto metadataModule = llvm::CloneModule(*mod);
-        llvm::Module* metadata = metadataModule.get();
 
-        auto TSM = llvm::orc::ThreadSafeModule(std::move(mod), jit::getThreadSafeContext());
-        auto err =
-            jit::addTrackedModule(std::move(TSM), std::move(symbols), std::move(metadataModule));
+        std::unique_ptr<llvm::MemoryBuffer> code;
+        if (!symbols.exports.empty()) {
+            const auto copy = optimised(*mod, Options);
+#ifdef EXTEMPORE_ASAN
+            instrumentForASan(*copy);
+#endif
+            auto made = jit::generateCode(*copy);
+            if (!made) {
+                log::error(log::jit, "could not generate code for {}: {}", modname,
+                           llvm::toString(made.takeError()));
+                return;
+            }
+            code = std::move(*made);
+        }
 
+        auto err = jit::addTrackedModule(std::move(code), std::move(symbols), std::move(mod));
         if (err) {
             log::error(log::jit, "failed to add module {} to JIT: {}", modname,
                        llvm::toString(std::move(err)));
@@ -1025,7 +1056,7 @@ std::span<const FFIEntry> llvmDefs() {
         FFI_DEF("llvm:print", locked<llvm_print_all_modules>, 0, 0, false),
         FFI_DEF("llvm:print-function", locked<printLLVMFunction>, 1, 0, false),
         FFI_DEF("llvm:print-all-closures", locked<llvm_print_all_closures>, 1, 0, false),
-        FFI_DEF("llvm:print-closure", locked<llvm_print_closure>, 1, 0, false),
+        FFI_DEF("llvm:print-closure", llvm_print_closure, 1, 0, false),
         FFI_DEF("llvm:get-closure-work-name", locked<llvm_closure_last_name>, 1, 0, false),
         FFI_DEF("llvm:disassemble", llvm_disasm, 1, 1, false),
         FFI_DEF("llvm:bind-symbol", bind_symbol, 2, 0, false),

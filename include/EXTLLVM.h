@@ -63,6 +63,7 @@ class GlobalValue;
 class Function;
 class StructType;
 class LLVMContext;
+class MemoryBuffer;
 class TargetMachine;
 
 namespace orc {
@@ -85,8 +86,8 @@ extern std::unique_ptr<llvm::orc::LLJIT> JIT;
 
 extern std::unique_ptr<llvm::orc::ThreadSafeContext> TSC;
 
-// The host target machine the optimiser consults (vector widths, costs). The
-// JIT's compile layer has one of its own, built from the same settings.
+// The host target machine, which the optimiser consults (vector widths, costs)
+// and code is generated for. It belongs to the context's lock.
 extern std::unique_ptr<llvm::TargetMachine> TM;
 
 llvm::orc::ThreadSafeContext& getThreadSafeContext();
@@ -107,9 +108,13 @@ struct ModuleSymbols {
 };
 ModuleSymbols collectModuleSymbols(const llvm::Module& M);
 
-// Add a compiled module under its own resource tracker. Metadata is the clone
-// exposed through getModules()/getGlobalValue(); it is released with the code.
-llvm::Error addTrackedModule(llvm::orc::ThreadSafeModule TSM, ModuleSymbols Symbols,
+// A module's machine code, as an object file. This changes the module.
+llvm::Expected<std::unique_ptr<llvm::MemoryBuffer>> generateCode(llvm::Module& M);
+
+// Add a module's object file, if it has any code, under its own resource tracker.
+// Metadata is the module's IR, exposed through getModules()/getGlobalValue(); it
+// is released with the code.
+llvm::Error addTrackedModule(std::unique_ptr<llvm::MemoryBuffer> Object, ModuleSymbols Symbols,
                              std::unique_ptr<llvm::Module> Metadata);
 
 extern int64_t LLVM_COUNT;

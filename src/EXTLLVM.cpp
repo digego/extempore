@@ -41,6 +41,7 @@
 #include "llvm/AsmParser/Parser.h"
 #include "llvm/Config/llvm-config.h"  // for LLVM_VERSION_STRING
 #include "llvm/ExecutionEngine/JITLink/JITLinkMemoryManager.h"
+#include "llvm/ExecutionEngine/Orc/CompileUtils.h"
 #include "llvm/ExecutionEngine/Orc/LLJIT.h"
 #include "llvm/ExecutionEngine/Orc/ObjectLinkingLayer.h"
 #include "llvm/ExecutionEngine/Orc/RTDyldObjectLinkingLayer.h"
@@ -624,7 +625,7 @@ struct TrackedModule {
     llvm::orc::ResourceTrackerSP tracker;
     std::vector<std::string> exports;          // strong symbols this module defines
     std::vector<std::string> imports;          // external symbols it references
-    std::unique_ptr<llvm::Module> metadata;    // clone exposed via getModules()
+    std::unique_ptr<llvm::Module> metadata;    // its IR, exposed via getModules()
     bool reclaimable = false;                  // defines no global variables
     bool pinned = false;                       // a symbol was unlinked on its own
     bool everReferenced = false;               // a later module imported an export
@@ -637,20 +638,22 @@ struct TrackedModule {
 
 // Guards everything below, except that the metadata modules, and Ms and
 // sGlobalMap which point into them, belong to the context's lock. A thread
-// which needs both takes the context's first, and holds neither while it looks
-// up a symbol: another thread could be generating its code, under that lock.
+// which needs both takes the context's first. Looking up a symbol can wait for
+// another thread to link its code, which takes neither.
 std::mutex sModulesMutex;
 std::vector<std::unique_ptr<TrackedModule>> sModules;
 std::unordered_map<std::string, TrackedModule*> sSymbolOwner;
 std::unordered_map<std::string, int> sImportRefs;  // live modules importing a symbol
 std::vector<std::string> sPendingErase;
 GraceReaper* sGraceReaper = nullptr;
-// Name -> global in a metadata clone, for getGlobalValue()/getFunction().
+// Name -> global in a metadata module, for getGlobalValue()/getFunction().
 std::unordered_map<std::string, const llvm::GlobalValue*> sGlobalMap;
 
 void indexMetadataModule(llvm::Module* Module) {
     for (const auto& function : Module->functions()) {
-        sGlobalMap[function.getName().str()] = &function;
+        if (!function.hasLocalLinkage()) {  // as bitcode.ll's helpers have
+            sGlobalMap[function.getName().str()] = &function;
+        }
     }
     for (const auto& global : Module->globals()) {
         sGlobalMap[global.getName().str()] = &global;
@@ -734,6 +737,16 @@ void flushPendingErasures() {
             removeModule(M);
             continue;
         }
+        if (M->unlinked.empty()) {
+            // Link its code first: ORC can't leave a symbol out of an object
+            // file, and rejects one which defines more than it expects. Nor can
+            // it remove just some of the symbols of code which doesn't link.
+            if (auto err = JIT->lookup(M->exports.front()).takeError()) {
+                llvm::consumeError(std::move(err));  // ORC has logged why
+                removeModule(M);
+                continue;
+            }
+        }
         for (const auto& name : M->erased) {
             if (M->unlinked.insert(name).second) {
                 unlinkSymbol(name);
@@ -797,7 +810,11 @@ ModuleSymbols collectModuleSymbols(const llvm::Module& M) {
     return syms;
 }
 
-llvm::Error addTrackedModule(llvm::orc::ThreadSafeModule TSM, ModuleSymbols Symbols,
+llvm::Expected<std::unique_ptr<llvm::MemoryBuffer>> generateCode(llvm::Module& M) {
+    return llvm::orc::SimpleCompiler(*TM)(M);
+}
+
+llvm::Error addTrackedModule(std::unique_ptr<llvm::MemoryBuffer> Object, ModuleSymbols Symbols,
                              std::unique_ptr<llvm::Module> Metadata) {
     if (!JIT) {
         return llvm::make_error<llvm::StringError>("JIT not initialized",
@@ -809,9 +826,11 @@ llvm::Error addTrackedModule(llvm::orc::ThreadSafeModule TSM, ModuleSymbols Symb
     }
     flushPendingErasures();
     auto RT = JIT->getMainJITDylib().createResourceTracker();
-    if (auto err = JIT->addIRModule(RT, std::move(TSM))) {
-        llvm::consumeError(RT->remove());
-        return err;
+    if (Object) {
+        if (auto err = JIT->addObjectFile(RT, std::move(Object))) {
+            llvm::consumeError(RT->remove());
+            return err;
+        }
     }
     auto M = std::make_unique<TrackedModule>();
     M->tracker = std::move(RT);
@@ -894,7 +913,7 @@ const llvm::Function* getFunction(const char* Name) {
 
 namespace {
 
-// Release the JIT (and the metadata clones that live in its context) before
+// Release the JIT (and the metadata modules that live in its context) before
 // static destruction can get the order wrong.
 void cleanupLLVM() {
     {

@@ -590,6 +590,18 @@ class Compiling(Session):
         self.assertIn("invalid LLVM IR", "".join(r.get("err", "") for r in responses))
         self.assertEqual(statuses(responses), ["eval-error", "done"])
 
+    def test_code_which_cannot_be_linked_can_be_replaced(self) -> None:
+        self.value("""
+            (llvm:jit-compile-ir-string
+             "declare i64 @il_absent()
+              define i64 @il_a() { %x = call i64 @il_absent() ret i64 %x }
+              define i64 @il_b() { ret i64 2 }")""")
+        responses = self.eval("""
+            (llvm:erase-function "il_a")
+            (llvm:jit-compile-ir-string "define i64 @il_a() { ret i64 1 }")""")
+        self.assertIn("il_absent", "".join(r.get("err", "") for r in responses))
+        self.assertEqual(self.value('(cptr? (llvm:get-function-pointer "il_a"))'), "#t")
+
     def test_the_compiled_code_can_be_read_meanwhile(self) -> None:
         # by callbacks, on the thread LLVM isn't using
         self.value("""

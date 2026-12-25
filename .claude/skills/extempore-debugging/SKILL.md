@@ -19,6 +19,7 @@ llvm:compile-ir
     -> jitCompile() in src/ffi/llvm.cpp
       -> ir_preamble::select() picks the declarations the IR references
       -> parseAssemblyInto() of (preamble + user IR)
+      -> optimise(), then jit::generateCode() makes an object file
       -> jit::addTrackedModule() (ORC JIT, and the symbol map)
 ```
 
@@ -46,8 +47,8 @@ xtc:codegen:flush-jit-compilation-queue
 5. If `EXT_LOADBASE` is true (default), loads `libs/base/base.xtm`
 6. `base.xtm` triggers AOT cache loading via
    `xtc:aot:insert-header`/`xtc:aot:import-ll`
-7. AOT cache files (e.g. `libs/aot-cache/base.xtm`) call `llvm:compile-ir` with
-   `.ll` files
+7. AOT cache files (e.g. `build/libs/aot-cache/base.xtm`) call
+   `llvm:compile-ir` with `.ll` files
 
 ## Key flags
 
@@ -174,8 +175,12 @@ errors. Fixes: add explicit `void` branches, or wrap in `begin`:
 ;; List all modules
 (llvm:list-modules)
 
-;; Print all modules
+;; Print all modules, with the IR the xtlang compiler wrote
 (llvm:print)
+
+;; Print a function's IR after LLVM has optimised it, or its machine code
+(llvm:ir function_name)
+(llvm:asm function_name)
 
 ;; Check if function exists
 (llvm:get-function "function_name")
