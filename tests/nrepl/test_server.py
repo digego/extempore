@@ -902,7 +902,8 @@ class Protocol(unittest.TestCase):
             rs = c.request(op="eval", code=f"(define stopped:go #t) {load} stopped:end {loaded}")
             self.assertEqual(values(rs)[1:], ["#t", "reached", "#t"], rs)
             # and not a third time
-            self.assertEqual(values(c.request(op="eval", code=load)), ["#f"])
+            rs = c.request(op="eval", code=f"(set! stopped:end 'left) {load} stopped:end")
+            self.assertEqual(values(rs)[1:], ["#t", "left"], rs)
 
     def test_time_limit_stops_a_tight_loop(self) -> None:
         with self.xtm.client() as c:

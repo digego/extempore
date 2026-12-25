@@ -119,6 +119,10 @@ logged or an assertion has failed, and `(quit 0)` still gives 0.
 `sys:load-then-quit` gives 1 for an error in a callback, where it saw only those
 raised while the file loaded.
 
+`sys:load` returns `#t` for a library which is loaded already, or which it loads
+from the AOT cache. It returned `#f`, so `extempore exec libs/core/math.xtm`
+ended with status 1.
+
 A library or an instrument whose load was interrupted can be loaded again. It
 counted as loaded, with some of its functions missing, until Extempore was
 restarted. A library of your own which is compiled ahead of time can start with

@@ -1782,7 +1782,8 @@
   (lambda (lib)
     (if (or (memq lib *sys:libs-loaded*) (memq lib *sys:libs-loading*)) #t #f)))
 
-;; The first form of a library's file: leaves the file if the library is loaded.
+;; The first form of a library's file: leaves the file if the library is loaded,
+;; which is what the caller of sys:load asked for.
 (define sys:load-preload-check
   (lambda (libname)
     (if (not (or (symbol? libname) (string? libname)))
@@ -1790,8 +1791,7 @@
     (if (not (string=? (ipc:get-process-name) "primary"))
         (sys:load-escape "Error: xtlang code must be compiled in the primary process."))
     (let ((lib (string->symbol (atom->string libname))))
-      (if (sys:lib-loaded? lib)
-          (sys:load-escape (string-append (atom->string libname) " already loaded")))
+      (if (sys:lib-loaded? lib) (sys:load-escape #t))
       (set! *sys:libs-loading* (cons lib *sys:libs-loading*)))))
 
 

@@ -279,6 +279,13 @@ class Exec(Scratch):
                     p = run("exec", "--no-base", "-e", f'(sys:load-then-quit "{f.as_posix()}" 0.2)')
                     self.assertEqual(p.returncode, status, p.stderr)
 
+    def test_loading_a_library_which_is_loaded_is_no_failure(self) -> None:
+        # nor is loading one from its cache, which leaves its source file early
+        library = "libs/core/rational.xtm"
+        p = run("exec", "-e", f'(println (sys:load "{library}") (sys:load "{library}"))')
+        self.assertEqual((p.returncode, p.stdout), (0, "#t #t\n"))
+        self.assertEqual(run("exec", library).returncode, 0)
+
     def test_xtlang_prints_tuples_and_arrays(self) -> None:
         # and an underscore for what it can't print
         code = """(begin (bind-func f
