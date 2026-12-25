@@ -50,6 +50,9 @@ the byte with that number in hex, which is written `\x41;`. In a function which
 a second process (`ipc:new`, or the utility one) compiled, a string could be one
 from the first process's code.
 
+A number too big for its type is an error: `(let ((x:i8 300)) x)` was 44. So is
+a complex number for a `bind-val` of a `float` or a `double`, which was 0.
+
 `pdref` works, where it hung the compiler. `(llvm:ir f)` and `(llvm:asm f)` print
 what a function compiled to, where they always failed.
 

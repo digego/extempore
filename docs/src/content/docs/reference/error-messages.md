@@ -158,7 +158,8 @@ pointer before dereferencing it.
 ### `bad numeric value` (literal vs annotation)
 
 A literal that disagrees with an explicit annotation in a `let` binding, or with
-the type of a `bind-val`, gets its own specific message:
+the type of a `bind-val`, gets its own specific message. So does an integer with
+too many bits for its type, such as `300` for an `i8` (which takes -128 to 255):
 
 ```xtlang
 (bind-func let_wrong_type

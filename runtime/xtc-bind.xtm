@@ -685,12 +685,9 @@
          (pointer? (xtc:codegen:pointer? t))
          (oldt (xtc:cache:get-globalvar-type name))
          ;; a number goes straight into the IR, and xtlang sets anything else
-         (initial (cond ((or pointer? (not (number? value))) "zeroinitializer")
-                        ((equal? t *xtc:codegen:fp32*) (llvm:convert-float (number->string (* 1.0 value))))
-                        ((equal? t *xtc:codegen:fp64*) (xtc:codegen:double-literal value))
-                        ((and (integer? value) (xtc:codegen:fixed-point? t)) (number->string value))
-                        (else (xtc:diagnostics:print-bad-numeric-value-error
-                               value (xtc:codegen:pretty-print-type t)))))
+         (initial (if (or pointer? (not (number? value)))
+                      "zeroinitializer"
+                      (xtc:codegen:number-literal value t)))
          (expression (cond (string-literal? value)
                            ((not pointer?)
                             (and value (not (number? value)) `(convert ,value ,type)))

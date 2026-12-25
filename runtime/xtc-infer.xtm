@@ -99,20 +99,17 @@
 ;; ordered so the solver's (apply min) picks the canonical default (si64 / fp64).
 ;; The class is also the literal's VIABILITY bound (what widths it may take when
 ;; a use demands one --- the old path's number-check + crunch), so an integer
-;; literal ranges over every integer width its value fits: 0 and 1 reach down to
-;; i1, anything under 256 fits the 8-bit widths, everything else stops at 16
-;; bits.  Float widths are deliberately absent --- a bare int literal does not
-;; implicitly become a float (the one place this path is stricter by design).
+;; literal ranges over every integer width its value fits.  Float widths are
+;; deliberately absent --- a bare int literal does not implicitly become a float
+;; (the one place this path is stricter by design).
 (define xtc:infer:int-class
   (lambda (v)
-    (let ((wide (list *xtc:codegen:si64* *xtc:codegen:ui64*
-                      *xtc:codegen:si32* *xtc:codegen:ui32*
-                      *xtc:codegen:si16* *xtc:codegen:ui16*)))
-      (cond ((or (= v 0) (= v 1))
-             (append wide (list *xtc:codegen:si8* *xtc:codegen:ui8* *xtc:codegen:i1*)))
-            ((< v 256)
-             (append wide (list *xtc:codegen:si8* *xtc:codegen:ui8*)))
-            (else wide)))))
+    (filter (lambda (type) (xtc:codegen:integer-fits? v type))
+            (list *xtc:codegen:si64* *xtc:codegen:ui64*
+                  *xtc:codegen:si32* *xtc:codegen:ui32*
+                  *xtc:codegen:si16* *xtc:codegen:ui16*
+                  *xtc:codegen:si8*  *xtc:codegen:ui8*
+                  *xtc:codegen:i1*))))
 
 (define xtc:infer:float-class
   (lambda () (list *xtc:codegen:fp64* *xtc:codegen:fp32*)))
