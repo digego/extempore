@@ -290,21 +290,14 @@
                  ;; Check if closure has a type. If not, this is first compilation and we need stubs.
                  (compile-stub? (or (not (xtc:cache:closure-exists? symname-string))
                                     (null? (xtc:cache:get-closure-type symname-string))))
-                 ;; Erase old definitions only when recompiling stubs.
-                 (_ (if (and *xtc:globals:compile* (not static))
-                        (if compile-stub?
-                            (begin
-                              (llvm:erase-function symname-string)
-                              (llvm:erase-function (string-append symname-string "_native"))
-                              (llvm:erase-function (string-append symname-string "_setter"))
-                              (llvm:erase-function (string-append symname-string "_maker"))
-                              (llvm:erase-function (string-append symname-string "_getter"))
-                              (llvm:remove-globalvar (string-append symname-string "_var"))
-                              (llvm:remove-globalvar (string-append symname-string "_var_zone")))
-                            (begin
-                              (llvm:erase-function (string-append symname-string "_setter"))
-                              (llvm:erase-function (string-append symname-string "_maker"))))
-                        #f))
+                 ;; Erase what this compile defines. An interrupt can stop one
+                 ;; before the closure has a type, with all of it defined.
+                 (_ (if *xtc:globals:compile*
+                        (for-each (lambda (part)
+                                    (llvm:erase-function (string-append symname-string part)))
+                                  (if compile-stub?
+                                      '("_setter" "_maker" "" "_native" "_getter" "_scheme" "_callback" "_var" "_var_zone")
+                                      '("_setter" "_maker")))))
                  (maker-ir (string-append "define dllexport ccc ptr @" symname-string "_maker"
                                           "(ptr %_zonei8) nounwind {\nentry:\n"
                                           ;; "%_zone = bitcast ptr %_zonei8 to ptr\n"
@@ -508,6 +501,9 @@
                                                     stub-type closure-type closure-type--))
                  (native-ir (xtc:driver:emit-thunk-ir symname-string "_native" "ccc"
                                                       stub-type closure-type closure-type--)))
+            ;; an interrupted compile leaves its IR in the queue
+            (if (not (xtc:aot:currently-compiling?))
+                (xtc:codegen:reset-jit-compilation-queue))
             (if *xtc:globals:print*
                 (println '------------------------------compiling 'maker----------------------------------->))
             (if *xtc:globals:print* (print-full-nq maker-ir))
@@ -541,6 +537,10 @@
             (if (not (xtc:aot:currently-compiling?))
                 (if (not (xtc:codegen:flush-jit-compilation-queue))
                     (xtc:diagnostics:print-compiler-error "could not compile helper functions" symname)))
+            ;; before it has a type: an interrupt can come in between, and a
+            ;; function which has a type gets called
+            (if *xtc:globals:compile*
+                (xtc:bind:initialize-closure-with-new-zone symname-string *xtc:globals:default-zone-size*))
             (if *xtc:globals:compile*
                 ;; make sure the (now resolved) function types hit the
                 ;; closure/nativefunc cache

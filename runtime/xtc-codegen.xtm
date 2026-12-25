@@ -1357,11 +1357,12 @@
           (let ((name (string-append "@gs"
                                      (if (string? *xtc:globals:global-module-name*) *xtc:globals:global-module-name* "")
                                      (number->string *xtc:codegen:gstrcnt*))))
+            ;; first, as an interrupt can come once the name is used
+            (set! *xtc:codegen:gstrcnt* (+ *xtc:codegen:gstrcnt* 1))
             (llvm:compile-ir (string-append name " = hidden constant ["
                                             (number->string (+ (string-length ast) 1)) " x i8] c\""
                                             bytes "\\00\""))
-            (llvm:add-llvm-alias bytes name)
-            (set! *xtc:codegen:gstrcnt* (+ *xtc:codegen:gstrcnt* 1))))
+            (llvm:add-llvm-alias bytes name)))
       (xtc:codegen:ssa-temp "var" (llvm:get-llvm-alias bytes) "i8*")
       (xtc:codegen:strip-space os))))
 

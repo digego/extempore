@@ -42,6 +42,10 @@ the byte with that number in hex, which is written `\x41;`.
 `pdref` works, where it hung the compiler. `(llvm:ir f)` and `(llvm:asm f)` print
 what a function compiled to, where they always failed.
 
+Interrupting a compile no longer spoils what it was defining. The name could stay
+unusable for the rest of the session, another function could get the wrong
+string, or calling the function could crash Extempore.
+
 An `i1` argument which Scheme passes to an xtlang function arrives as it was
 sent: `1` used to arrive as false. `get-closure-env` returns the closure's
 environment, where it always returned `()`. `(io:osc:start-server)` and

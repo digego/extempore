@@ -94,8 +94,6 @@ xtlang's `let' syntax is the same as Scheme"
                                                                          pfunc-str
                                                                          (xtc:codegen:get-type-from-pretty-str (cadr p))
                                                                          "")
-                                        (xtc:bind:initialize-closure-with-new-zone pfunc-str
-                                                                                   *xtc:globals:default-zone-size*)
                                         pfunc))
                                   (string->symbol pfunc-str))
                                 (if apoly?
@@ -138,8 +136,6 @@ xtlang's `let' syntax is the same as Scheme"
                                                           newn
                                                           (xtc:codegen:get-type-from-pretty-str ptype)
                                                           "")
-                         (xtc:bind:initialize-closure-with-new-zone newn
-                                                                    *xtc:globals:default-zone-size*)
                          pfunc))
                    (string->symbol newn)))
                 (else ast))))))
@@ -267,8 +263,6 @@ xtlang's `let' syntax is the same as Scheme"
                                                          pfunc-str
                                                          (xtc:codegen:get-type-from-pretty-str type)
                                                          "")
-                        (xtc:bind:initialize-closure-with-new-zone pfunc-str
-                                                                   *xtc:globals:default-zone-size*)
                         (cons pfunc (typed-args))))))
                ;; inject polymorphic functions
                ((and (symbol? head)

@@ -608,6 +608,33 @@ class Compiling(Session):
             self.value("(bind-func il_afterwards (lambda (x:i64) (+ x 1))) (il_afterwards 41)"),
             "42")
 
+    def test_what_was_interrupted_can_be_defined_again(self) -> None:
+        # each time a little further on: a string, a function which takes LLVM
+        # a while, and an instance of a generic one
+        body = " ".join(f"(set! y (+ y (sin (* x {n}.5)) (cos (+ x {n}.25))))" for n in range(25))
+        took = 0.0
+        for i in range(41):
+            self.value(f"(bind-func il_generic{i}:[!a,!a]* (lambda (x) (* x x)))")
+            define = f"""(begin (bind-func il_text{i} (lambda () "text {i}"))
+                                (bind-func il_long{i}
+                                  (let ((calls 0))
+                                    (lambda (x:double)
+                                      (let ((y 0.0)) {body} (set! calls (+ calls 1)) (if (> y 1000.0) y (i64tod calls))))))
+                                (bind-func il_uses{i} (lambda (x:i64) (il_generic{i} x))))"""
+            session = self.client.request(op="clone")[0]["new-session"]
+            start = time.monotonic()
+            running = self.client.send(op="eval", session=session, code=define)
+            if i > 0:
+                time.sleep(took * i / 40)
+                self.client.request(op="interrupt", session=session, **{"interrupt-id": running})
+            list(self.client.responses(running))
+            took = took or time.monotonic() - start
+            with self.subTest(i):
+                self.value(define)
+                self.assertEqual(
+                    self.value(f"(list (cptr->string (il_text{i})) (il_long{i} 0.5) (il_uses{i} 3))"),
+                    f'("text {i}" 1.0 9)')
+
 
 class Studio(Session):
     """What the studio (libs/studio) keeps track of, while an eval loads an
