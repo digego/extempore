@@ -377,7 +377,6 @@ static_assert(std::atomic<double>::is_always_lock_free,
               "callback can publish the clock without blocking");
 std::atomic<double> AUDIO_CLOCK_NOW = 0.0;
 std::atomic<double> AUDIO_CLOCK_BASE = 0.0;
-uint64_t TIME_DIVISION = 1;
 bool AUDIO_NONE = false;
 Mode MODE = Mode::Session;
 uint32_t AUDIO_DEVICE = -1;
@@ -398,14 +397,6 @@ std::string CPU;
 std::vector<std::string> ATTRS;
 
 bool EXT_LOADBASE = true;
-
-double midi2frq(double pitch) {
-    return 220.0 * pow(2.0, (pitch - 57.0) / 12);
-}
-
-double frqRatio(double semitones) {
-    return pow(2.0, (semitones / 12.0));
-}
 
 void printSchemeCell(s7_scheme* _sc, std::stringstream& ss, pointer val, bool full,
                      bool stringquotes) {

@@ -104,7 +104,7 @@ BOOL CtrlHandler(DWORD fdwCtrlType) {
 #else  // !_WIN32
 
 // Only async-signal-safe calls here: write(2) and _Exit are on the POSIX safe
-// list, printf/exit are not. AudioDevice::stop() (which finalises the WAV
+// list, printf/exit are not. AudioDevice::stopFileDriver() (which finalises the WAV
 // extempore render writes) is not safe to call from a handler either, so a
 // render interrupted by a signal is left with a provisional header; (quit)
 // is the clean way to end one.
@@ -659,9 +659,6 @@ EXPORT int extempore_init(int argc, char** argv) {
 #endif
 
     if (extemp::univ::AUDIO_NONE) {
-        if (extemp::univ::TIME_DIVISION == 1) {
-            extemp::univ::TIME_DIVISION = 4;
-        }
         extemp::TaskScheduler::I()->setFrames(extemp::univ::NUM_FRAMES);
     }
     // an offline render runs the scheduler itself, from its render thread

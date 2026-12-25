@@ -52,7 +52,7 @@ class TaskScheduler {
     EXTThread m_queueThread;
     // One permit per audio buffer: the audio callback releases, the scheduler
     // thread acquires. A binary semaphore saturates at one, so a tick that
-    // arrives while the scheduler is still inside timeSlice() is not lost, it
+    // arrives while the scheduler is still inside pass() is not lost, it
     // just coalesces with the next.
     std::binary_semaphore m_tick{0};
     std::recursive_mutex m_queueMutex;
@@ -70,7 +70,12 @@ class TaskScheduler {
 
   private:
     void* queueThreadImpl();
-    void timeSlice();
+    // Run what starts in the next Frames samples. The queue is unlocked while a
+    // task runs, so a task can queue another for the same pass.
+    void pass(uint64_t Frames);
+    // With no audio device there is no callback to advance TIME, so this does:
+    // four passes to a block, by the wall clock, until a stop is requested.
+    void keepTime();
     // The next task if it starts before Before, taken from the queue and
     // counted in m_dispatching, else null. The caller holds m_queueMutex.
     TaskI* take(uint64_t Before);
@@ -118,9 +123,8 @@ class TaskScheduler {
         add(Task);
     }
     template <typename T>
-    static void addTask(uint64_t StartTime, uint64_t Duration, CM* ClassMember, const T& Arg,
-                        int Tag) {
-        sm_instance.add(new Task<T>(StartTime, Duration, ClassMember, Arg, Tag));
+    static void addTask(uint64_t StartTime, uint64_t Duration, CM* ClassMember, const T& Arg) {
+        sm_instance.add(new Task<T>(StartTime, Duration, ClassMember, Arg));
     };
 
 #ifndef _WIN32

@@ -191,14 +191,8 @@ EXPORT void llvm_runtime_error(int error, void* arg) {
 }
 
 EXPORT void llvm_schedule_callback(long long time, void* dat) {
-    extemp::SchemeProcess* proc =
-        extemp::SchemeProcess::I();  // extemp::SchemeProcess::I()->extemporeCallback(time,dat);
-
-    const uint64_t current_time = time;    // task->getStartTime();
-    const uint64_t duration = 1000000000;  // task->getDuration();
-    extemp::TaskScheduler::I()->addTask(current_time, duration, proc->getExtemporeCallback(), dat,
-                                        0);
-    return;
+    extemp::TaskScheduler::addTask(uint64_t(time), 1000000000,
+                                   extemp::SchemeProcess::I()->getExtemporeCallback(), dat);
 }
 
 EXPORT void* llvm_get_function_ptr(char* fname) {
@@ -243,24 +237,6 @@ EXPORT void llvm_send_udp(char* host, int port, void* message, int message_lengt
         }
     }
 }
-
-/////////////////////////////////////////////////
-// This added for dodgy continuations support
-// ucontext_t* llvm_make_ucontext()
-// {
-//   ucontext_t* ctx = (ucontext_t*) malloc(sizeof(ucontext_t));
-//   ctx->uc_stack.ss_sp   = (void*) malloc(1024*1024); //iterator_stack;
-//   ctx->uc_stack.ss_size = 1024*1024;
-//   return ctx;
-// }
-
-// ucontext_t* llvm_scheme_process_ucontext()
-// {
-//   extemp::SchemeProcess* proc = extemp::SchemeProcess::I();
-//   //extemp::SchemeProcess::I()->extemporeCallback(time,dat); ucontext_t* ctx =
-//   proc->getContext(); return ctx;
-// }
-///////////////////////////////////////////////////
 
 // xtlang's side of the logger (src/Log.h): safe from the audio thread
 EXPORT void log_error(const char* Message) {

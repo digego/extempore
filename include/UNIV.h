@@ -87,10 +87,11 @@ std::string find_file(const std::string& path);
 EXPORT uint32_t CHANNELS;
 EXPORT uint32_t IN_CHANNELS;
 EXPORT uint32_t SAMPLE_RATE;
-// TIME is written by the scheduler thread (TaskScheduler::timeSlice) and
-// read from every other thread; atomic<uint64_t> gives a lock-free load/
-// store on all tier-1 platforms.  DEVICE_TIME is written by the audio
-// callback and read from other threads, same story.  The xtlang JIT
+// TIME is written by the audio callback or, with no audio device, the
+// scheduler thread (TaskScheduler::keepTime), and read from every other
+// thread; atomic<uint64_t> gives a lock-free load/store on all tier-1
+// platforms.  DEVICE_TIME is written by the audio callback and read from
+// other threads, same story.  The xtlang JIT
 // accesses TIME via @TIME in runtime/bitcode.ll as a plain i64 load — OK
 // because the layout of std::atomic<uint64_t> is a single uint64_t on
 // all supported compilers.
@@ -98,7 +99,6 @@ EXPORT std::atomic<uint64_t> TIME;
 extern std::atomic<uint64_t> DEVICE_TIME;
 extern std::atomic<double> AUDIO_CLOCK_BASE;
 extern std::atomic<double> AUDIO_CLOCK_NOW;
-extern uint64_t TIME_DIVISION;
 inline uint32_t SECOND() {
     return SAMPLE_RATE;
 }
@@ -147,9 +147,6 @@ extern std::unordered_map<std::string, std::string> CMDPARAMS;
 extern std::string ARCH;
 extern std::string CPU;
 extern std::vector<std::string> ATTRS;
-extern double midi2frq(double pitch);
-extern double frqRatio(double semitones);
-extern void initRand();
 extern void printSchemeCell(s7_scheme* sc, std::stringstream& ss, pointer cell, bool = false,
                             bool = true);
 

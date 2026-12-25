@@ -67,12 +67,11 @@ class TaskI {
     uint64_t m_startTime;
     uint64_t m_duration;
     CM* m_classMember;
-    int m_tag;
     bool m_housekeeping = false;
 
   protected:
-    TaskI(uint64_t StartTime, uint64_t Duration, CM* ClassMember, int Tag)
-        : m_startTime(StartTime), m_duration(Duration), m_classMember(ClassMember), m_tag(Tag) {}
+    TaskI(uint64_t StartTime, uint64_t Duration, CM* ClassMember)
+        : m_startTime(StartTime), m_duration(Duration), m_classMember(ClassMember) {}
 
   public:
     virtual ~TaskI() = default;
@@ -82,9 +81,6 @@ class TaskI {
     }
     uint64_t getDuration() const {
         return m_duration;
-    }
-    int getTag() const {
-        return m_tag;
     }
     // A task which tidies up after the code (a zone freed some seconds after
     // its closure was replaced) rather than running any: nothing waits for it,
@@ -105,8 +101,8 @@ template <typename T = int> class Task : public TaskI {
     T m_arg;
 
   public:
-    Task(uint64_t StartTime, uint64_t Duration, CM* ClassMember, const T& Arg, int Tag = 0)
-        : TaskI(StartTime, Duration, ClassMember, Tag), m_arg(Arg) {}
+    Task(uint64_t StartTime, uint64_t Duration, CM* ClassMember, const T& Arg)
+        : TaskI(StartTime, Duration, ClassMember), m_arg(Arg) {}
 
     const T& getArg() const {
         return m_arg;

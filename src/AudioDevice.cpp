@@ -109,22 +109,9 @@ inline float audio_sanity(float x) {
 
 }  // namespace
 
-// double audio_sanity_d(double x)
-// {
-//   if(isinf(x)) return 0.0f;
-//   else if(isnan(x)) return 0.0f;
-//   else if(x < -0.99f) return -0.99f;
-//   else if(x > 0.99f) return 0.99f;
-//   else return x;
-// }
-
 namespace extemp {
 
 AudioDevice AudioDevice::SINGLETON;
-
-std::atomic<double> AudioDevice::REALTIME = 0.0;
-std::atomic<double> AudioDevice::CLOCKBASE = 0.0;
-double AudioDevice::CLOCKOFFSET = 0.0;
 
 //-----------------------------------
 //  PORT AUDIO
@@ -248,15 +235,11 @@ void AudioDevice::processFrames(const float* InputBuffer, float* OutputBuffer,
                                 uint64_t FramesPerBuffer, void* UserData) {
     auto sched(reinterpret_cast<TaskScheduler*>(UserData));
     univ::DEVICE_TIME += FramesPerBuffer;
-    if (univ::TIME_DIVISION == 1) [[likely]] {
-        univ::TIME.store(univ::DEVICE_TIME.load());
+    univ::TIME.store(univ::DEVICE_TIME.load());
+    if (univ::AUDIO_CLOCK_BASE < 1.0) [[unlikely]] {
+        univ::AUDIO_CLOCK_BASE = getRealTime();
     }
-    if (AudioDevice::CLOCKBASE < 1.0) [[unlikely]] {
-        AudioDevice::CLOCKBASE = getRealTime();
-        univ::AUDIO_CLOCK_BASE.store(AudioDevice::CLOCKBASE.load());
-    }
-    AudioDevice::REALTIME = getRealTime();
-    univ::AUDIO_CLOCK_NOW.store(AudioDevice::REALTIME.load());
+    univ::AUDIO_CLOCK_NOW = getRealTime();
     sched->setFrames(FramesPerBuffer);
     sched->tick();
     renderFrames(InputBuffer, OutputBuffer, FramesPerBuffer);
@@ -408,9 +391,6 @@ class FileAudioDriver {
     bool open(const std::string& path, double maxSeconds);
     void start();
     void stop();
-    bool isRunning() const {
-        return m_running.load(std::memory_order_acquire);
-    }
 
   private:
     void run();
@@ -553,8 +533,7 @@ void FileAudioDriver::start() {
 void FileAudioDriver::run() {
     const uint32_t frames = univ::NUM_FRAMES;
     TaskScheduler::I()->setFrames(frames);
-    AudioDevice::CLOCKBASE = getRealTime();
-    univ::AUDIO_CLOCK_BASE.store(AudioDevice::CLOCKBASE.load());
+    univ::AUDIO_CLOCK_BASE = getRealTime();
     bool reachedDuration = false;
     while (!m_stop.load(std::memory_order_acquire)) {
         if (m_framesWritten >= m_maxFrames) {
@@ -571,8 +550,7 @@ void FileAudioDriver::run() {
         if (!SchemeProcess::waitAllIdle(m_stop)) {
             break;
         }
-        AudioDevice::REALTIME = getRealTime();
-        univ::AUDIO_CLOCK_NOW.store(AudioDevice::REALTIME.load());
+        univ::AUDIO_CLOCK_NOW = getRealTime();
         std::ranges::fill(m_outBuf, 0.0f);
         m_dspSeen = m_dspSeen || AudioDevice::I()->getDspState()->closure != nullptr;
         AudioDevice::I()->renderFrames(m_inBuf.empty() ? nullptr : m_inBuf.data(), m_outBuf.data(),
@@ -627,10 +605,6 @@ void FileAudioDriver::stop() {
 }
 
 }  // namespace
-
-bool AudioDevice::fileDriverRunning() {
-    return sFileDriver.isRunning();
-}
 
 void AudioDevice::startFileDriver() {
     sFileDriver.start();
@@ -791,13 +765,13 @@ void AudioDevice::start() {
     }
     pain.channelCount = univ::IN_CHANNELS;
     pain.hostApiSpecificStreamInfo = nullptr;
-    pain.sampleFormat = paFloat32;  //|((univ::INTERLEAVED==0) ? 0 : paNonInterleaved);
+    pain.sampleFormat = paFloat32;
     pain.suggestedLatency = deviceInfo->defaultLowInputLatency;
     PaStreamParameters* painptr = (univ::IN_CHANNELS < 1) ? nullptr : &pain;
     deviceInfo = Pa_GetDeviceInfo(univ::AUDIO_DEVICE);
     paout.channelCount = univ::CHANNELS;
     paout.device = univ::AUDIO_DEVICE;
-    paout.sampleFormat = paFloat32;  //|((univ::INTERLEAVED==0) ? 0 : paNonInterleaved);
+    paout.sampleFormat = paFloat32;
     paout.suggestedLatency =
         std::max(univ::AUDIO_OUTPUT_LATENCY, deviceInfo->defaultLowOutputLatency);
     paout.hostApiSpecificStreamInfo = nullptr;
@@ -833,22 +807,6 @@ void AudioDevice::start() {
     log::info(log::audio, "Audio: {}, {} out{}, {} Hz, {} frames, {} ms latency",
               Pa_GetDeviceInfo(univ::AUDIO_DEVICE)->name, univ::CHANNELS, input, univ::SAMPLE_RATE,
               univ::NUM_FRAMES, std::lround(info->outputLatency * 1000.0));
-}
-
-void AudioDevice::stop() {
-    if (!m_started) {
-        return;
-    }
-    if (sFileDriver.isRunning()) {
-        sFileDriver.stop();
-        m_started = false;
-        return;
-    }
-    const PaError err = Pa_StopStream(stream);
-    if (err != paNoError) {
-        log::warn(log::audio, "could not stop the audio stream: {}", Pa_GetErrorText(err));
-    }
-    m_started = false;
 }
 
 bool AudioDevice::initMTAudio(int Num, bool ZeroLatency, std::string& Reason) {

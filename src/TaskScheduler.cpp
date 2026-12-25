@@ -35,10 +35,7 @@
 
 #include "TaskScheduler.h"
 #include "Log.h"
-#include "AudioDevice.h"
 #include "HangReport.h"
-#include <cmath>
-#include <iostream>
 #include <thread>
 #include <chrono>
 #include <vector>
@@ -66,9 +63,6 @@ int64_t steadyNanoseconds() {
         .count();
 }
 
-uint64_t AUDIO_DEVICE_START_OFFSET = 0;
-double LAST_REALTIME_STAMP = 0.0;
-
 }  // namespace
 // With no device, a pass this overdue means the machine slept or stalled: the
 // time is not made up.
@@ -76,9 +70,7 @@ constexpr std::chrono::seconds MAX_LAG(1);
 
 void TaskScheduler::run(TaskI* Task) {
     try {
-        if (!Task->getTag()) [[likely]] {
-            Task->execute();
-        }
+        Task->execute();
     } catch (std::exception& e) {
         log::error("error executing scheduled task: {}", e.what());
     }
@@ -111,67 +103,40 @@ void TaskScheduler::runDue(uint64_t Until) {
     }
 }
 
-void TaskScheduler::timeSlice() {
-    using dseconds = std::chrono::duration<double>;
-    const uint32_t frames = m_numFrames / univ::TIME_DIVISION;
-    const dseconds slice(double(frames) / univ::SAMPLE_RATE);
-    if (univ::AUDIO_NONE) [[unlikely]] {  // i.e. if no audio device
-        AudioDevice::CLOCKBASE = getRealTime();
-        univ::AUDIO_CLOCK_BASE.store(AudioDevice::CLOCKBASE.load());
+void TaskScheduler::pass(uint64_t Frames) {
+    m_lastPass.store(steadyNanoseconds());
+    std::unique_lock<std::recursive_mutex> lock(m_queueMutex);
+    while (TaskI* task = take(univ::TIME + Frames)) {
+        lock.unlock();
+        run(task);
+        m_dispatching.fetch_sub(1);
+        lock.lock();
     }
-    LAST_REALTIME_STAMP = getRealTime();
+}
+
+void TaskScheduler::keepTime() {
+    using dseconds = std::chrono::duration<double>;
+    const uint32_t frames = m_numFrames / 4;
+    const dseconds slice(double(frames) / univ::SAMPLE_RATE);
+    univ::AUDIO_CLOCK_BASE = getRealTime();
     auto start = std::chrono::steady_clock::now();
-    uint64_t passes = 0;
-    do {
-        m_lastPass.store(steadyNanoseconds());
-        m_queueMutex.lock();
-        while (TaskI* task = take(univ::TIME + frames)) {
-            m_queueMutex.unlock();
-            run(task);
-            m_dispatching.fetch_sub(1);
-            m_queueMutex.lock();
-        }
-        m_queueMutex.unlock();
-        if (univ::TIME_DIVISION == 1) [[likely]] {
-            return;
-        }
-        if (univ::AUDIO_NONE) [[unlikely]] {
-            AudioDevice::REALTIME = getRealTime();
-            univ::AUDIO_CLOCK_NOW.store(AudioDevice::REALTIME.load());
-        } else if (!univ::DEVICE_TIME) {
-            AUDIO_DEVICE_START_OFFSET = univ::TIME;
-        }
+    for (uint64_t passes = 1; !m_queueThread.stopRequested(); ++passes) {
+        pass(frames);
+        univ::AUDIO_CLOCK_NOW = getRealTime();
         univ::TIME += frames;
-        if (univ::AUDIO_NONE) [[unlikely]] {
-            // Sleep until the next pass is due, a slice after the last one
-            // was, and not at all if it is overdue: a late wakeup (a coarse
-            // timer, a busy machine) is made up by the passes which follow,
-            // so TIME keeps to the wall clock.
-            ++passes;
-            auto due = start + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                   slice * double(passes));
-            const auto now = std::chrono::steady_clock::now();
-            if (now - due > MAX_LAG) {
-                start += now - due;
-                due = now;
-            }
-            std::this_thread::sleep_until(due);
-            continue;
+        // Sleep until the next pass is due, a slice after the last one was,
+        // and not at all if it is overdue: a late wakeup (a coarse timer, a
+        // busy machine) is made up by the passes which follow, so TIME keeps
+        // to the wall clock.
+        auto due = start + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                               slice * double(passes));
+        const auto now = std::chrono::steady_clock::now();
+        if (now - due > MAX_LAG) {
+            start += now - due;
+            due = now;
         }
-        // Sleep for one slice, pulling in half of any drift against the wall
-        // clock and against the audio clock.
-        const dseconds now(getRealTime());
-        const dseconds drift = now - (dseconds(LAST_REALTIME_STAMP) + slice);
-        LAST_REALTIME_STAMP = now.count();
-        const dseconds delay =
-            slice - drift / 2 +
-            dseconds((double(univ::TIME) - double(univ::DEVICE_TIME + AUDIO_DEVICE_START_OFFSET)) /
-                     univ::SAMPLE_RATE / 2);
-        if (delay > dseconds::zero()) {
-            std::this_thread::sleep_for(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(delay));
-        }
-    } while (!m_queueThread.stopRequested());
+        std::this_thread::sleep_until(due);
+    }
 }
 
 #ifndef _WIN32
@@ -200,15 +165,15 @@ void TaskScheduler::writeHangReport() {
 #endif
 
 void* TaskScheduler::queueThreadImpl() {
-    if (univ::TIME_DIVISION == 1) [[likely]] {
-        // One pass per audio buffer, paced by the callback's tick().
-        while (!m_queueThread.stopRequested()) {
-            timeSlice();
-            m_tick.acquire();
-        }
-        return this;
+    if (univ::AUDIO_NONE) {
+        keepTime();
+        return nullptr;
     }
-    timeSlice();  // self-paced; only returns once a stop is requested
+    // One pass per audio buffer, paced by the callback's tick().
+    while (!m_queueThread.stopRequested()) {
+        pass(m_numFrames);
+        m_tick.acquire();
+    }
     return nullptr;
 }
 

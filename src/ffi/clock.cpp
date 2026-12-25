@@ -35,7 +35,6 @@
 
 #include "SchemeFFIRegistry.h"
 
-#include "AudioDevice.h"
 #include "UNIV.h"
 
 namespace extemp::ffi {
@@ -62,7 +61,7 @@ pointer getClockTime(s7_scheme* Scheme, pointer Args) {
 
 pointer lastSampleBlockClock(s7_scheme* Scheme, pointer Args) {
     return cons(Scheme, mk_integer(Scheme, univ::TIME),
-                mk_real(Scheme, AudioDevice::REALTIME + univ::CLOCK_OFFSET));
+                mk_real(Scheme, univ::AUDIO_CLOCK_NOW + univ::CLOCK_OFFSET));
 }
 
 }  // namespace

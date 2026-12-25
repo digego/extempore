@@ -87,9 +87,7 @@ class AudioDevice {
     AudioDevice();
     ~AudioDevice();
 
-    // start and stop audio processing (which also stops time!!)
     void start();
-    void stop();
 
     // The PortAudio callback's work: advances univ::DEVICE_TIME/TIME, signals
     // the task scheduler, and renders the block.
@@ -197,13 +195,8 @@ class AudioDevice {
     // process exists, since the render waits for it to load before the first
     // block. stopFileDriver() finalizes the WAV header; must be called before
     // any std::_Exit() that would otherwise skip destructors.
-    static bool fileDriverRunning();
     static void startFileDriver();
     static void stopFileDriver();
-
-    static std::atomic<double> CLOCKBASE;
-    static std::atomic<double> REALTIME;
-    static double CLOCKOFFSET;
 
   private:
     static bool wrapperSet(const DspState& State) {

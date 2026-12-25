@@ -226,9 +226,9 @@ pointer callCPPAtTime(s7_scheme* Scheme, pointer Args) {
         pointer when = argAt(Scheme, Args, 1);
         if (is_pair(when)) {
             extemp::TaskScheduler::I()->addTask(ivalue(pair_car(when)), ivalue(pair_cdr(when)), cm,
-                                                obj, 0);
+                                                obj);
         } else {
-            extemp::TaskScheduler::I()->addTask(ivalue(when), DEFAULT_CALL_TIME, cm, obj, 0);
+            extemp::TaskScheduler::I()->addTask(ivalue(when), DEFAULT_CALL_TIME, cm, obj);
         }
     }
     return s7_t(Scheme);
