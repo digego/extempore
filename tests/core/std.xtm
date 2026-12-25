@@ -27,3 +27,59 @@
                   (String "string7 ")
                   (String "string8")))))
 (xtmtest-runs (test_cat2))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;
+;; the C library       ;;
+;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; every function the compiler has a type for has a declaration, which code
+;; that calls it needs
+(define test-declarations
+  (apply string-append
+         (map (lambda (file) (sys:slurp-file (string-append (sys:share-dir) "/runtime/" file)))
+              '("bitcode.ll" "init.ll"))))
+(xtmtest-result
+ (filter (lambda (name)
+           (not (or (string-position "llvm." name) ;; LLVM declares its own
+                    (string-position (string-append "@" name "(") test-declarations))))
+         (hashtable-keys *xtc:cache:nativefunc-cache*))
+ '() "each-c-function-is-declared")
+
+;; so a value can't have the name of one
+(xtmtest-compile-fails (bind-val rename i64 1))
+
+(bind-func test_c_rounding
+  (lambda (x:double y:float)
+    (and (= (rint x) -2.0) (= (rintf y) 4.0)
+         (= (lrint x) -2) (= (lrintf y) 4)
+         (= (lround x) -3) (= (lroundf y) 4))))
+(xtmtest-result (test_c_rounding -2.5 3.5) 1)
+
+(bind-func test_c_float_parts
+  (lambda (x:double y:float quotient:i32*)
+    (and (= (logb x) 3.0) (= (logbf y) 3.0) (= (ilogb x) 3) (= (ilogbf y) 3)
+         (= (remquo x 4.0 (cast quotient i8*)) 1.0) (= (pref quotient 0) 2)
+         (= (remquof y 4.0:f (cast quotient i8*)) 1.0) (= (pref quotient 0) 2))))
+(xtmtest-result (test_c_float_parts 9.0 9.0 (sys:make-cptr 4)) 1)
+
+(bind-func test_c_strings
+  (lambda ()
+    (let ((buf:i8* (salloc 8)))
+      (and (< (strcoll "a" "b") 0) (= (strxfrm buf "abc" 8) 3)))))
+(xtmtest-result (test_c_strings) 1)
+
+(bind-func test_c_files
+  (lambda ()
+    (let ((file (fopen "std-test-a" "wb+")))
+      (setvbuf file null 0 1024)
+      (putc 65 file)
+      (rewind file)
+      (let ((c (getc file)))
+        (ungetc c file)
+        (clearerr file)
+        (let ((again (getc file)))
+          (fclose file)
+          (and (= c 65) (= again 65)
+               (= (rename "std-test-a" "std-test-b") 0)
+               (= (remove "std-test-b") 0)))))))
+(xtmtest-result (test_c_files) 1)

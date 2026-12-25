@@ -231,6 +231,19 @@ declare i64 @llrint(double) nounwind
 declare i64 @llrintf(float) nounwind
 declare i64 @llround(double) nounwind
 declare i64 @llroundf(float) nounwind
+; a C long is 32 bits on Windows
+declare i32 @lrint(double) nounwind
+declare i32 @lrintf(float) nounwind
+declare i32 @lround(double) nounwind
+declare i32 @lroundf(float) nounwind
+declare double @rint(double) nounwind
+declare float @rintf(float) nounwind
+declare double @logb(double) nounwind
+declare float @logbf(float) nounwind
+declare i32 @ilogb(double) nounwind
+declare i32 @ilogbf(float) nounwind
+declare double @remquo(double, double, ptr) nounwind
+declare float @remquof(float, float, ptr) nounwind
 
 ; Standard C library - string/memory
 declare ptr @strdup(ptr) nounwind
@@ -242,6 +255,8 @@ declare i64 @strcspn(ptr, ptr) nounwind
 declare i64 @strspn(ptr, ptr) nounwind
 declare ptr @memmove(ptr, ptr, i64) nounwind
 declare ptr @memchr(ptr, i32, i64) nounwind
+declare i32 @strcoll(ptr, ptr) nounwind
+declare i64 @strxfrm(ptr, ptr, i64) nounwind
 
 ; Standard C library - conversion
 declare double @atof(ptr) nounwind
@@ -264,6 +279,18 @@ declare i32 @fseek(ptr, i64, i32) nounwind
 declare i64 @ftell(ptr) nounwind
 declare void @rewind(ptr) nounwind
 declare i32 @fileno(ptr) nounwind
+declare ptr @freopen(ptr, ptr, ptr) nounwind
+declare i32 @getc(ptr) nounwind
+declare i32 @getchar() nounwind
+declare i32 @putc(i32, ptr) nounwind
+declare i32 @ungetc(i32, ptr) nounwind
+declare void @clearerr(ptr) nounwind
+declare void @perror(ptr) nounwind
+declare void @setbuf(ptr, ptr) nounwind
+declare i32 @setvbuf(ptr, ptr, i32, i64) nounwind
+declare i32 @rename(ptr, ptr) nounwind
+declare ptr @tmpfile() nounwind
+declare ptr @tmpnam(ptr) nounwind
 
 ; Standard C library - process/system
 declare void @abort() nounwind

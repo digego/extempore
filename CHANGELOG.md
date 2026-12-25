@@ -73,6 +73,15 @@ too.
 vector as `_`, where it didn't compile, and all of a tuple of six elements,
 where it showed the fifth twice.
 
+xtlang can call `rename`, `getc`, `tmpfile`, `rint`, `lround` and 21 more
+functions of the C library, which didn't compile in 0.9. `rint` and `logb`
+return a floating-point number, `ilogb` an `i32`, and so does `lrint`, since a C
+`long` is 32 bits on Windows (`llrint` returns an `i64`). `gets`, `setjmp`,
+`longjmp` and `nexttoward` are gone from the compiler's table, and so are 17
+functions which Windows doesn't have, such as `popen` and `strtok_r`. On Linux
+and macOS, `bind-lib` can bind those from the C library. A `bind-val` with the
+name of a C function says that the name is taken.
+
 Generic functions can call each other, which hung the compiler.
 
 Defining a generic function again replaces it for every type it is used with.

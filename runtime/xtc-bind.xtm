@@ -710,6 +710,8 @@
     (if (string? t) (xtc:codegen:get-type-from-pretty-str t))
     (cond (oldt
            `(xtc:diagnostics:print-already-bound-error ',symbol ,(xtc:codegen:pretty-print-type (xtc:codegen:strip-ptr-depth oldt))))
+          ((xtc:cache:nativefunc-exists? name)
+           `(xtc:diagnostics:print-already-bound-error ',symbol "a C or static function"))
           ((and pointer? value (not string-literal?) (not (integer? value)) (not (list? value)))
            `(xtc:diagnostics:print-compiler-error "when binding global pointers, third argument should be size of buffer to allocate or a valid xtlang sexpr"))
           (else
