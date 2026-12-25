@@ -285,7 +285,7 @@ pointer telemetryStart(scheme* Scheme, pointer Args) {
     }
     std::string reason;
     if (!telemetry::start(host, port, reason)) {
-        throw std::runtime_error("sys:telemetry-start: " + reason);
+        throw std::runtime_error(reason);
     }
     return Scheme->T;
 }
@@ -345,7 +345,7 @@ osc::Writer messageWithArguments(scheme* Scheme, std::string_view Address, std::
     osc::Writer values = Values;
     for (; is_pair(Rest); Rest = pair_cdr(Rest), ++Position) {
         if (!appendArgument(Scheme, pair_car(Rest), Typetags, values)) {
-            ffiWrongType(pair_car(Rest), Position, "a string, symbol, number or boolean");
+            ffiWrongType(Position, "a string, symbol, number or boolean");
         }
     }
     osc::Writer message;
@@ -361,7 +361,7 @@ osc::Writer messageWithArguments(scheme* Scheme, std::string_view Address, std::
 pointer telemetrySend(scheme* Scheme, pointer Args) {
     const std::string_view address = argString(Scheme, Args, 1);
     if (!osc_text::address_is_valid(address)) {
-        ffiWrongType(pair_car(Args), 1, "an OSC address");
+        ffiWrongType(1, "an OSC address");
     }
     if (!telemetry::running()) {
         return Scheme->F;
@@ -372,7 +372,7 @@ pointer telemetrySend(scheme* Scheme, pointer Args) {
 
 std::string_view eventName(pointer Name) {
     if (!is_string(Name) && !is_symbol(Name)) {
-        ffiWrongType(Name, 1, "a string or symbol");
+        ffiWrongType(1, "a string or symbol");
     }
     return telemetry::clipped(is_string(Name) ? string_value(Name) : symname(Name),
                               telemetry::MAX_STRING);
@@ -382,7 +382,7 @@ std::string_view eventName(pointer Name) {
 int64_t argFrames(scheme* Scheme, pointer Args, int ArgN) {
     const double frames = argReal(Scheme, Args, ArgN);
     if (!(std::fabs(frames) < 9.0e18)) {
-        ffiWrongType(argAt(Scheme, Args, ArgN), ArgN, "a number of frames");
+        ffiWrongType(ArgN, "a number of frames");
     }
     return std::llround(frames);
 }
@@ -405,7 +405,7 @@ pointer telemetryEvent(scheme* Scheme, pointer Args) {
         for (pointer steps = argAt(Scheme, Args, 4); is_pair(steps); steps = pair_cdr(steps)) {
             pointer step = pair_car(steps);
             if (!is_pair(step) || !is_string(pair_car(step)) || !is_integer(pair_cdr(step))) {
-                ffiWrongType(step, 4, "a list of steps, each (string . integer)");
+                ffiWrongType(4, "a list of steps, each (string . integer)");
             }
             event.steps.emplace_back(string_value(pair_car(step)), ivalue(pair_cdr(step)));
         }

@@ -6,8 +6,8 @@
 
 ;;; Commentary:
 
-;; Every primitive in src/ffi/*.inc is registered with s7 under its real name
-;; and its true argument count (see FFI_DEF in include/SchemeS7Private.h), and
+;; Every primitive is registered with s7 under its real name and its true
+;; argument count (see FFI_DEF in include/SchemeFFIRegistry.h), and
 ;; the bodies read their arguments through the checked accessors there.
 ;;
 ;; Before that, each was an anonymous rest-arg function: (cptr:get-i64)
@@ -29,6 +29,7 @@
 (xtmtest-result (ffi-raises? (lambda () (llvm:call-ptr-func))) #t "arity-llvm-call-ptr-func")
 (xtmtest-result (ffi-raises? (lambda () (regex:match? "abc"))) #t "arity-regex-match")
 (xtmtest-result (ffi-raises? (lambda () (string-join))) #t "arity-string-join")
+(xtmtest-result (ffi-raises? (lambda () (io:osc:start-server))) #t "arity-io-osc-start-server")
 
 ;; ... and too many, for the primitives that take a fixed count
 (xtmtest-result (ffi-raises? (lambda () (sys:platform 1))) #t "arity-sys-platform-extra")
@@ -48,6 +49,13 @@
                               (if (regex:match? (car info) "cptr:get-i64") 'named 'anonymous)))
                 'named
                 "error-message-names-the-primitive")
+;; ... and a primitive with several names by the one it was called by
+(xtmtest-result (*s7-catch* #t
+                            (lambda () (llvm:erase-function 5))
+                            (lambda (type info)
+                              (if (regex:match? (car info) "llvm:erase-function") 'named (car info))))
+                'named
+                "error-message-names-the-alias")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; string-ref keeps its TinyScheme leniency for an out-of-range index, but is

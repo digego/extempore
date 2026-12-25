@@ -38,6 +38,7 @@
 #include "EXTRegex.h"
 
 #include <algorithm>
+#include <format>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -52,13 +53,11 @@ namespace {
 // A pattern pcre2 rejects is a Scheme error carrying pcre2's message and the
 // offset it stopped at, so a typo in a compiler regex is loud instead of
 // quietly matching nothing.
-regex::PatternPtr cachedPattern(const char* Pattern, pointer Args) {
+regex::PatternPtr cachedPattern(const char* Pattern) {
     auto re = regex::compile(Pattern);
     if (!re) {
-        throw ScmRuntimeError(std::string(ffi_current_name()) + ": invalid regex \"" + Pattern +
-                                  "\" at offset " + std::to_string(re.error().offset) + ": " +
-                                  re.error().message,
-                              Args);
+        throw ScmRuntimeError(std::format("invalid regex \"{}\" at offset {}: {}", Pattern,
+                                          re.error().offset, re.error().message));
     }
     return *re;
 }
@@ -78,14 +77,14 @@ int regexExec(const regex::PatternPtr& Re, const regex::MatchDataPtr& MatchData,
 
 pointer regex_match(scheme* Scheme, pointer Args) {
     const std::string_view data(argString(Scheme, Args, 1));
-    const auto re(cachedPattern(argString(Scheme, Args, 2), Args));
+    const auto re(cachedPattern(argString(Scheme, Args, 2)));
     const auto matchData(matchDataFor(re));
     return (regexExec(re, matchData, data) > 0) ? Scheme->T : Scheme->F;
 }
 
 pointer regex_matched(scheme* Scheme, pointer Args) {
     const std::string_view data(argString(Scheme, Args, 1));
-    const auto re(cachedPattern(argString(Scheme, Args, 2), Args));
+    const auto re(cachedPattern(argString(Scheme, Args, 2)));
     const auto matchData(matchDataFor(re));
     const int groups = std::max(regexExec(re, matchData, data), 0);
     const PCRE2_SIZE* ovector = pcre2_get_ovector_pointer(matchData.get());
@@ -98,7 +97,7 @@ pointer regex_matched(scheme* Scheme, pointer Args) {
 
 pointer regex_match_all(scheme* Scheme, pointer Args) {
     std::string_view data(argString(Scheme, Args, 1));
-    const auto re(cachedPattern(argString(Scheme, Args, 2), Args));
+    const auto re(cachedPattern(argString(Scheme, Args, 2)));
     const auto matchData(matchDataFor(re));
     std::vector<std::string_view> found;
     while (!data.empty() && regexExec(re, matchData, data) > 0) {
@@ -113,7 +112,7 @@ pointer regex_match_all(scheme* Scheme, pointer Args) {
 
 pointer regex_split(scheme* Scheme, pointer Args) {
     std::string_view data(argString(Scheme, Args, 1));
-    const auto re(cachedPattern(argString(Scheme, Args, 2), Args));
+    const auto re(cachedPattern(argString(Scheme, Args, 2)));
     const auto matchData(matchDataFor(re));
     std::vector<std::string_view> pieces;
     while (!data.empty()) {
@@ -133,7 +132,7 @@ pointer regex_split(scheme* Scheme, pointer Args) {
 
 pointer regex_replace(scheme* Scheme, pointer Args) {
     const std::string_view data(argString(Scheme, Args, 1));
-    const auto re(cachedPattern(argString(Scheme, Args, 2), Args));
+    const auto re(cachedPattern(argString(Scheme, Args, 2)));
     const std::string result = regex::replaceFirst(re, data, argString(Scheme, Args, 3));
     return mk_counted_string(Scheme, result.data(), int(result.size()));
 }

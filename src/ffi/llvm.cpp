@@ -363,8 +363,7 @@ pointer get_function_pointer(scheme* Scheme, pointer Args) {
 
 // llvm:remove-function, llvm:remove-globalvar and llvm:erase-function are all
 // the same operation --- remove a JIT symbol and drop its global-map entry ---
-// so one body is registered under all three names. They share an identity, so
-// an argument error from any of them reports the first.
+// so one body is registered under all three names.
 pointer remove_symbol_and_global(scheme* Scheme, pointer Args) {
     const char* name = argString(Scheme, Args, 1);
     if (jit::removeSymbol(name)) {
@@ -450,7 +449,7 @@ pointer llvm_count_inc(scheme* Scheme, pointer Args) {
 pointer callClosure(scheme* Scheme, pointer Args) {
     uint32_t* const* closure = reinterpret_cast<uint32_t**>(argCptr(Scheme, Args, 1));
     if (!closure) {
-        throw ScmRuntimeError("llvm:call-closure: null closure pointer", Args);
+        throw ScmRuntimeError("null closure pointer");
     }
     auto fptr(reinterpret_cast<int64_t (*)(void*, int64_t)>(closure[0]));
     return mk_integer(Scheme, (*fptr)(closure[0], argInt(Scheme, Args, 2)));
@@ -460,7 +459,7 @@ pointer printLLVMFunction(scheme* Scheme, pointer Args) {
     const char* name = argString(Scheme, Args, 1);
     auto func(extemp::jit::getFunction(name));
     if (!func) {
-        throw ScmRuntimeError(std::string("llvm:print-function: no such function: ") + name, Args);
+        throw ScmRuntimeError(std::string("no such function: ") + name);
     }
     std::string str;
     llvm::raw_string_ostream ss(str);
@@ -546,13 +545,12 @@ pointer llvm_disasm(scheme* Scheme, pointer Args) {
     const std::string name = jit::getThreadSafeContext().withContextDo(
         [&](llvm::LLVMContext*) { return closureLastName(closure); });
     if (name.empty()) {
-        throw ScmRuntimeError(std::string("llvm:disassemble: no compiled closure named ") + closure,
-                              Args);
+        throw ScmRuntimeError(std::string("no compiled closure named ") + closure);
     }
     // Callbacks can run in here, so no Scheme value is held across it.
     const auto address = functionAddress(Scheme, name);
     if (!address) {
-        throw ScmRuntimeError("llvm:disassemble: no function pointer for " + name, Args);
+        throw ScmRuntimeError("no function pointer for " + name);
     }
     return mk_string(
         Scheme,

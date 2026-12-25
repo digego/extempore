@@ -3,9 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdint>
-#include <exception>
-#include <string>
-#include <utility>
+#include <stdexcept>
 
 #include "UNIV.h"
 #include "s7.h"
@@ -45,19 +43,10 @@ EXPORT pointer mk_rational(scheme* sc, long long n, long long d);
 EXPORT pointer mk_symbol(scheme* sc, const char* name);
 EXPORT pointer mk_string(scheme* sc, const char* str);
 EXPORT pointer mk_counted_string(scheme* sc, const char* str, int len);
-EXPORT pointer mk_foreign_func(scheme* sc, foreign_func f);
-// As mk_foreign_func, but for a function bound at runtime under a known name
-// (mk-ff).  Re-registering the same name reuses its dispatch slot, so a long
-// session of bind-func redefinitions does not exhaust the table.
+// A Scheme function which calls compiled code (mk-ff). The same name again
+// reuses its dispatch slot, so a long session of bind-func redefinitions does
+// not exhaust the table.
 EXPORT pointer mk_foreign_func_named(scheme* sc, foreign_func f, const char* name);
-// Record the name and arity of an FFI primitive and return f unchanged, so
-// the FFI_DEF entries in src/ffi/*.inc declare both in one place.  Registering
-// the same function twice is harmless.
-EXPORT foreign_func ffi_def(const char* name, foreign_func f, int required, int optional,
-                            bool rest);
-// Name of the FFI primitive running on this thread, for error messages raised
-// from a primitive body ("#<foreign>" outside one).
-EXPORT const char* ffi_current_name();
 EXPORT pointer mk_cptr(scheme* sc, void* p);
 
 pointer cons(scheme* sc, pointer a, pointer b);
@@ -103,15 +92,9 @@ EXPORT bool i1value(scheme* sc, pointer p);
 
 }  // extern "C"
 
-// Thrown from an FFI primitive body; the trampoline in SchemeS7.cpp turns it
-// into a Scheme error.  The message is owned so it can be built at the throw
-// site (e.g. by the argument accessors, which name the primitive).
-class ScmRuntimeError : public std::exception {
-  public:
-    ScmRuntimeError(std::string _msg, pointer _p) : msg(std::move(_msg)), p(_p) {}
-    const char* what() const noexcept override {
-        return msg.c_str();
-    }
-    std::string msg;
-    pointer p;
+// Thrown by a primitive which was given something it can't use. callPrimitive
+// (SchemeFFIRegistry.h) makes a wrong-type-arg error of it, and puts the
+// primitive's name in front of the message.
+struct ScmRuntimeError : std::runtime_error {
+    using std::runtime_error::runtime_error;
 };

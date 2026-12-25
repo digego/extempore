@@ -56,17 +56,16 @@ void initSchemeFFI(scheme* sc) {
     for (const auto& elem : integerTable) {
         scheme_define(sc, sc->global_env, mk_symbol(sc, elem.name), mk_integer(sc, elem.value));
     }
-    // One group per src/ffi/*.cpp. Order is immaterial --- no name is defined
-    // twice --- but it is the order the groups were listed in before they
-    // became separate translation units.
+    // No name is defined twice, so the order doesn't matter.
     const std::span<const FFIEntry> groups[] = {
-        utilityDefs(), ipcDefs(),   numberDefs(), sysDefs(),   sysDspDefs(), sysZoneDefs(),
-        miscDefs(),    regexDefs(), llvmDefs(),   clockDefs(), nreplDefs(),  telemetryDefs(),
+        clockDefs(),   ipcDefs(),       llvmDefs(),    miscDefs(), nreplDefs(),
+        numberDefs(),  oscDefs(),       regexDefs(),   sysDefs(),  sysDspDefs(),
+        sysZoneDefs(), telemetryDefs(), utilityDefs(),
     };
     for (const auto& group : groups) {
         for (const auto& elem : group) {
-            scheme_define(sc, sc->global_env, mk_symbol(sc, elem.name),
-                          mk_foreign_func(sc, elem.func));
+            s7_define_function(sc->sc, elem.name, elem.function, elem.required, elem.optional,
+                               elem.rest, nullptr);
         }
     }
 }

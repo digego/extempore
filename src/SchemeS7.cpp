@@ -1,3 +1,4 @@
+#include "SchemeFFIRegistry.h"
 #include "SchemeS7Private.h"
 #include <array>
 #include <atomic>
@@ -29,70 +30,30 @@ void scheme_register_wrapper(s7_scheme* raw_sc, scheme* wrapper) {
 
 namespace {
 
+// mk-ff makes a Scheme function of a compiled one while the program runs. s7
+// doesn't tell a C function which of the function objects made from it is being
+// called, so each name needs a C function of its own: one of these, which looks
+// up the compiled code by its number. Atomics give us a happens-before between
+// the store in mk_foreign_func_named and the load here, with no mutex.
 constexpr int MAX_FFI_FUNCS = 4096;
-
-// Registration can race across scheme instances; reads happen from every
-// scheme call.  Atomics give us a happens-before between the store in
-// mk_foreign_func and the load here with no mutex on the hot path.
 std::atomic<foreign_func> s_ffiTable[MAX_FFI_FUNCS];
-std::atomic<const char*> s_ffiNames[MAX_FFI_FUNCS];
-std::atomic<int> s_ffiCount{0};
 
-thread_local const char* s_currentFFIName = nullptr;
-
-}  // namespace
-
-const char* ffi_current_name() {
-    return s_currentFFIName ? s_currentFFIName : "#<foreign>";
+template <int N> s7_pointer compiled_function(s7_scheme* raw_sc, s7_pointer args) {
+    return s_ffiTable[N].load(std::memory_order_acquire)(scheme_wrapper_from_s7(raw_sc), args);
 }
-
-namespace {
-
-// Names the primitive for the duration of its body so the argument accessors
-// can say which one got a bad argument.  Saved and restored rather than just
-// set: a primitive can call back into Scheme, which can call another one.
-struct FFINameScope {
-    const char* prev;
-    explicit FFINameScope(const char* Name) : prev(s_currentFFIName) {
-        s_currentFFIName = Name;
-    }
-    ~FFINameScope() {
-        s_currentFFIName = prev;
-    }
-};
-
-template <int N> s7_pointer ffi_trampoline(s7_scheme* raw_sc, s7_pointer args) {
-    scheme* wrapper = scheme_wrapper_from_s7(raw_sc);
-    s7_pointer errSym = nullptr;
-    s7_pointer errInfo = nullptr;
-    try {
-        const FFINameScope named(s_ffiNames[N].load(std::memory_order_acquire));
-        return s_ffiTable[N].load(std::memory_order_acquire)(wrapper, args);
-    } catch (const ScmRuntimeError& e) {
-        errSym = s7_make_symbol(raw_sc, "wrong-type-arg");
-        errInfo = s7_list(raw_sc, 1, s7_make_string(raw_sc, e.msg.c_str()));
-    } catch (const std::exception& e) {
-        errSym = s7_make_symbol(raw_sc, "c-error");
-        errInfo = s7_list(raw_sc, 1, s7_make_string(raw_sc, e.what()));
-    } catch (...) {
-        errSym = s7_make_symbol(raw_sc, "c-error");
-        errInfo = s7_list(raw_sc, 1, s7_make_string(raw_sc, "unknown C++ exception in FFI"));
-    }
-    // s7_error long-jumps, so it has to run outside the handler: jumping out of
-    // a catch block skips __cxa_end_catch and leaks the in-flight exception.
-    return s7_error(raw_sc, errSym, errInfo);
-}
-
-using s7_function_ptr = s7_pointer (*)(s7_scheme*, s7_pointer);
 
 template <int... Is>
-constexpr std::array<s7_function_ptr, sizeof...(Is)>
-make_trampoline_table(std::integer_sequence<int, Is...>) {
-    return {{ffi_trampoline<Is>...}};
+constexpr std::array<s7_function, sizeof...(Is)>
+make_compiled_function_table(std::integer_sequence<int, Is...>) {
+    return {{compiled_function<Is>...}};
 }
 
-const auto s_trampolineTable =
-    make_trampoline_table(std::make_integer_sequence<int, MAX_FFI_FUNCS>{});
+const auto s_compiledFunctions =
+    make_compiled_function_table(std::make_integer_sequence<int, MAX_FFI_FUNCS>{});
+
+// The number each name has.
+std::mutex s_ffiSlotMutex;
+std::unordered_map<std::string, int> s_ffiSlots;
 
 s7_pointer lenient_string_ref(s7_scheme* sc, s7_pointer args) {
     s7_pointer s = s7_car(args);
@@ -494,68 +455,18 @@ pointer mk_counted_string(scheme* sc, const char* str, int len) {
     return s7_make_string_with_length(sc->sc, str, len);
 }
 
-namespace {
-
-struct FFIDef {
-    const char* name;
-    int required;
-    int optional;
-    bool rest;
-};
-
-std::mutex& ffiDefMutex() {
-    static std::mutex m;
-    return m;
-}
-
-// Keyed on the address of the primitive: mk_foreign_func only ever sees the
-// function pointer, so this is how the arity declared by FFI_DEF reaches it.
-std::unordered_map<void*, FFIDef>& ffiDefTable() {
-    static std::unordered_map<void*, FFIDef> t;
-    return t;
-}
-
-// Dispatch slots, keyed by the primitive's name (or, for a function registered
-// without one, its address).  Re-registering a name reuses its slot, so a long
-// session of bind-func redefinitions --- each of which calls mk-ff --- does not
-// consume a fresh slot every time and eventually exhaust the table.
-std::mutex s_ffiSlotMutex;
-std::unordered_map<std::string, int> s_ffiSlots;
-
-}  // namespace
-
-foreign_func ffi_def(const char* name, foreign_func f, int required, int optional, bool rest) {
-    const std::lock_guard<std::mutex> lock(ffiDefMutex());
-    ffiDefTable().emplace(reinterpret_cast<void*>(f), FFIDef{name, required, optional, rest});
-    return f;
-}
-
-namespace {
-
-pointer makeFFIFunction(scheme* sc, foreign_func f, const std::string& key, int required,
-                        int optional, bool rest) {
-    const char* name = nullptr;
+pointer mk_foreign_func_named(scheme* sc, foreign_func f, const char* name) {
+    const char* stableName = nullptr;
     int slot = -1;
     {
         const std::lock_guard<std::mutex> lock(s_ffiSlotMutex);
-        const auto res = s_ffiSlots.emplace(key, 0);
-        if (!res.second) {
-            slot = res.first->second;
-        } else {
-            const int next = s_ffiCount.load(std::memory_order_relaxed);
-            if (next >= MAX_FFI_FUNCS) {
-                s_ffiSlots.erase(res.first);
-            } else {
-                res.first->second = next;
-                s_ffiCount.store(next + 1, std::memory_order_relaxed);
-                slot = next;
-            }
-        }
-        if (slot >= 0) {
+        const auto found = s_ffiSlots.find(name);
+        if (found != s_ffiSlots.end() || s_ffiSlots.size() < MAX_FFI_FUNCS) {
+            const auto entry = s_ffiSlots.emplace(name, int(s_ffiSlots.size())).first;
             // s7 stores the name pointer rather than copying it, and
             // unordered_map is node-based, so the key is a stable home for it
-            name = res.first->first.c_str();
-            s_ffiNames[slot].store(name, std::memory_order_release);
+            stableName = entry->first.c_str();
+            slot = entry->second;
             s_ffiTable[slot].store(f, std::memory_order_release);
         }
     }
@@ -564,39 +475,32 @@ pointer makeFFIFunction(scheme* sc, foreign_func f, const std::string& key, int 
                         s7_list(sc->sc, 2,
                                 s7_make_string(sc->sc, "too many foreign functions "
                                                        "registered, cannot bind ~S"),
-                                s7_make_string(sc->sc, key.c_str())));
+                                s7_make_string(sc->sc, name)));
     }
-    return s7_make_function(sc->sc, name, s_trampolineTable[slot], required, optional, rest,
-                            nullptr);
+    // Compiled code checks its own arguments, so this takes any number.
+    return s7_make_function(sc->sc, stableName, s_compiledFunctions[slot], 0, 0, true, nullptr);
 }
 
-}  // namespace
-
-pointer mk_foreign_func(scheme* sc, foreign_func f) {
-    FFIDef def{nullptr, 0, 0, true};
-    {
-        const std::lock_guard<std::mutex> lock(ffiDefMutex());
-        const auto it = ffiDefTable().find(reinterpret_cast<void*>(f));
-        if (it != ffiDefTable().end()) {
-            def = it->second;
-        }
+pointer extemp::ffi::callPrimitive(s7_scheme* sc, pointer Args, foreign_func Body,
+                                   const char* Name) {
+    s7_pointer type = nullptr;
+    s7_pointer info = nullptr;
+    const auto describe = [&](const char* Type, const char* What) {
+        type = s7_make_symbol(sc, Type);
+        info = s7_list(sc, 1, s7_make_string(sc, std::format("{}: {}", Name, What).c_str()));
+    };
+    try {
+        return Body(scheme_wrapper_from_s7(sc), Args);
+    } catch (const ScmRuntimeError& e) {
+        describe("wrong-type-arg", e.what());
+    } catch (const std::exception& e) {
+        describe("c-error", e.what());
+    } catch (...) {
+        describe("c-error", "unknown C++ exception");
     }
-    if (def.name) {
-        return makeFFIFunction(sc, f, def.name, def.required, def.optional, def.rest);
-    }
-    // Not declared with FFI_DEF: no arity to enforce, and nothing but the
-    // address to key the slot on.
-    return makeFFIFunction(sc, f, std::format("#<foreign {}>", reinterpret_cast<void*>(f)), 0, 0,
-                           true);
-}
-
-pointer mk_foreign_func_named(scheme* sc, foreign_func f, const char* name) {
-    if (!name || !*name) {
-        return mk_foreign_func(sc, f);
-    }
-    // The xtlang wrapper's arity isn't visible from here, so the binding stays
-    // variadic; the name is what makes its errors readable.
-    return makeFFIFunction(sc, f, name, 0, 0, true);
+    // s7_error long-jumps, so it has to run outside the handler: jumping out of
+    // a catch block skips __cxa_end_catch and leaks the in-flight exception.
+    return s7_error(sc, type, info);
 }
 
 pointer mk_cptr(scheme* sc, void* p) {
@@ -715,7 +619,7 @@ long long charvalue(pointer p) {
 
 char* string_value(pointer p) {
     if (!s7_is_string(p)) [[unlikely]] {
-        throw ScmRuntimeError("Attempting to return a string from a non-string obj", p);
+        throw ScmRuntimeError("Attempting to return a string from a non-string obj");
     }
     return const_cast<char*>(s7_string(p));
 }

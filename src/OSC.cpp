@@ -35,6 +35,7 @@
 
 #include "Log.h"
 #include "OSC.h"
+#include "SchemeFFIRegistry.h"
 #include "SchemeProcess.h"
 #include "ext/NetUtil.h"
 #include "ext/OscText.h"
@@ -114,8 +115,8 @@ OSC* OSC::I(scheme* _sc) {
 
 namespace {
 
-// Foreign functions go through this: the FFI trampoline turns the exception
-// into a Scheme error the user can catch, rather than unwinding out of s7.
+// The primitives go through this: the exception becomes a Scheme error the
+// user can catch.
 OSC* osc_for_scheme(scheme* _sc) {
     OSC* osc = OSC::I(_sc);
     if (!osc) {
@@ -295,16 +296,6 @@ void* osc_mesg_callback(void* obj_p) {
 
 OSC::OSC() : scheme_real_type('f'), threadOSC(&osc_mesg_callback, this, "OSC"), started(false) {}
 
-void OSC::schemeInit(SchemeProcess* scm) {
-    // scm->addForeignFunc("osc-send-msg", &OSC::sendOSC);
-    // scm->addGlobalCptr((char*)"*io:osc-send-msg*",mk_cb(this,OSC,sendOSC));
-    scm->addForeignFunc("io:osc:start-server", &OSC::registerScheme);
-    scm->addForeignFunc("io:osc:set-real-64bit?", &OSC::set_real_type);
-    scm->addForeignFunc("io:osc:netaddress?", &OSC::set_msg_include_netaddr);
-
-    // scm->addGlobal("*samplerate*",mk_integer(scm->getSchemeEnv(),AUHost::SAMPLERATE));
-}
-
 // Encode one Scheme argument list into `out`, appending a type tag per value.
 // The writer grows as it goes, so the size of the arguments is bounded by what
 // the datagram can carry, not by a fixed scratch buffer.
@@ -349,8 +340,8 @@ void OSC::sendOSC(TaskI* task) {
     pointer args = held->getValue();
     scheme* _sc = held->getScheme();
 
-    // Nor is it under the FFI trampoline, so a missing server has to be
-    // reported rather than thrown.
+    // Nor is it a primitive, so a missing server has to be reported rather than
+    // thrown.
     OSC* osc = OSC::I(_sc);
     if (!osc) {
         log::error(log::osc, "no OSC server for this interpreter");
@@ -444,8 +435,8 @@ std::map<scheme*, std::map<int, OSC*>>& oscServers() {
 }  // namespace
 
 pointer OSC::registerScheme(scheme* _sc, pointer args) {
-    const int port = ivalue(pair_car(args));
-    const char* name = string_value(pair_cadr(args));
+    const int port = int(argInt(_sc, args, 1));
+    const char* name = argString(_sc, args, 2);
     if (is_pair(pair_cddr(args)) && is_string(pair_caddr(args))) {
         log::error(log::osc, "OSC servers are UDP only: \"{}\" isn't a transport",
                    string_value(pair_caddr(args)));
@@ -500,3 +491,16 @@ pointer OSC::registerScheme(scheme* _sc, pointer args) {
     return _sc->NIL;
 }
 }  // namespace extemp
+
+namespace extemp::ffi {
+
+std::span<const FFIEntry> oscDefs() {
+    static const FFIEntry defs[] = {
+        FFI_DEF("io:osc:start-server", OSC::registerScheme, 2, 2, false),
+        FFI_DEF("io:osc:set-real-64bit?", OSC::set_real_type, 1, 0, false),
+        FFI_DEF("io:osc:netaddress?", OSC::set_msg_include_netaddr, 1, 0, false),
+    };
+    return defs;
+}
+
+}  // namespace extemp::ffi

@@ -46,23 +46,34 @@
 
 namespace extemp::ffi {
 
-// One Scheme primitive: the name it binds to and the C function behind it.
-// FFI_DEF (SchemeS7Private.h) expands to one of these and registers the
-// declared arity with the s7 adapter on the way past.
+// One Scheme primitive: the name it binds to, the function s7 calls and the
+// arguments it takes. s7 checks how many it is given, so Rest is only for a
+// primitive which takes any number.
 struct FFIEntry {
     const char* name;
-    foreign_func func;
+    s7_function function;
+    int required;
+    int optional;
+    bool rest;
 };
 
-// The primitives each src/ffi/*.cpp defines.  A group's table is built on the
-// first call, so the arities reach the adapter at the point initSchemeFFI runs
-// rather than during static initialisation.
+// Call Body, and raise what it throws as a Scheme error which names it.
+pointer callPrimitive(s7_scheme* sc, pointer Args, foreign_func Body, const char* Name);
+
+// An FFIEntry for FN, with a function of its own for s7 to call.
+#define FFI_DEF(NAME, FN, REQUIRED, OPTIONAL, REST)                                                \
+    {NAME, [](s7_scheme* sc, pointer Args) { return callPrimitive(sc, Args, FN, NAME); },          \
+     REQUIRED, OPTIONAL, REST}
+
+// The primitives each src/ffi/*.cpp defines, and those of the nREPL server,
+// OSC and the telemetry.
 std::span<const FFIEntry> clockDefs();
 std::span<const FFIEntry> ipcDefs();
 std::span<const FFIEntry> llvmDefs();
 std::span<const FFIEntry> miscDefs();
 std::span<const FFIEntry> nreplDefs();
 std::span<const FFIEntry> numberDefs();
+std::span<const FFIEntry> oscDefs();
 std::span<const FFIEntry> regexDefs();
 std::span<const FFIEntry> sysDefs();
 std::span<const FFIEntry> sysDspDefs();

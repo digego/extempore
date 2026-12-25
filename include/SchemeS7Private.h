@@ -5,6 +5,7 @@
 #include "s7.h"
 
 #include <atomic>
+#include <format>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -70,22 +71,13 @@ inline pointer pair_cdddr(pointer p) { return pair_cdr(pair_cddr(p)); }
 inline pointer pair_cadddr(pointer p) { return pair_car(pair_cdddr(p)); }
 // clang-format on
 
-// One entry of a *_DEFS table in src/ffi/*.inc.  Declaring the arity next to
-// the name and the function is what lets s7 reject a wrong-arity call with a
-// message naming the primitive, instead of the body walking off the end of the
-// argument list.  REST is true only for genuinely variadic primitives.
-#define FFI_DEF(NAME, FN, REQUIRED, OPTIONAL, REST)                                                \
-    {NAME, ffi_def(NAME, &FN, REQUIRED, OPTIONAL, REST)}
-
 // Argument accessors for FFI primitive bodies.  s7 has already checked the
 // arity by the time a body runs, so these only check types; a bad type raises
 // a Scheme error naming the primitive and the (1-based) argument position
 // rather than reading through whatever the cell happens to hold.
 
-[[noreturn]] inline void ffiWrongType(pointer Arg, int ArgN, const char* Expected) {
-    throw ScmRuntimeError(std::string(ffi_current_name()) + ": argument " + std::to_string(ArgN) +
-                              " must be " + Expected,
-                          Arg);
+[[noreturn]] inline void ffiWrongType(int ArgN, const char* Expected) {
+    throw ScmRuntimeError(std::format("argument {} must be {}", ArgN, Expected));
 }
 
 inline pointer argAt(scheme* Scheme, pointer Args, int ArgN) {
@@ -94,9 +86,7 @@ inline pointer argAt(scheme* Scheme, pointer Args, int ArgN) {
         p = pair_cdr(p);
     }
     if (!is_pair(p)) {
-        throw ScmRuntimeError(std::string(ffi_current_name()) + ": missing argument " +
-                                  std::to_string(ArgN),
-                              Scheme->NIL);
+        throw ScmRuntimeError(std::format("missing argument {}", ArgN));
     }
     return pair_car(p);
 }
@@ -104,7 +94,7 @@ inline pointer argAt(scheme* Scheme, pointer Args, int ArgN) {
 inline int64_t argInt(scheme* Scheme, pointer Args, int ArgN) {
     pointer p = argAt(Scheme, Args, ArgN);
     if (!is_number(p)) {
-        ffiWrongType(p, ArgN, "a number");
+        ffiWrongType(ArgN, "a number");
     }
     return ivalue(p);
 }
@@ -112,7 +102,7 @@ inline int64_t argInt(scheme* Scheme, pointer Args, int ArgN) {
 inline double argReal(scheme* Scheme, pointer Args, int ArgN) {
     pointer p = argAt(Scheme, Args, ArgN);
     if (!is_number(p)) {
-        ffiWrongType(p, ArgN, "a number");
+        ffiWrongType(ArgN, "a number");
     }
     return rvalue(p);
 }
@@ -122,7 +112,7 @@ inline double argReal(scheme* Scheme, pointer Args, int ArgN) {
 inline char* argString(scheme* Scheme, pointer Args, int ArgN) {
     pointer p = argAt(Scheme, Args, ArgN);
     if (!is_string(p)) {
-        ffiWrongType(p, ArgN, "a string");
+        ffiWrongType(ArgN, "a string");
     }
     return string_value(p);
 }
@@ -132,7 +122,7 @@ inline char* argString(scheme* Scheme, pointer Args, int ArgN) {
 inline void* argCptr(scheme* Scheme, pointer Args, int ArgN) {
     pointer p = argAt(Scheme, Args, ArgN);
     if (!is_cptr_or_str(p)) {
-        ffiWrongType(p, ArgN, "a cptr or string");
+        ffiWrongType(ArgN, "a cptr or string");
     }
     return cptr_value(p);
 }

@@ -249,10 +249,6 @@ class SchemeProcess {
         return m_threadTask.getPriority();
     }
 
-    void addForeignFunc(const char* Symbol, foreign_func Func) {
-        scheme_define(m_scheme, m_scheme->global_env, mk_symbol(m_scheme, Symbol),
-                      mk_foreign_func(m_scheme, Func));
-    }
     void addGlobalCptr(const char* Symbol, void* Ptr) {
         scheme_define(m_scheme, m_scheme->global_env, mk_symbol(m_scheme, Symbol),
                       mk_cptr(m_scheme, Ptr));

@@ -224,7 +224,7 @@ pointer dumpStringToFile(scheme* Scheme, pointer Args) {
     const std::string filename(argString(Scheme, Args, 1));
     pointer str = argAt(Scheme, Args, 2);
     if (!is_string(str)) {
-        ffiWrongType(str, 2, "a string");
+        ffiWrongType(2, "a string");
     }
 
     std::ofstream out(filename, std::ios::binary);

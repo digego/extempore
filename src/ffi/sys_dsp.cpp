@@ -56,8 +56,7 @@ pointer setDSPMTClosure(scheme* Scheme, pointer Args) {
     const int64_t index = ivalue(pair_cadr(Args));
     if (index < 0 || index >= int64_t(AudioDevice::MAX_RT_AUDIO_THREADS) ||
         !AudioDevice::I()->setDSPMTClosure(cptr_value(pair_car(Args)), int(index))) {
-        throw std::runtime_error("sys:set-dspmt-closure: thread index " + std::to_string(index) +
-                                 " is outside 0.." +
+        throw std::runtime_error("thread index " + std::to_string(index) + " is outside 0.." +
                                  std::to_string(AudioDevice::MAX_RT_AUDIO_THREADS - 1));
     }
     return Scheme->T;
@@ -78,7 +77,7 @@ pointer initMTAudio(scheme* Scheme, pointer Args) {
     const bool zerolatency = (pair_cadr(Args) == Scheme->T);
     std::string reason;
     if (!AudioDevice::I()->initMTAudio(int(ivalue(pair_car(Args))), zerolatency, reason)) {
-        throw std::runtime_error("sys:init-mt-audio: " + reason);
+        throw std::runtime_error(reason);
     }
     return Scheme->T;
 }

@@ -588,7 +588,6 @@ void SchemeProcess::callInTurn(pointer Func) {
 
 void* SchemeProcess::taskImpl() {
     sm_current = this;
-    OSC::schemeInit(this);
     loadFile("runtime/index.xtm", univ::SHARE_DIR);  // first: sys:load notes definitions in it
     loadFile("runtime/scheme.xtm", univ::SHARE_DIR);
     loadFile("runtime/xtc-globals.xtm", univ::SHARE_DIR);

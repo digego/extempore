@@ -77,12 +77,7 @@ class OSC {
     OSC();
 
     // The OSC server for this interpreter, or null if none has been started.
-    // Foreign functions run under the FFI trampoline, which turns a thrown
-    // exception into a catchable Scheme error; the scheduler's send task does
-    // not run under it, so it checks for null itself.
     static OSC* I(scheme* _sc);
-
-    static void schemeInit(SchemeProcess* scm);
 
     // Encode a Scheme argument list onto Out, appending one type tag per value.
     static void processArgs(pointer Arg, osc::Writer& Out, std::string& TypeTags, scheme* _sc,
