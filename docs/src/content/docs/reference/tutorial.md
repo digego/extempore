@@ -177,7 +177,7 @@ Here's a function that averages three doubles:
 
 ```
 Compiled: my_mean >>> [double]*
-5.233333
+5.233333333333333
 ```
 
 `(zalloc 3)` reserves room for three `double`s and returns a pointer to the
@@ -215,7 +215,7 @@ And because type signatures can get long, `bind-type` lets you give them a name:
 DataType:  point2d >>> <double,double>
 Compiled: make_point >>> [point2d*,double,double]*
 Compiled: distance_from_origin >>> [double,point2d*]*
-5.000000
+5.0
 ```
 
 `tref` and `tset!` are to tuples what `pref` and `pset!` are to pointers. The

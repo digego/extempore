@@ -51,7 +51,6 @@
 #include <cstring>
 #include <iostream>
 #include <mutex>
-#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -238,45 +237,44 @@ pointer getTime(s7_scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, extemp::univ::TIME);
 }
 
-std::string extractCell(s7_scheme* Scheme, pointer Args, bool Full = false,
-                        bool StringQuotes = true) {
-    std::stringstream ss;
-    univ::printSchemeCell(Scheme, ss, Args, Full, StringQuotes);
-    const auto s(ss.str());
-    return s.substr(1, s.length() - 2);
+// Args as the print family shows them, with a space between (see cell_text).
+std::string argsText(s7_scheme* Scheme, pointer Args, bool Full = false, bool Write = true) {
+    std::string text;
+    // writing can allocate, and s7 doesn't always hold the list it calls us with
+    s7_gc_protect_via_stack(Scheme, Args);
+    for (pointer p = Args; is_pair(p); p = pair_cdr(p)) {
+        if (p != Args) {
+            text += ' ';
+        }
+        text += univ::cell_text(Scheme, pair_car(p), Full, Write);
+    }
+    s7_gc_unprotect_via_stack(Scheme, Args);
+    return text;
 }
 
 pointer sexprToString(s7_scheme* Scheme, pointer Args) {
-    return mk_string(Scheme, extractCell(Scheme, Args, true).c_str());
+    return mk_string(Scheme, argsText(Scheme, Args, true).c_str());
 }
 
 // The print family writes through s7's current output port (see schemeWrite),
 // so with-output-to-string and nREPL evals capture what it prints.
 pointer print(s7_scheme* Scheme, pointer Args) {
-    if (Args == s7_nil(Scheme)) {
-        schemeWrite(Scheme, "\n");
-        return s7_t(Scheme);
-    }
-    schemeWrite(Scheme, extractCell(Scheme, Args) + "\n");
+    schemeWrite(Scheme, argsText(Scheme, Args) + "\n");
     return s7_t(Scheme);
 }
 
 pointer print_no_new_line(s7_scheme* Scheme, pointer Args) {
-    if (Args == s7_nil(Scheme)) {
-        schemeWrite(Scheme, "\n");
-        return s7_t(Scheme);
-    }
-    schemeWrite(Scheme, extractCell(Scheme, Args, false, false));
+    schemeWrite(Scheme, is_pair(Args) ? argsText(Scheme, Args, false, false) : "\n");
     return s7_t(Scheme);
 }
 
 pointer printFull(s7_scheme* Scheme, pointer Args) {
-    schemeWrite(Scheme, extractCell(Scheme, Args, true) + "\n");
+    schemeWrite(Scheme, argsText(Scheme, Args, true) + "\n");
     return s7_t(Scheme);
 }
 
 pointer printFullNoQuotes(s7_scheme* Scheme, pointer Args) {
-    schemeWrite(Scheme, extractCell(Scheme, Args, true, false) + "\n");
+    schemeWrite(Scheme, argsText(Scheme, Args, true, false) + "\n");
     return s7_t(Scheme);
 }
 
@@ -284,10 +282,7 @@ pointer printFullNoQuotes(s7_scheme* Scheme, pointer Args) {
 
 // A message's text: its arguments displayed, separated by spaces.
 std::string messageText(s7_scheme* Scheme, pointer Args) {
-    if (Args == s7_nil(Scheme)) {
-        return {};
-    }
-    return extractCell(Scheme, Args, true, false);
+    return argsText(Scheme, Args, true, false);
 }
 
 std::string_view nameOf(pointer P) {
@@ -356,10 +351,7 @@ pointer logStyled(s7_scheme* Scheme, pointer Args) {
                                                            "blue",  "magenta", "cyan",  "white"};
     const std::string_view colour = nameOf(pair_car(Args));
     const bool bold = pair_cadr(Args) != s7_f(Scheme);
-    pointer obj = pair_caddr(Args);
-    std::string text = s7_is_string(obj)
-                           ? std::string(s7_string(obj))
-                           : extractCell(Scheme, s7_list(Scheme, 1, obj), true, false);
+    std::string text = univ::cell_text(Scheme, pair_caddr(Args), true, false);
     const auto found = std::ranges::find(names, colour);
     if (log::colour() && (found != names.end() || bold)) {
         const unsigned fg = found == names.end() ? 9 : unsigned(found - names.begin());

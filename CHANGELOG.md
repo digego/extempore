@@ -15,6 +15,19 @@ A process which another machine calls no longer freezes. It answered most calls,
 and once the answers nobody read had filled the connection (30,000 calls was
 enough, if each returned a long value) it stopped for good.
 
+`println` shows a value as Scheme reads it: `0.5` where it showed `0.500000`,
+`1e-7` for `0.000000`, `()` for `NIL` and `#\a` for `97`, and a string's quotes
+and newlines are escaped. It shows a function's name, or `#<lambda (a b)>`, and
+an environment's variables, where it showed their addresses. The server on port
+7099 sends values back in the same form. `print` and the log change too, but
+show a string or a character as plain text. All but the log cut a list short
+after its first thousand elements.
+
+`ipc:bind-func` works again, and anything but a pointer can be sent to another
+process: a string with quotes in it, a character or a hash table, say. A
+function takes with it the numbers, strings and symbols which it closes over,
+but not the lists, vectors, hash tables or other functions.
+
 `io:osc:start-server` no longer takes `"TCP-OSC"`: OSC servers are UDP only.
 
 An `i1` argument which Scheme passes to an xtlang function arrives as it was

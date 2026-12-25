@@ -147,7 +147,7 @@ to a double, then the value passed to `pset!` must also be a double.
       (pset! a 0 2.4)          ; set the value at index 0 (of a) to 2.4
       (pref a 0))))            ; read the value at index 0 of a
 
-(ptr_test2) ;; returns 2.400000
+(ptr_test2) ;; returns 2.4
 ```
 
 In this example the closure `ptr_test2` takes no arguments, allocates some
@@ -167,7 +167,7 @@ do this:
       (pfill! a 1.2 3.4 4.2 1.1) ; fill the pointer a with values
       (pref a 2))))              ; read the value at index 2 of a
 
-(ptr_test3) ;; returns 4.200000
+(ptr_test3) ;; returns 4.2
 ```
 
 `(zalloc 4)` will allocate enough memory for `4` doubles (4 doubles with 64
@@ -189,7 +189,7 @@ loop.
         (pset! a i (i64tod i)))
      (pref a 6))))
 
-(ptr_test4) ;; returns 6.000000
+(ptr_test4) ;; returns 6.0
 ```
 
 There's one more useful function for working with pointers: `pref-ptr`. Where

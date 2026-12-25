@@ -49,11 +49,7 @@ EXPORT int is_number(pointer p);
 EXPORT double r64value(pointer p);
 EXPORT float r32value(pointer p);
 EXPORT int is_rational(pointer p);
-EXPORT int is_character(pointer p);
-EXPORT long long charvalue(pointer p);
 EXPORT int is_vector(pointer p);
-long long vector_length(pointer vec);
-pointer vector_elem(pointer vec, int ielem);
 
 pointer pair_car(pointer p);
 pointer pair_cdr(pointer p);
@@ -63,11 +59,7 @@ EXPORT char* symname(pointer p);
 
 EXPORT int is_string(pointer p);
 EXPORT int is_proc(pointer p);
-EXPORT int is_foreign(pointer p);
 EXPORT void* cptr_value(pointer p);
-EXPORT int is_closure(pointer p);
-
-EXPORT int is_environment(pointer p);
 
 EXPORT int is_pair(pointer p);
 EXPORT int is_integer(pointer p);

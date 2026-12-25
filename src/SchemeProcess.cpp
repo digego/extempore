@@ -416,9 +416,8 @@ void SchemeProcess::runCallback(const SchemeTask& Task) {
         if (is_proc(func)) {
             scheme_call(m_scheme, func, pair_cdr(call->getValue()), now, Task.getMaxDuration());
         } else {
-            std::stringstream ss;
-            univ::printSchemeCell(m_scheme->sc, ss, call->getValue());
-            log::error(log::scheme, "ignoring a callback request: {} is not callable", ss.str());
+            log::error(log::scheme, "ignoring a callback request: {} is not callable",
+                       univ::cell_text(m_scheme->sc, call->getValue()));
         }
     }
     }
@@ -444,9 +443,7 @@ void SchemeProcess::evalForClient(const SchemeTask& Task) {
     }
     std::string answer = "error";
     if (!m_scheme->retcode) [[likely]] {
-        std::stringstream ss;
-        univ::printSchemeCell(m_scheme->sc, ss, m_scheme->value);
-        answer = ss.str();
+        answer = univ::cell_text(m_scheme->sc, m_scheme->value);
     }
     send(client, answer.c_str(), int(answer.length() + 1), 0);
 }

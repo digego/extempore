@@ -147,8 +147,10 @@ extern std::unordered_map<std::string, std::string> CMDPARAMS;
 extern std::string ARCH;
 extern std::string CPU;
 extern std::vector<std::string> ATTRS;
-extern void printSchemeCell(s7_scheme* sc, std::stringstream& ss, pointer cell, bool = false,
-                            bool = true);
+// Cell as s7 writes it or, with Write false, displays it, but without calling
+// an object's own print method. Unless it is to be Full, a list or vector is
+// cut short after its first thousand elements.
+std::string cell_text(s7_scheme* Scheme, pointer Cell, bool Full = false, bool Write = true);
 
 }  // namespace extemp::univ
 

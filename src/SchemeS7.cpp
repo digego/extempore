@@ -391,14 +391,6 @@ pointer mk_cptr(s7_scheme* sc, void* p) {
     return s7_make_c_pointer(sc, p);
 }
 
-pointer vector_elem(pointer vec, int ielem) {
-    return s7_vector_elements(vec)[ielem];
-}
-
-long long vector_length(pointer vec) {
-    return s7_vector_length(vec);
-}
-
 int is_string(pointer p) {
     return s7_is_string(p);
 }
@@ -414,17 +406,11 @@ int is_pair(pointer p) {
 int is_vector(pointer p) {
     return s7_is_vector(p);
 }
-int is_character(pointer p) {
-    return s7_is_character(p);
-}
 int is_cptr(pointer p) {
     return s7_is_c_pointer(p);
 }
 int is_cptr_or_str(pointer p) {
     return s7_is_c_pointer(p) || s7_is_string(p);
-}
-int is_environment(pointer p) {
-    return s7_is_let(p);
 }
 int is_integer(pointer p) {
     return s7_is_integer(p);
@@ -438,13 +424,6 @@ int is_rational(pointer p) {
 
 int is_proc(pointer p) {
     return s7_is_procedure(p) && !s7_is_c_pointer(p);
-}
-int is_foreign(pointer p) {
-    return s7_is_function(p);
-}
-
-int is_closure(pointer p) {
-    return s7_is_procedure(p) && !s7_is_function(p) && !s7_is_c_pointer(p);
 }
 
 pointer pair_car(pointer p) {
@@ -496,9 +475,6 @@ double r64value(pointer p) {
 }
 float r32value(pointer p) {
     return static_cast<float>(rvalue(p));
-}
-long long charvalue(pointer p) {
-    return s7_character(p);
 }
 
 char* string_value(pointer p) {

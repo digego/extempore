@@ -40,7 +40,6 @@
 #include "UNIV.h"
 
 #include <iostream>
-#include <sstream>
 #include <string>
 
 namespace extemp::ffi {
@@ -95,59 +94,40 @@ pointer allowRemote(s7_scheme* Scheme, pointer Args) {
     return s7_t(Scheme);
 }
 
-bool appendArg(s7_scheme* Scheme, std::stringstream& Stream, pointer Value) {
-    Stream << ' ';
-    if (is_pair(Value) || is_vector(Value) || is_symbol(Value)) {
-        Stream << "'";
-        univ::printSchemeCell(Scheme, Stream, Value, true);
-    } else if (s7_nil(Scheme) == Value) {
-        Stream << "'()";
-    } else if (Value == s7_f(Scheme)) {
-        Stream << "#f";
-    } else if (Value == s7_t(Scheme)) {
-        Stream << "#t";
-    } else if (Value == s7_eof_object(Scheme)) {
-        // ignore end of file
-    } else if (is_closure(Value)) {
-        std::stringstream tmp;
-        pointer cargs = s7_closure_args(Scheme, Value);
-        pointer cbody = s7_closure_body(Scheme, Value);
-        pointer code = cons(Scheme, cargs, cbody);
-        univ::printSchemeCell(Scheme, tmp, code, true);
-        Stream << "(lambda " << tmp.str().substr(1);
-    } else if (is_string(Value) || is_number(Value) || is_symbol(Value)) {
-        univ::printSchemeCell(Scheme, Stream, Value, true);
-    } else {
+// Adds an argument to Expr: an expression which gives the other process a copy
+// of Value. An address would mean nothing on another machine, so a pointer by
+// itself isn't sent.
+bool appendArg(s7_scheme* Scheme, std::string& Expr, pointer Value) {
+    if (is_cptr(Value)) {
         ffiPrintError("extempore's IPC mechanism cannot serialise this type (this may also be "
                       "the return type, not just the arguments)");
         return false;
     }
+    pointer text = s7_call(Scheme, s7_name_to_value(Scheme, "object->string"),
+                           s7_list(Scheme, 2, Value, s7_make_keyword(Scheme, "readable")));
+    Expr += ' ';
+    Expr.append(s7_string(text), size_t(s7_string_length(text)));
     return true;
 }
 
 pointer ipcCall(s7_scheme* Scheme, pointer Args) {
     const std::string name(argString(Scheme, Args, 1));
-    std::stringstream ss;
-    pointer sym = pair_cadr(Args);
-    Args = pair_cddr(Args);
-    for (; is_pair(Args); Args = pair_cdr(Args)) {
-        if (!appendArg(Scheme, ss, pair_car(Args))) {
+    std::string expr = std::string("(") + symname(pair_cadr(Args));
+    for (Args = pair_cddr(Args); is_pair(Args); Args = pair_cdr(Args)) {
+        if (!appendArg(Scheme, expr, pair_car(Args))) {
             return s7_f(Scheme);
         }
     }
-    return sendExpr(name, std::string("(") + symname(sym) + ss.str() + ')') ? s7_t(Scheme)
-                                                                            : s7_f(Scheme);
+    return sendExpr(name, expr + ')') ? s7_t(Scheme) : s7_f(Scheme);
 }
 
 pointer ipcDefine(s7_scheme* Scheme, pointer Args) {
     const std::string name(argString(Scheme, Args, 1));
-    std::stringstream ss;
-    pointer sym = pair_cadr(Args);
-    if (!appendArg(Scheme, ss, pair_caddr(Args))) {
+    std::string expr = std::string("(define ") + symname(pair_cadr(Args));
+    if (!appendArg(Scheme, expr, pair_caddr(Args))) {
         return s7_f(Scheme);
     }
-    return sendExpr(name, std::string("(define ") + symname(sym) + ss.str() + ')') ? s7_t(Scheme)
-                                                                                   : s7_f(Scheme);
+    return sendExpr(name, expr + ')') ? s7_t(Scheme) : s7_f(Scheme);
 }
 
 pointer ipcEval(s7_scheme* Scheme, pointer Args) {

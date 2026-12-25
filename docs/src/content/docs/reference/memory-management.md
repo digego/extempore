@@ -732,7 +732,7 @@ of the different numbers with its own name.
          3.0))))
 
 ;; call the function
-(mean1) ;; returns 5.233333
+(mean1) ;; returns 5.233333333333333
 ```
 
 The `let` form binds the (`double`) values `4.5`, `3.3` and `7.9` to the names
@@ -758,7 +758,7 @@ the values by name individually. And to do that, we can use a pointer.
             (pref num_ptr 2))
          3.0))))
 
-(mean2) ;; returns 5.233333
+(mean2) ;; returns 5.233333333333333
 ```
 
 In `mean2`, we pass an integer argument (in this case `3`) to `zalloc`. `zalloc`
@@ -790,7 +790,7 @@ memory (multiple calls to `pset!`) as we did in the above example. Rewriting
             (pref num_ptr 2))
          3.0))))
 
-(mean3) ;; returns 5.233333
+(mean3) ;; returns 5.233333333333333
 ```
 
 Finally, one more useful way to fill values into a chunk of memory is using a

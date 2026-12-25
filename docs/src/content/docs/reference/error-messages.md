@@ -168,7 +168,7 @@ gets its own specific message:
 ```
 
 ```
-error: bad numeric value 3.500000, should be i64
+error: bad numeric value 3.5, should be i64
 ```
 
 **Fix.** Change the literal (`3`, not `3.5`), change the annotation (`:double`

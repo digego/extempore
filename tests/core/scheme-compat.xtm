@@ -117,3 +117,37 @@
 (xtmtest-result (sexpr->string (byte-vector 240 2 247)) "#u(240 2 247)" "print-byte-vector")
 (xtmtest-result (sexpr->string (make-int-vector 2 7)) "#i(7 7)" "print-int-vector")
 (xtmtest-result (sexpr->string (vector 1 (byte-vector 3) 2)) "#(1 #u(3) 2)" "print-byte-vector-in-vector")
+
+;; println writes its arguments, and print displays them, as s7 does
+(xtmtest-result (with-output-to-string (lambda () (println 0.5 1e-7 '() #\a "a\"b")))
+                "0.5 1e-7 () #\\a \"a\\\"b\"\n"
+                "println-writes")
+(xtmtest-result (with-output-to-string (lambda () (print 0.5 1e-7 '() #\a "a\"b")))
+                "0.5 1e-7 () a a\"b"
+                "print-displays")
+
+;; println cuts a long list short, wherever it is; nothing else does
+(define scheme-compat-long (make-list 5000 1))
+(xtmtest-result (string-length (with-output-to-string (lambda () (println (list scheme-compat-long 'b)))))
+                (string-length (string-append "((" (make-string 2000 #\1) "...) b)\n"))
+                "println-cuts-a-long-list-short")
+(xtmtest-result (with-output-to-string (lambda () (print-full scheme-compat-long)))
+                (string-append (object->string scheme-compat-long) "\n")
+                "print-full-shows-it-all")
+(xtmtest-result (length (string->sexpr (sexpr->string scheme-compat-long))) 5000 "sexpr->string-keeps-it-all")
+
+;; and sexpr->string takes no notice of a limit which someone has set
+(xtmtest-result (let-temporarily (((*s7* 'print-length) 2)) (sexpr->string '(1 2 3 4))) "(1 2 3 4)"
+                "sexpr->string-has-no-limit")
+
+;; println doesn't call an object's own print method, which write does
+(define scheme-compat-object
+  (openlet (inlet 'object->string (lambda args "a method"))))
+(xtmtest-result (with-output-to-string (lambda () (println scheme-compat-object 2)))
+                "(inlet 'object->string #<lambda args>) 2\n"
+                "println-calls-no-print-method")
+(xtmtest-result (object->string scheme-compat-object) "a method" "write-calls-a-print-method")
+(xtmtest-result (string-length (object->string scheme-compat-long)) 10001 "write-shows-it-all")
+
+;; a type's name can hold any text
+(xtmtest-result (cname-decode (cname-encode "Zoë→<i64,i8*>")) "Zoë→<i64,i8*>" "cname-round-trip")

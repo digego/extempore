@@ -40,11 +40,9 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <string_view>
-#include <sstream>
-#include <iosfwd>
-#include <iomanip>
 #include <vector>
 #include "SchemeFFI.h"
 #include "SchemeS7Private.h"
@@ -257,110 +255,26 @@ std::vector<std::string> ATTRS;
 
 bool EXT_LOADBASE = true;
 
-void printSchemeCell(s7_scheme* _sc, std::stringstream& ss, pointer val, bool full,
-                     bool stringquotes) {
-    if (val == nullptr) {
-        ss << "-ERROR BAD POINTER-";
-        return;
+std::string cell_text(s7_scheme* Scheme, pointer Cell, bool Full, bool Write) {
+    if (!Write && s7_is_string(Cell)) {
+        // s7 shows a long run of one character as a call to make-string
+        return {s7_string(Cell), size_t(s7_string_length(Cell))};
     }
-
-    // Use s7's object->string for a general fallback, but handle common types
-    // explicitly for formatting compatibility with the previous TinyScheme output.
-
-    if (val == s7_nil(_sc)) {
-        ss << (full ? "()" : "NIL");
-    } else if (val == s7_t(_sc)) {
-        ss << "#t";
-    } else if (val == s7_f(_sc)) {
-        ss << "#f";
-    } else if (val == s7_eof_object(_sc)) {
-        ss << "#<EOF>";
-    } else if (is_string(val)) {
-        if (stringquotes) {
-            ss << "\"" << string_value(val) << "\"";
-        } else {
-            ss << string_value(val);
-        }
-    } else if (is_symbol(val)) {
-        ss << symname(val);
-    } else if (is_character(val)) {
-        ss << charvalue(val);
-    } else if (is_integer(val)) {
-        ss << ivalue(val);
-    } else if (is_rational(val)) {
-        ss << s7_numerator(val) << "/" << s7_denominator(val);
-    } else if (is_number(val)) {
-        if (full) {
-            ss << std::fixed << std::showpoint << std::setprecision(23) << rvalue(val);
-        } else {
-            ss << std::fixed << std::showpoint << rvalue(val);
-        }
-    } else if (is_cptr(val)) {
-        void* p = cptr_value(val);
-        ss << "#<CPTR: " << p << ">";
-    } else if (s7_is_byte_vector(val) || s7_is_int_vector(val) || s7_is_float_vector(val)) {
-        // these hold raw numbers, not cells, so the walk below would read
-        // them as pointers
-        char* repr = s7_object_to_c_string(_sc, val);
-        ss << (repr ? repr : "#<VECTOR>");
-        free(repr);
-    } else if (is_vector(val)) {
-        ss << "#(";
-        const long long num = vector_length(val);
-        if (num > 1000 && !full) {
-            ss << " -- " << num << " elements -- )";
-            return;
-        }
-        for (long long i = 0; i < num; i++) {
-            printSchemeCell(_sc, ss, vector_elem(val, i), full, stringquotes);
-            if (i + 1 < num)
-                ss << " ";
-        }
-        ss << ")";
-    } else if (is_pair(val)) {
-        const int lgth = list_length(_sc, val);
-        if (lgth < 0) {
-            ss << "(";
-            printSchemeCell(_sc, ss, pair_car(val), full, stringquotes);
-            ss << " . ";
-            printSchemeCell(_sc, ss, pair_cdr(val), full, stringquotes);
-            ss << ")";
-        } else if (lgth > 1000 && !full) {
-            ss << "( -- " << lgth << " elements -- )";
-        } else {
-            ss << "(";
-            for (pointer p = val; is_pair(p); p = pair_cdr(p)) {
-                printSchemeCell(_sc, ss, pair_car(p), full, stringquotes);
-                if (is_pair(pair_cdr(p)))
-                    ss << " ";
-            }
-            ss << ")";
-        }
-    } else if (is_environment(val)) {
-        ss << "#<ENVIRONMENT " << val << ">";
-    } else if (is_closure(val)) {
-        ss << "#<CLOSURE " << val << ">";
-        if (full) {
-            char* repr = s7_object_to_c_string(_sc, val);
-            if (repr) {
-                ss << " " << repr;
-                free(repr);
-            }
-        }
-    } else if (is_proc(val) || is_foreign(val)) {
-        char* repr = s7_object_to_c_string(_sc, val);
-        ss << (repr ? repr : "#<PROCEDURE>");
-        free(repr);
-    } else {
-        // Fallback: use s7's object->string
-        char* repr = s7_object_to_c_string(_sc, val);
-        if (repr) {
-            ss << repr;
-            free(repr);
-        } else {
-            ss << "#<UNKNOWN " << val << ">";
-        }
-    }
+    pointer openlets = s7_make_symbol(Scheme, "openlets");
+    pointer length = s7_make_symbol(Scheme, "print-length");
+    pointer methods = s7_starlet_ref(Scheme, openlets);
+    const s7_int limit = s7_integer(s7_starlet_ref(Scheme, length));
+    const s7_int shown = Full ? std::numeric_limits<s7_int>::max() : std::min<s7_int>(limit, 1000);
+    // s7 calls an object's own print method unless openlets is off. That code
+    // could raise an error or be interrupted, which would leave these settings
+    // changed, and a collection in it could free the arguments being printed.
+    s7_starlet_set(Scheme, openlets, s7_f(Scheme));
+    s7_starlet_set(Scheme, length, s7_make_integer(Scheme, shown));
+    pointer written = s7_object_to_string(Scheme, Cell, Write);
+    std::string text(s7_string(written), size_t(s7_string_length(written)));
+    s7_starlet_set(Scheme, length, s7_make_integer(Scheme, limit));
+    s7_starlet_set(Scheme, openlets, methods);
+    return text;
 }
 
 }  // namespace extemp::univ

@@ -95,9 +95,9 @@ Give a port a function, and it's called with each message which arrives:
     (println msg)))
 
 (midi-listen keys 'on-midi)
-;; #(note-on 1 60 0.787402 188445)
-;; #(note-off 1 60 0.000000 193029)
-;; #(control 1 74 0.503937 201332)
+;; #(note-on 1 60 0.7874015748031497 188445)
+;; #(note-off 1 60 0.0 193029)
+;; #(control 1 74 0.5039370078740157 201332)
 ```
 
 A message is a vector: its type, channel, two values and the frame it arrived
