@@ -13,6 +13,12 @@ machine which could reach it, and it runs whatever code it is sent. To use
 
 `io:osc:start-server` no longer takes `"TCP-OSC"`: OSC servers are UDP only.
 
+An `i1` argument which Scheme passes to an xtlang function arrives as it was
+sent: `1` used to arrive as false. `get-closure-env` returns the closure's
+environment, where it always returned `()`. `(io:osc:start-server)` and
+`(sys:set-dsp-closure 5)` raise an error, where they crashed, and `regex:split`
+no longer damages a list of thousands of pieces.
+
 The music plays on while xtlang compiles. In a session LLVM compiles on a thread
 of its own, and the rest of the compiler lets callbacks run as it goes: temporal
 recursions, the studio's patterns and OSC messages. Loading an instrument used
