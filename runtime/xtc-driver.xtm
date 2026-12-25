@@ -145,37 +145,105 @@
           (set! newast (xtc:typecheck:add-types-to-source symname t5 (cl:tree-copy types) (list))))
       (list types newast symname symname-string))))
 
-;; The IR for a thunk that loads the closure from its global slot and calls
-;; it with the thunk's own arguments. SUFFIX and CC distinguish the fastcc
-;; stub, called from other xtlang code, from the ccc _native entry point,
-;; called from C.
-(define xtc:driver:emit-thunk-ir
-  (lambda (symname-string suffix cc stub-type closure-type closure-type--)
-    (let* ((rettype (car stub-type))
-           (argtypes (cdr stub-type))
-           (argnames (make-list-with-proc (length argtypes)
-                                          (lambda (i) (string-append "%arg_" (atom->string i))))))
+;; the names IR gives the parameters of a function with these types
+(define xtc:driver:param-names
+  (lambda (types)
+    (map (lambda (i) (string-append "%arg_" (number->string i))) (range (length types)))))
+
+;; "i64 %arg_0, double %arg_1"
+(define xtc:driver:typed-params
+  (lambda (types)
+    (string-join (map (lambda (t n) (string-append (xtc:codegen:ir-type t) " " n))
+                      types (xtc:driver:param-names types))
+                 ", ")))
+
+;; IR which loads the closure NAME holds and calls it, in the zone ZONE, with
+;; %arg_0... The signature is SIG, (ret arg...), and the result is %result.
+(define xtc:driver:closure-call-ir
+  (lambda (name zone sig)
+    (string-append "%ptr = getelementptr [1 x ptr], ptr @" name "_var, i32 0, i32 0\n"
+                   "%ptrvar = load ptr, ptr %ptr\n"
+                   "%closure = load ptr, ptr %ptrvar\n"
+                   "%fPtr = getelementptr {ptr, ptr, ptr}, ptr %closure, i32 0, i32 2\n"
+                   "%ePtr = getelementptr {ptr, ptr, ptr}, ptr %closure, i32 0, i32 1\n"
+                   "%ff = load ptr, ptr %fPtr\n"
+                   "%ee = load ptr, ptr %ePtr\n"
+                   (if (xtc:codegen:void? (car sig)) "" "%result = ")
+                   "call fastcc " (xtc:codegen:ir-type (car sig)) " %ff(ptr " zone ", ptr %ee"
+                   (if (null? (cdr sig)) "" ", ") (xtc:driver:typed-params (cdr sig)) ")\n")))
+
+;; NAME and NAME_native: plain functions which call the closure, from other
+;; xtlang code (fastcc) and from C (ccc)
+(define xtc:driver:thunk-ir
+  (lambda (name suffix cc sig)
+    (let ((ret (xtc:codegen:ir-type (car sig))))
       ;; zeroext: a C caller reads a returned bool as a whole byte
-      (string-append "define dllexport " cc " " (if (equal? rettype *xtc:codegen:i1*) "zeroext " "") (xtc:codegen:ir-type rettype) " @" symname-string suffix "("
-                     (string-join (map (lambda (t n) (string-append (xtc:codegen:ir-type t) " " n))
-                                       argtypes argnames)
-                                  ",")
-                     ") alwaysinline nounwind \n"
+      (string-append "define dllexport " cc " " (if (equal? (car sig) *xtc:codegen:i1*) "zeroext " "") ret " @" name suffix
+                     "(" (xtc:driver:typed-params (cdr sig)) ") alwaysinline nounwind \n"
                      "{\nentry:\n"
                      "%_zonei8 = call ccc ptr @llvm_peek_zone_stack()\n"
-                     "%ptr = getelementptr [1 x ptr], ptr @" symname-string "_var, i32 0, i32 0\n"
-                     "%ptrvar = load ptr, ptr %ptr\n"
-                     "%closure = load ptr, ptr %ptrvar\n"
-                     "%fPtr = getelementptr " (xtc:codegen:ir-type (xtc:codegen:strip-ptr-depth closure-type--)) ", ptr %closure, i32 0, i32 2\n"
-                     "%ePtr = getelementptr " (xtc:codegen:ir-type (xtc:codegen:strip-ptr-depth closure-type--)) ", ptr %closure, i32 0, i32 1\n"
-                     "%ff = load ptr, ptr %fPtr\n"
-                     "%ee = load ptr, ptr %ePtr\n"
-                     (if (xtc:codegen:void? (car stub-type)) "" "%result = ")
-                     "call fastcc " (xtc:codegen:ir-type rettype) " %ff(ptr %_zonei8, ptr %ee"
-                     (apply string-append (map (lambda (t n) (string-append ", " (xtc:codegen:ir-type t) " " n))
-                                               argtypes argnames))
-                     ")\nret " (xtc:codegen:ir-type rettype)
-                     (if (xtc:codegen:void? (car stub-type)) "\n" " %result\n")
+                     (xtc:driver:closure-call-ir name "%_zonei8" sig)
+                     "ret " ret (if (xtc:codegen:void? (car sig)) "\n" " %result\n")
+                     "}\n\n"))))
+
+;; How a value of each type crosses into Scheme and back: the check on the
+;; Scheme object, the function which unboxes it, and the one which boxes a
+;; result. #f for a type which can't cross (a struct or an array by value).
+(define xtc:driver:scheme-conversion
+  (lambda (type)
+    (cond ((equal? type *xtc:codegen:ptr*) '("is_cptr_or_str" "cptr_value" "mk_cptr"))
+          ((xtc:codegen:pointer? type) '("is_cptr" "cptr_value" "mk_cptr"))
+          ((equal? type *xtc:codegen:fp64*) '("is_real" "r64value" "mk_double"))
+          ((equal? type *xtc:codegen:fp32*) '("is_real" "r32value" "mk_float"))
+          ((xtc:codegen:fixed-point? type)
+           (let ((ir (xtc:codegen:ir-type type)))
+             (list "is_integer" (string-append ir "value") (string-append "mk_" ir))))
+          (else #f))))
+
+;; NAME_scheme, which Scheme calls NAME through: it takes the interpreter and a
+;; list of arguments, checks and unboxes each, calls NAME with CALL-IR and boxes
+;; the result. SETUP-IR comes first. #f if a type in the signature can't cross.
+(define xtc:driver:scheme-stub-ir
+  (lambda (name sig setup-ir call-ir)
+    (and (cl:every (lambda (t) (or (xtc:codegen:void? t) (xtc:driver:scheme-conversion t))) sig)
+         (string-append
+          "define dllexport ccc ptr  @" name "_scheme(ptr %_sc, ptr %args) nounwind\n"
+          "{\nentry:\n"
+          setup-ir
+          (apply string-append
+                 (map (lambda (t n i)
+                        (let ((conv (xtc:driver:scheme-conversion t)))
+                          (string-append n "_val = call ccc ptr @list_ref(ptr %_sc, i32 " (number->string i) ",ptr %args)\n"
+                                         n "_rt_check = call i32 @" (car conv) "(ptr " n "_val)\n"
+                                         (xtc:typecheck:scm_rt_check_string n name)
+                                         n " = call ccc " (xtc:codegen:ir-type t) " @" (cadr conv) "(ptr " n "_val)\n")))
+                      (cdr sig) (xtc:driver:param-names (cdr sig)) (range (length (cdr sig)))))
+          call-ir
+          (if (xtc:codegen:void? (car sig))
+              "%res = call ccc ptr @mk_i1(ptr %_sc, i1 1)\n"
+              (string-append "%res = call ccc ptr @" (caddr (xtc:driver:scheme-conversion (car sig)))
+                             "(ptr %_sc, " (xtc:codegen:ir-type (car sig)) " %result)\n"))
+          "ret ptr %res\n"
+          "}\n\n"))))
+
+;; NAME_callback, which the scheduler calls with the struct of arguments that
+;; llvm_callback filled in
+(define xtc:driver:callback-ir
+  (lambda (name sig)
+    (let ((struct (if (null? (cdr sig)) "" (xtc:codegen:ir-type (cons *xtc:codegen:tuple* (cdr sig))))))
+      (string-append "define dllexport ccc void @" name "_callback(ptr %dat, ptr %inzone) alwaysinline nounwind {\n"
+                     "entry:\n"
+                     (apply string-append
+                            (map (lambda (t n i)
+                                   (let ((p (string-append "%arg_p_" (number->string i))))
+                                     (string-append p " = getelementptr " struct ", ptr %dat, i32 0, i32 " (number->string i) "\n"
+                                                    n " = load " (xtc:codegen:ir-type t) ", ptr " p "\n")))
+                                 (cdr sig) (xtc:driver:param-names (cdr sig)) (range (length (cdr sig)))))
+                     "call ccc void @llvm_push_zone_stack(ptr %inzone)\n"
+                     (xtc:driver:closure-call-ir name "%inzone" sig)
+                     "%_nowoldzone = call ccc ptr @llvm_pop_zone_stack()\n"
+                     "call ccc void @llvm_zone_destroy(ptr %_nowoldzone)\n"
+                     "ret void\n"
                      "}\n\n"))))
 
 (define xtc:driver:run
@@ -256,7 +324,12 @@
       (if static ;; static function or normal closure?
           (let* ((closure-type (cadr (xtc:codegen:ssa-temp)))
                  ;; compile scheme_ir specifically for static functions
-                 (scheme_ir (xtc:bind:make-static-scheme-wrapper-ir (symbol->string symname) closure-type)))
+                 (scheme_ir (let ((sig (cdr closure-type)))
+                              (xtc:driver:scheme-stub-ir
+                               symname-string sig ""
+                               (string-append (if (xtc:codegen:void? (car sig)) "" "%result = ")
+                                              "call ccc " (xtc:codegen:ir-type (car sig)) " @" symname-string
+                                              "(" (xtc:driver:typed-params (cdr sig)) ")\n")))))
             (xtc:cache:register-new-nativefunc (symbol->string symname) closure-type "" '())
             (if (string? scheme_ir) (llvm:compile-ir scheme_ir))
             (if (output-port? *xtc:aot:current-output-port*)
@@ -284,7 +357,6 @@
              (xtc:codegen:pretty-print-type closure-type)
              0 "[static]"))
           (let* ((closure-type (cadr (xtc:codegen:ssa-temp))) ;; normal closure
-                 (closure-type-- (xtc:codegen:strip-ptr-depth closure-type))
                  ;; Check if closure has a type. If not, this is first compilation and we need stubs.
                  (compile-stub? (or (not (xtc:cache:closure-exists? symname-string))
                                     (null? (xtc:cache:get-closure-type symname-string))))
@@ -332,164 +404,13 @@
                                            "%ptr = getelementptr [1 x ptr], ptr @" symname-string "_var, i32 0, i32 0\n"
                                            "%func = load ptr, ptr %ptr\n"
                                            "ret ptr %func\n}\n\n"))
-                 (cb-struct-type (cons (+ *xtc:codegen:tuple* *xtc:codegen:pointer*) (cdr stub-type)))
-                 (callback-ir (string-append "define dllexport ccc void @" (string-append symname-string "_callback(ptr %dat, ptr %inzone) alwaysinline nounwind {\n"
-                                                                                          "entry:\n"
-                                                                                          (apply string-append (map (lambda (n t ap a)
-                                                                                                                      (string-append ap " = getelementptr " (xtc:codegen:ir-type (xtc:codegen:strip-ptr-depth cb-struct-type)) ", ptr %dat, i32 0, i32 " (number->string n) "\n"
-                                                                                                                                     a " = load " (xtc:codegen:ir-type t) ", ptr " ap "\n"))
-                                                                                                                    (make-list-with-proc (- (length stub-type) 1) (lambda (i) i)) ;(+ i 1)))
-                                                                                                                    (cdr stub-type)
-                                                                                                                    (make-list-with-proc (- (length stub-type) 1)
-                                                                                                                                         (lambda (i) (string-append "%arg_p_" (atom->string i))))
-                                                                                                                    (make-list-with-proc (- (length stub-type) 1)
-                                                                                                                                         (lambda (i) (string-append "%arg_" (atom->string i))))))
-                                                                                          ;"%_zone = call ccc ptr @llvm_peek_zone_stack()\n"
-                                                                                          ;"%_zonei8 = bitcast ptr %_zone to ptr\n"
-                                                                                          "call ccc void @llvm_push_zone_stack(ptr %inzone)\n"
-                                                                                          "%ptr = getelementptr [1 x ptr], ptr @" symname-string "_var, i32 0, i32 0\n"
-                                                                                          "%ptrvar = load ptr, ptr %ptr\n"
-                                                                                          "%closure = load ptr, ptr %ptrvar\n"
-                                                                                          "%fPtr = getelementptr " (xtc:codegen:ir-type (xtc:codegen:strip-ptr-depth closure-type--)) ", ptr %closure, i32 0, i32 2\n"
-                                                                                          "%ePtr = getelementptr " (xtc:codegen:ir-type (xtc:codegen:strip-ptr-depth closure-type--)) ", ptr %closure, i32 0, i32 1\n"
-                                                                                          "%ff = load ptr, ptr %fPtr\n"
-                                                                                          "%ee = load ptr, ptr %ePtr\n"
-                                                                                          (if (xtc:codegen:void? (car stub-type)) "" "%result = ")
-                                                                                          "call fastcc " (xtc:codegen:ir-type (car stub-type)) " %ff(ptr %inzone, ptr %ee"
-                                                                                          ;;"call ccc " (xtc:codegen:get-type-str (car stub-type)) " %ff(ptr %_zonei8, ptr %ee"
-                                                                                          (apply string-append (map (lambda (t n)
-                                                                                                                      (string-append ", "
-                                                                                                                                     (xtc:codegen:ir-type t)
-                                                                                                                                     " " n))
-                                                                                                                    (cdr stub-type)
-                                                                                                                    (make-list-with-proc (length (cdr stub-type))
-                                                                                                                                         (lambda (i) (string-append "%arg_" (atom->string i))))))
-                                                                                          ")\n"
-                                                                                          "%_nowoldzone = call ccc ptr @llvm_pop_zone_stack()\n"
-                                                                                          "call ccc void @llvm_zone_destroy(ptr %_nowoldzone)\n"
-                                                                                          "ret void\n"
-                                                                                          "}\n\n")))
-                 (scheme-stub-valid? #t)
-                 (scheme-stub-ir (string-append "define dllexport ccc ptr " ;(xtc:codegen:get-type-str (car stub-type))
-                                                " @" (string-append symname-string "_scheme(ptr %_sc, ptr %args) nounwind\n"
-                                                                    "{\nentry:\n"
-                                                                    "%_zonei8 = call ccc ptr @llvm_peek_zone_stack()\n"
-
-                                                                    ;(begin (println 'aaaaa) "")
-
-                                                                    (apply string-append
-                                                                           (map (lambda (t n idx)
-                                                                                  ;(println 't: t 'n: n 'idx: idx)
-                                                                                  (string-append n "_val = call ccc ptr @list_ref(ptr %_sc, i32 " (number->string idx) ",ptr %args)\n"
-                                                                                                 (cond ((and (not (number? t))
-                                                                                                             (not (xtc:codegen:pointer? t)))
-                                                                                                        (set! scheme-stub-valid? #f)
-                                                                                                        "")
-                                                                                                       ((or (not (number? t))
-                                                                                                            (not (or (xtc:codegen:number? t)
-                                                                                                                     (xtc:codegen:void? t))))
-                                                                                                        (if (and (number? t)
-                                                                                                                 (= t (+ *xtc:codegen:pointer* *xtc:codegen:si8*)))
-                                                                                                            (string-append n "_rt_check = call i32 @is_cptr_or_str(ptr " n "_val)\n"
-                                                                                                                           (xtc:typecheck:scm_rt_check_string n symname-string)
-                                                                                                                           n " = call ccc ptr  @cptr_value(ptr " n "_val)\n")
-                                                                                                            (string-append n "_rt_check = call i32 @is_cptr(ptr " n "_val)\n"
-                                                                                                                           (xtc:typecheck:scm_rt_check_string n symname-string)
-                                                                                                                           n " = call ccc ptr @cptr_value(ptr " n "_val)\n")))
-                                                                                                       ((= t *xtc:codegen:fp64*) (string-append n "_rt_check = call i32 @is_real(ptr " n "_val)\n"
-                                                                                                                                                (xtc:typecheck:scm_rt_check_string n symname-string)
-                                                                                                                                                n " = call ccc double @r64value(ptr " n "_val)\n"))
-                                                                                                       ((= t *xtc:codegen:fp32*) (string-append n "_rt_check = call i32 @is_real(ptr " n "_val)\n"
-                                                                                                                                                (xtc:typecheck:scm_rt_check_string n symname-string)
-                                                                                                                                                n " = call ccc float  @r32value(ptr " n "_val)\n"))
-                                                                                                       ((= t *xtc:codegen:si64*) (string-append n "_rt_check = call i32 @is_integer(ptr " n "_val)\n"
-                                                                                                                                                (xtc:typecheck:scm_rt_check_string n symname-string)
-                                                                                                                                                n " = call ccc i64  @i64value(ptr " n "_val)\n"))
-                                                                                                       ((= t *xtc:codegen:ui64*) (string-append n "_rt_check = call i32 @is_integer(ptr " n "_val)\n"
-                                                                                                                                                (xtc:typecheck:scm_rt_check_string n symname-string)
-                                                                                                                                                n " = call ccc i64  @i64value(ptr " n "_val)\n"))
-                                                                                                       ((= t *xtc:codegen:si32*) (string-append n "_rt_check = call i32 @is_integer(ptr " n "_val)\n"
-                                                                                                                                                (xtc:typecheck:scm_rt_check_string n symname-string)
-                                                                                                                                                n " = call ccc i32  @i32value(ptr " n "_val)\n"))
-                                                                                                       ((= t *xtc:codegen:ui32*) (string-append n "_rt_check = call i32 @is_integer(ptr " n "_val)\n"
-                                                                                                                                                (xtc:typecheck:scm_rt_check_string n symname-string)
-                                                                                                                                                n " = call ccc i32  @i32value(ptr " n "_val)\n"))
-                                                                                                       ((= t *xtc:codegen:si16*) (string-append n "_rt_check = call i32 @is_integer(ptr " n "_val)\n"
-                                                                                                                                                (xtc:typecheck:scm_rt_check_string n symname-string)
-                                                                                                                                                n " = call ccc i16  @i16value(ptr " n "_val)\n"))
-                                                                                                       ((= t *xtc:codegen:ui16*) (string-append n "_rt_check = call i32 @is_integer(ptr " n "_val)\n"
-                                                                                                                                                (xtc:typecheck:scm_rt_check_string n symname-string)
-                                                                                                                                                n " = call ccc i16  @i16value(ptr " n "_val)\n"))
-                                                                                                       ((= t *xtc:codegen:si8*) (string-append n "_rt_check = call i32 @is_integer(ptr " n "_val)\n"
-                                                                                                                                               (xtc:typecheck:scm_rt_check_string n symname-string)
-                                                                                                                                               n " = call ccc i8  @i8value(ptr " n "_val)\n"))
-                                                                                                       ((= t *xtc:codegen:ui8*) (string-append n "_rt_check = call i32 @is_integer(ptr " n "_val)\n"
-                                                                                                                                               (xtc:typecheck:scm_rt_check_string n symname-string)
-                                                                                                                                               n " = call ccc i8  @i8value(ptr " n "_val)\n"))
-                                                                                                       ((= t *xtc:codegen:i1*) (string-append n "_rt_check = call i32 @is_integer(ptr " n "_val)\n"
-                                                                                                                                              (xtc:typecheck:scm_rt_check_string n symname-string)
-                                                                                                                                              n " = call ccc i1  @i1value(ptr " n "_val)\n"))
-                                                                                                       ((= t *xtc:codegen:char*) (string-append n "_rt_check = call i32 @is_string(ptr " n "_val)\n"
-                                                                                                                                                (xtc:typecheck:scm_rt_check_string n symname-string)
-                                                                                                                                                n " = call ccc ptr  @string_value(ptr " n "_val)\n"))
-                                                                                                       (else (xtc:diagnostics:print-compiler-error "bad type in scheme stub")))))
-                                                                                (cdr stub-type)
-                                                                                (make-list-with-proc (length (cdr stub-type))
-                                                                                                     (lambda (i) (string-append "%arg_" (atom->string i))))
-                                                                                (make-list-with-proc (length (cdr stub-type)) (lambda (i) i))))
-
-                                                                    ;(begin (println 'bbbbb) "")
-
-                                                                    "%ptr = getelementptr [1 x ptr], ptr @" symname-string "_var, i32 0, i32 0\n"
-                                                                    "%ptrvar = load ptr, ptr %ptr\n"
-                                                                    "%closure = load ptr, ptr %ptrvar\n"
-                                                                    "%fPtr = getelementptr " (xtc:codegen:ir-type (xtc:codegen:strip-ptr-depth closure-type--)) ", ptr %closure, i32 0, i32 2\n"
-                                                                    "%ePtr = getelementptr " (xtc:codegen:ir-type (xtc:codegen:strip-ptr-depth closure-type--)) ", ptr %closure, i32 0, i32 1\n"
-                                                                    "%ff = load ptr, ptr %fPtr\n"
-                                                                    "%ee = load ptr, ptr %ePtr\n"
-                                                                    (if (xtc:codegen:void? (car stub-type)) "" "%result = ")
-                                                                    "call fastcc " (xtc:codegen:ir-type (car stub-type)) " %ff(ptr %_zonei8, ptr %ee"
-
-                                                                    (apply string-append
-                                                                           (map (lambda (t n)
-                                                                                  (string-append ", " (xtc:codegen:ir-type t) " " n))
-                                                                                (cdr stub-type)
-                                                                                (make-list-with-proc (length (cdr stub-type))
-                                                                                                     (lambda (i) (string-append "%arg_" (atom->string i))))))
-                                                                    ")\n"
-
-                                                                    ;(begin (println 'ccccc) "")
-
-                                                                    (let* ((t (car stub-type)))
-                                                                      (cond ((and (not (number? t))
-                                                                                  (not (xtc:codegen:pointer? t)))
-                                                                             (set! scheme-stub-valid? #f)
-                                                                             "")
-                                                                            ((or (not (number? t))
-                                                                                 (not (or (xtc:codegen:number? t)
-                                                                                          (xtc:codegen:void? t))))
-                                                                             "%res = call ccc ptr @mk_cptr(ptr %_sc, ptr %result)\n")
-                                                                            ((= t *xtc:codegen:void*) "%res = call ccc ptr @mk_i1(ptr %_sc, i1 1)\n") ;; don't do anything for void
-                                                                            ((= t *xtc:codegen:fp64*) "%res = call ccc ptr @mk_double(ptr %_sc, double %result)\n")
-                                                                            ((= t *xtc:codegen:fp32*) "%res = call ccc ptr @mk_float(ptr %_sc, float %result)\n")
-                                                                            ((= t *xtc:codegen:si64*) "%res = call ccc ptr @mk_i64(ptr %_sc, i64 %result)\n")
-                                                                            ((= t *xtc:codegen:ui64*) "%res = call ccc ptr @mk_i64(ptr %_sc, i64 %result)\n")
-                                                                            ((= t *xtc:codegen:si32*) "%res = call ccc ptr @mk_i32(ptr %_sc, i32 %result)\n")
-                                                                            ((= t *xtc:codegen:ui32*) "%res = call ccc ptr @mk_i32(ptr %_sc, i32 %result)\n")
-                                                                            ((= t *xtc:codegen:si16*) "%res = call ccc ptr @mk_i16(ptr %_sc, i16 %result)\n")
-                                                                            ((= t *xtc:codegen:ui16*) "%res = call ccc ptr @mk_i16(ptr %_sc, i16 %result)\n")
-                                                                            ((= t *xtc:codegen:si8*) "%res = call ccc ptr @mk_i8(ptr %_sc, i8 %result)\n")
-                                                                            ((= t *xtc:codegen:ui8*) "%res = call ccc ptr @mk_i8(ptr %_sc, i8 %result)\n")
-                                                                            ((= t *xtc:codegen:i1*) "%res = call ccc ptr @mk_i1(ptr %_sc, i1 %result)\n")
-                                                                            ((= t *xtc:codegen:char*) "%res = call ccc ptr @mk_string(ptr %_sc, ptr %result\n")
-                                                                            (else (xtc:diagnostics:print-compiler-error "return type error in scheme stub"))))
-
-                                                                    "ret ptr %res\n"
-                                                                    "}\n\n")))
-                 (stub-ir (xtc:driver:emit-thunk-ir symname-string "" "fastcc"
-                                                    stub-type closure-type closure-type--))
-                 (native-ir (xtc:driver:emit-thunk-ir symname-string "_native" "ccc"
-                                                      stub-type closure-type closure-type--)))
+                 (callback-ir (xtc:driver:callback-ir symname-string stub-type))
+                 (scheme-stub-ir (xtc:driver:scheme-stub-ir
+                                  symname-string stub-type
+                                  "%_zonei8 = call ccc ptr @llvm_peek_zone_stack()\n"
+                                  (xtc:driver:closure-call-ir symname-string "%_zonei8" stub-type)))
+                 (stub-ir (xtc:driver:thunk-ir symname-string "" "fastcc" stub-type))
+                 (native-ir (xtc:driver:thunk-ir symname-string "_native" "ccc" stub-type)))
             ;; an interrupted compile leaves its IR in the queue
             (if (not (xtc:aot:currently-compiling?))
                 (xtc:codegen:reset-jit-compilation-queue))
@@ -512,12 +433,12 @@
                 (println '--------------------------------compiling 'stubs----------------------------------->))
             (if *xtc:globals:print* (print-full-nq stub-ir))
             (if *xtc:globals:print* (print-full-nq native-ir))
-            (if *xtc:globals:print* (print-full-nq scheme-stub-ir))
+            (if (and *xtc:globals:print* scheme-stub-ir) (print-full-nq scheme-stub-ir))
             (if (and *xtc:globals:compile* compile-stub?)
                 (begin (xtc:codegen:queue-ir-for-compilation stub-ir)
                        (xtc:codegen:queue-ir-for-compilation native-ir)
-                       (if scheme-stub-valid?
-                           (xtc:codegen:queue-ir-for-compilation scheme-stub-ir) #t)))
+                       (if scheme-stub-ir
+                           (xtc:codegen:queue-ir-for-compilation scheme-stub-ir))))
             (if *xtc:globals:print*
                 (println '----------------------------compiling 'callback----------------------------------->))
             (if *xtc:globals:print* (print-full-nq callback-ir))
