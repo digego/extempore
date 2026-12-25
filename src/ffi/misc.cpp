@@ -383,13 +383,6 @@ pointer printWarn(scheme* Scheme, pointer Args) {
     return Scheme->T;
 }
 
-pointer getClosureEnv(scheme* Scheme, pointer Args) {
-    // closure_env has no s7_scheme* to reach the funclet through, so there has
-    // never been an environment to hand back here
-    pointer env = closure_env(argAt(Scheme, Args, 1));
-    return env ? env : Scheme->NIL;
-}
-
 pointer scmAddForeignFunc(scheme* sc, pointer Args) {
     char* symbol_name = argString(sc, Args, 1);
     foreign_func func = foreign_func(argCptr(sc, Args, 2));
@@ -477,7 +470,6 @@ std::span<const FFIEntry> miscDefs() {
         FFI_DEF("log:set-level!", logSetLevel, 1, 1, false),
         FFI_DEF("log:level", logLevel, 0, 1, false),
         FFI_DEF("log:styled", logStyled, 3, 0, false),
-        FFI_DEF("get-closure-env", getClosureEnv, 1, 0, false),
         FFI_DEF("mk-ff", scmAddForeignFunc, 2, 0, false),
         FFI_DEF("xtc:codegen:getname", impcirGetName, 1, 0, false),
         FFI_DEF("xtc:codegen:gettype", impcirGetType, 1, 0, false),

@@ -887,5 +887,4 @@ store i64 0, ptr %offset_ptr
 ret ptr %zone
 }
 
-declare i32 @is_integer_extern(ptr)
 declare i32 @is_integer(ptr) nounwind

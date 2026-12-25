@@ -249,9 +249,6 @@ class SchemeProcess {
         return m_threadTask.getPriority();
     }
 
-    void addGlobal(const char* Symbol, pointer Arg) {
-        scheme_define(m_scheme, m_scheme->global_env, mk_symbol(m_scheme, Symbol), Arg);
-    }
     void addForeignFunc(const char* Symbol, foreign_func Func) {
         scheme_define(m_scheme, m_scheme->global_env, mk_symbol(m_scheme, Symbol),
                       mk_foreign_func(m_scheme, Func));
@@ -259,10 +256,6 @@ class SchemeProcess {
     void addGlobalCptr(const char* Symbol, void* Ptr) {
         scheme_define(m_scheme, m_scheme->global_env, mk_symbol(m_scheme, Symbol),
                       mk_cptr(m_scheme, Ptr));
-    }
-    void addSchemeGlobal(const char* Symbol, void* Cptr) {
-        scheme_define(m_scheme, m_scheme->global_env, mk_symbol(m_scheme, Symbol),
-                      mk_cptr(m_scheme, Cptr));
     }
     void createSchemeTask(void* Arg, const std::string& label, SchemeTask::Type TaskType);
     // Delete Obj on this process's task thread. Any thread can call it.

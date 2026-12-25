@@ -28,20 +28,12 @@ struct scheme {
     pointer EOF_OBJ;
     pointer global_env;
 
-    char name[256];
-
     uint64_t call_start_time;
     uint64_t call_end_time;
     uint64_t call_default_time;
     // steady_clock nanoseconds when the call began, for the time limit in an
     // offline render (see begin_hook)
     int64_t call_wall_start = 0;
-
-    // Used by find_slot_in_env in EXTLLVM.cpp
-    pointer envir;
-    pointer args;
-
-    void* ext_data;
 
     // What a callback in the middle of a task has as its current ports: an
     // empty input port, and the output port there was when the task began.
@@ -83,23 +75,11 @@ inline int list_length(scheme* sc, pointer a) {
 }
 
 // clang-format off
-inline pointer pair_caar(pointer p) { return pair_car(pair_car(p)); }
 inline pointer pair_cadr(pointer p) { return pair_car(pair_cdr(p)); }
-inline pointer pair_cdar(pointer p) { return pair_cdr(pair_car(p)); }
 inline pointer pair_cddr(pointer p) { return pair_cdr(pair_cdr(p)); }
-inline pointer pair_cadar(pointer p) { return pair_car(pair_cdar(p)); }
-inline pointer pair_caadr(pointer p) { return pair_car(pair_cadr(p)); }
-inline pointer pair_cdaar(pointer p) { return pair_cdr(pair_caar(p)); }
 inline pointer pair_caddr(pointer p) { return pair_car(pair_cddr(p)); }
-inline pointer pair_cddar(pointer p) { return pair_cdr(pair_cdar(p)); }
 inline pointer pair_cdddr(pointer p) { return pair_cdr(pair_cddr(p)); }
 inline pointer pair_cadddr(pointer p) { return pair_car(pair_cdddr(p)); }
-inline pointer pair_cddddr(pointer p) { return pair_cdr(pair_cdddr(p)); }
-inline pointer pair_caddddr(pointer p) { return pair_car(pair_cddddr(p)); }
-inline pointer pair_cdddddr(pointer p) { return pair_cdr(pair_cddddr(p)); }
-inline pointer pair_cadddddr(pointer p) { return pair_car(pair_cdddddr(p)); }
-inline pointer pair_cddddddr(pointer p) { return pair_cdr(pair_cdddddr(p)); }
-inline pointer pair_caddddddr(pointer p) { return pair_car(pair_cddddddr(p)); }
 // clang-format on
 
 // One entry of a *_DEFS table in src/ffi/*.inc.  Declaring the arity next to

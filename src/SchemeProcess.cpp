@@ -124,7 +124,6 @@ SchemeProcess::SchemeProcess(const std::string& LoadPath, const std::string& Nam
     m_scheme->m_process = this;
     m_defaultZone = extemp::zones::llvm_zone_create(uint64_t{50} * 1024 *
                                                     1024);  // allocate default zone of 50M
-    strcpy(m_scheme->name, m_name.c_str());
     m_maxDuration = m_scheme->call_default_time;
     FILE* initscm = fopen((m_loadPath + "runtime/init.xtm").c_str(), "r");
     if (!initscm) {
@@ -436,8 +435,7 @@ void SchemeProcess::runCallback(const SchemeTask& Task) {
     default: {  // a Scheme function and its arguments
         const std::unique_ptr<SchemeObj> call(static_cast<SchemeObj*>(Task.getPtr()));
         pointer func = pair_car(call->getValue());
-        if (is_closure(func) || is_macro(func) || is_continuation(func) || is_proc(func) ||
-            is_foreign(func)) {
+        if (is_proc(func)) {
             scheme_call(m_scheme, func, pair_cdr(call->getValue()), now, Task.getMaxDuration());
         } else {
             std::stringstream ss;

@@ -189,7 +189,6 @@ scheme* scheme_init_new() {
     sc->retcode = 0;
     sc->value = sc->NIL;
     sc->m_process = nullptr;
-    sc->ext_data = nullptr;
     sc->call_default_time = uint64_t{44100} * 60;
     sc->call_start_time = 0;
     sc->call_end_time = 0;
@@ -234,8 +233,9 @@ scheme* scheme_init_new() {
     s7_eval_c_string(sc->sc, "(define current-environment curlet)");
     s7_eval_c_string(sc->sc, "(define interaction-environment rootlet)");
 
-    // get-closure-code -> procedure-source
+    // get-closure-code -> procedure-source, get-closure-env -> funclet
     s7_eval_c_string(sc->sc, "(define get-closure-code procedure-source)");
+    s7_eval_c_string(sc->sc, "(define get-closure-env funclet)");
 
     // closure? -> procedure?
     s7_eval_c_string(sc->sc, "(define closure? procedure?)");
@@ -320,21 +320,6 @@ void scheme_deinit(scheme* sc) {
         sc->sc = nullptr;
     }
     delete sc;
-}
-
-void scheme_set_input_port_file(scheme* sc, FILE* fin) {
-    // Not directly supported in s7 — use s7_load for file loading
-}
-
-void scheme_set_input_port_string(scheme* sc, char* start, char* past_the_end) {
-    // Not directly supported — use s7_eval_c_string instead
-}
-
-void scheme_set_output_port_file(scheme* sc, FILE* fout) {
-    if (fout) {
-        s7_pointer port = s7_open_output_file(sc->sc, "/dev/stdout", "w");
-        s7_set_current_output_port(sc->sc, port);
-    }
 }
 
 void scheme_note_ports(scheme* sc) {
@@ -451,53 +436,14 @@ void scheme_load_string(scheme* sc, const char* cmd, uint64_t start_time, uint64
     eval_with_error_trap(sc, cmd);
 }
 
-void scheme_apply0(scheme* sc, const char* name) {
-    const std::string expr = std::string("(") + name + ")";
-    eval_with_error_trap(sc, expr.c_str());
-}
-
 void scheme_call(scheme* sc, pointer func, pointer args, uint64_t start_time,
                  uint64_t call_duration) {
     set_call_times(sc, start_time, start_time + call_duration);
     eval_with_error_trap(sc, [&] { return apply_source(sc->sc, func, args); });
 }
 
-void scheme_call_without_stack_reset(scheme* sc, pointer func, pointer args) {
-    scheme_call(sc, func, args, sc->call_start_time, sc->call_end_time - sc->call_start_time);
-}
-
-void scheme_set_external_data(scheme* sc, void* p) {
-    sc->ext_data = p;
-}
-
 void scheme_define(scheme* sc, pointer env, pointer symbol, pointer value) {
     s7_define(sc->sc, env, symbol, value);
-}
-
-pointer find_slot_in_env(scheme* sc, pointer env, pointer sym, int all) {
-    s7_pointer val = s7_symbol_local_value(sc->sc, sym, env);
-    if (val == s7_undefined(sc->sc)) {
-        if (all) {
-            val = s7_symbol_value(sc->sc, sym);
-        }
-        if (val == s7_undefined(sc->sc)) {
-            return sc->NIL;
-        }
-    }
-    return s7_cons(sc->sc, sym, val);
-}
-
-void set_slot_in_env(scheme* sc, pointer slot, pointer value) {
-    s7_pointer sym = s7_car(slot);
-    s7_symbol_set_value(sc->sc, sym, value);
-}
-
-pointer slot_value_in_env(pointer slot) {
-    return s7_cdr(slot);
-}
-
-void new_slot_in_env(scheme* sc, pointer variable, pointer value) {
-    s7_define(sc->sc, s7_curlet(sc->sc), variable, value);
 }
 
 pointer reverse(scheme* sc, pointer a) {
@@ -508,25 +454,8 @@ pointer reverse_in_place(scheme* sc, pointer term, pointer list) {
     return s7_reverse(sc->sc, list);
 }
 
-pointer append(scheme* sc, pointer a, pointer b) {
-    return s7_append(sc->sc, a, b);
-}
-
-pointer _cons(scheme* sc, pointer a, pointer b, int immutable) {
-    pointer p = s7_cons(sc->sc, a, b);
-    if (immutable)
-        s7_set_immutable(sc->sc, p);
-    return p;
-}
-
 pointer cons(scheme* sc, pointer a, pointer b) {
     return s7_cons(sc->sc, a, b);
-}
-
-pointer immutable_cons(scheme* sc, pointer a, pointer b) {
-    pointer p = s7_cons(sc->sc, a, b);
-    s7_set_immutable(sc->sc, p);
-    return p;
 }
 
 pointer mk_integer(scheme* sc, long long num) {
@@ -571,10 +500,6 @@ pointer mk_string(scheme* sc, const char* str) {
 
 pointer mk_counted_string(scheme* sc, const char* str, int len) {
     return s7_make_string_with_length(sc->sc, str, len);
-}
-
-pointer mk_character(scheme* sc, int c) {
-    return s7_make_character(sc->sc, static_cast<uint8_t>(c));
 }
 
 namespace {
@@ -686,56 +611,12 @@ pointer mk_cptr(scheme* sc, void* p) {
     return s7_make_c_pointer(sc->sc, p);
 }
 
-pointer mk_vector(scheme* sc, int len) {
-    return s7_make_vector(sc->sc, len);
-}
-
-void fill_vector(scheme* sc, pointer vec, pointer obj) {
-    s7_vector_fill(sc->sc, vec, obj);
-}
-
-pointer set_vector_elem(scheme* sc, pointer vec, int ielem, pointer a) {
-    s7_vector_set(sc->sc, vec, ielem, a);
-    return a;
-}
-
 pointer vector_elem(pointer vec, int ielem) {
     return s7_vector_elements(vec)[ielem];
 }
 
 long long vector_length(pointer vec) {
     return s7_vector_length(vec);
-}
-
-void putstr(scheme* sc, const char* s) {
-    s7_display(sc->sc, s7_make_string(sc->sc, s), s7_current_output_port(sc->sc));
-}
-
-void putcharacter(scheme* sc, int c) {
-    s7_write_char(sc->sc, s7_make_character(sc->sc, static_cast<uint8_t>(c)),
-                  s7_current_output_port(sc->sc));
-}
-
-int pointer_type(pointer p) {
-    if (s7_is_string(p))
-        return T_STRING;
-    if (s7_is_number(p))
-        return T_NUMBER;
-    if (s7_is_symbol(p))
-        return T_SYMBOL;
-    if (s7_is_pair(p))
-        return T_PAIR;
-    if (s7_is_character(p))
-        return T_CHARACTER;
-    if (s7_is_vector(p))
-        return T_VECTOR;
-    if (s7_is_c_pointer(p))
-        return T_CPTR;
-    if (s7_is_boolean(p))
-        return T_NUMBER;  // approximate
-    if (s7_is_let(p))
-        return T_ENVIRONMENT;
-    return T_PAIR;  // fallback
 }
 
 int is_string(pointer p) {
@@ -756,9 +637,6 @@ int is_vector(pointer p) {
 int is_character(pointer p) {
     return s7_is_character(p);
 }
-int is_port(pointer) {
-    return 0;
-}  // s7 has ports but we don't expose them this way
 int is_cptr(pointer p) {
     return s7_is_c_pointer(p);
 }
@@ -778,9 +656,6 @@ int is_rational(pointer p) {
     return s7_is_ratio(p);
 }
 
-int is_syntax(pointer p) {
-    return s7_is_syntax(p);
-}
 int is_proc(pointer p) {
     return s7_is_procedure(p) && !s7_is_c_pointer(p);
 }
@@ -791,39 +666,12 @@ int is_foreign(pointer p) {
 int is_closure(pointer p) {
     return s7_is_procedure(p) && !s7_is_function(p) && !s7_is_c_pointer(p);
 }
-int is_macro(pointer) {
-    return 0;
-}  // TODO: s7_is_macro requires s7_scheme*
-
-int is_continuation(pointer p) {
-    // s7 doesn't have a simple is_continuation without sc
-    return 0;
-}
-
-int is_immutable(pointer p) {
-    return s7_is_immutable(p);
-}
-
-pointer closure_env(pointer p) {
-    // Can't call s7_funclet without sc — will be handled at call sites
-    return nullptr;
-}
 
 pointer pair_car(pointer p) {
     return s7_car(p);
 }
 pointer pair_cdr(pointer p) {
     return s7_cdr(p);
-}
-
-pointer set_car(scheme* sc, pointer p, pointer q) {
-    s7_set_car(p, q);
-    return q;
-}
-
-pointer set_cdr(scheme* sc, pointer p, pointer q) {
-    s7_set_cdr(p, q);
-    return q;
 }
 
 int64_t ivalue(pointer p) {
@@ -872,9 +720,6 @@ float r32value(pointer p) {
 long long charvalue(pointer p) {
     return s7_character(p);
 }
-int is_integer_extern(pointer p) {
-    return s7_is_integer(p);
-}
 
 char* string_value(pointer p) {
     if (!s7_is_string(p)) [[unlikely]] {
@@ -887,10 +732,6 @@ char* symname(pointer p) {
     return const_cast<char*>(s7_symbol_name(p));
 }
 
-char* syntaxname(pointer p) {
-    return const_cast<char*>(s7_symbol_name(p));
-}
-
 void* cptr_value(pointer p) {
     if (s7_is_string(p))
         return const_cast<char*>(s7_string(p));
@@ -899,17 +740,4 @@ void* cptr_value(pointer p) {
 
 pointer list_ref(scheme* sc, int pos, pointer a) {
     return s7_list_ref(sc->sc, a, pos);
-}
-
-int eqv(pointer a, pointer b) {
-    return s7_is_eq(a, b);
-}
-
-void load_file(scheme* sc, FILE* fin) {
-    scheme_load_file(sc, fin);
-}
-
-void load_string(scheme* sc, const char* input) {
-    const uint64_t now = extemp::univ::TIME;
-    scheme_load_string(sc, input, now, now + sc->call_default_time);
 }
