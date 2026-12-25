@@ -24,6 +24,7 @@
 ;; --- execution survives the AOT round-trip ---
 (xtmtest-result (aot_answer) 42)
 (xtmtest-result (aot_add 3 4) 7)
+(xtmtest-result (cptr->string (aot_string)) "say \"hi\" \\ \\\\\r\n")
 
 ;; --- metadata (docstrings) survives the AOT round-trip ---
 (xtmtest-result (string=? (xtc:cache:get-namedtype-docstring "AOTPoint") "aot-type-doc") #t)

@@ -34,6 +34,9 @@
 (bind-func aot_add:[i64,i64,i64]*
   (lambda (a b) (+ a b)))
 
+(bind-func aot_string:[i8*]*
+  (lambda () "say \"hi\" \\ \\\\\r\n"))
+
 ;; --- metadata: docstrings must survive AOT compilation ---
 
 (bind-type AOTPoint <i64,i64> "aot-type-doc")

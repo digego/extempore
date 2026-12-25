@@ -35,6 +35,10 @@ answer. `(* z 2.0)`, `(/ z 2.0)` and `(Complex_conj z)` were wrong for a complex
 `z`, and `(/ r 2)` doubled a rational `r`. The plain number can now come first,
 as in `(- 2.0 z)`, which didn't compile.
 
+An xtlang string can hold any character: one with a `"` in it, or two
+backslashes in a row, didn't compile. A backslash and two digits are no longer
+the byte with that number in hex, which is written `\x41;`.
+
 An `i1` argument which Scheme passes to an xtlang function arrives as it was
 sent: `1` used to arrive as false. `get-closure-env` returns the closure's
 environment, where it always returned `()`. `(io:osc:start-server)` and

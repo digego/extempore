@@ -1365,3 +1365,15 @@
         (remove path)
         same))))
 (xtmtest-result (test_sys_slurp_file) 1)
+
+;; a string literal is its own characters, whatever they are
+(bind-func test_string_literal
+  (lambda ()
+    "say \"hi\" \\ \\\\ \\41 %s\t\r\n é→ \x01;\x7f;"))
+(xtmtest-result (cptr->string (test_string_literal))
+                "say \"hi\" \\ \\\\ \\41 %s\t\r\n é→ \x01;\x7f;")
+(bind-func test_string_with_a_zero
+  (lambda ()
+    (let ((short "zero") (long "zero\x0;one"))
+      (+ (strlen short) (strlen (pref-ptr long 5))))))
+(xtmtest-result (test_string_with_a_zero) 7)

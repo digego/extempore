@@ -1337,33 +1337,33 @@
               (emit  " %" (symbol->string (car arg)) os))))
       (xtc:codegen:strip-space os))))
 
+;; Str's bytes as they are written between the quotes of an IR string constant,
+;; where \xx is the byte with that number in hex.
+(define xtc:codegen:escape-string
+  (lambda (str)
+    (apply string-append
+           (map (lambda (c)
+                  (let ((n (char->integer c)))
+                    (if (and (< 31 n 127) (not (memv c '(#\" #\\))))
+                        (string c)
+                        (string-append (if (< n 16) "\\0" "\\") (number->string n 16)))))
+                (string->list str)))))
+
 (define xtc:codegen:make-const-string
   (lambda (ast)
-    (let* ((os (xtc:emit:new-buffer))
-           (lgthstr1 (regex:replace-all ast "\\\\[0-9][0-9]" "x"))
-           (lgthstr2 (if *xtc:aot:current-output-port*
-                         (regex:replace-all lgthstr1 "[\n]" "x") ;(if (string=? (sys:platform) "Windows") "xx" "x"))
-                         lgthstr1))
-           (lgth (number->string (+ (string-length lgthstr2) 1))) ;; unix & windows above just used to determine string length
-           (strname (string-append "@gs" (if (string? *xtc:globals:global-module-name*) *xtc:globals:global-module-name* "")
-                                   (if #f ;;(< (string-length ast) 1024)
-                                       (cname-encode ast)
-                                       (number->string *xtc:codegen:gstrcnt*))))
-           (strsym '()))
-      (if (not (llvm:get-llvm-alias ast))
-          (let ((compile-str (string-append strname
-                                            " = hidden constant [" lgth " x i8] c\""
-                                            ast "\\00\"")))
-            (llvm:compile-ir compile-str)
-            (set! strsym strname)
-            (llvm:add-llvm-alias ast strsym)
-            (if #t ;; (>= (string-length ast) 1024)
-                (set! *xtc:codegen:gstrcnt* (+ *xtc:codegen:gstrcnt* 1))))
-          (set! strsym (llvm:get-llvm-alias ast)))
-      (xtc:codegen:ssa-temp "var" strsym "i8*")
+    (let ((os (xtc:emit:new-buffer))
+          (bytes (xtc:codegen:escape-string ast)))
+      (if (not (llvm:get-llvm-alias bytes))
+          (let ((name (string-append "@gs"
+                                     (if (string? *xtc:globals:global-module-name*) *xtc:globals:global-module-name* "")
+                                     (number->string *xtc:codegen:gstrcnt*))))
+            (llvm:compile-ir (string-append name " = hidden constant ["
+                                            (number->string (+ (string-length ast) 1)) " x i8] c\""
+                                            bytes "\\00\""))
+            (llvm:add-llvm-alias bytes name)
+            (set! *xtc:codegen:gstrcnt* (+ *xtc:codegen:gstrcnt* 1))))
+      (xtc:codegen:ssa-temp "var" (llvm:get-llvm-alias bytes) "i8*")
       (xtc:codegen:strip-space os))))
-
-
 
 ;; This looks scary but it's basically all just
 ;; making and filling an environment structure
