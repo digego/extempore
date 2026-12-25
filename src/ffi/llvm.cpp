@@ -89,7 +89,6 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 // UNIV.h supplies <Windows.h> (behind WIN32_LEAN_AND_MEAN) for GetProcAddress;
@@ -148,11 +147,6 @@ std::string formatLLVMType(llvm::Type* Type) {
     Type->print(ss);
     return ss.str();
 }
-
-// Track external library function names for calling convention (CallingConv::C).
-// These are functions declared via bind-lib.
-std::unordered_set<std::string> sExternalLibFunctionNames;
-std::mutex sExternalLibFunctionNamesMutex;
 
 // The IR preamble (see IRPreamble.h): what each compile may need to reference
 // from earlier compiles and from runtime/bitcode.ll. A compile is prepended
@@ -699,18 +693,6 @@ pointer export_llvmmodule_bitcode(s7_scheme* Scheme, pointer Args) {
 
 long long llvm_emitcounter = 0;  // guarded by the context's lock
 
-// Check if a symbol is an external library function (uses C calling convention).
-bool isExternalLibFunction(const std::string& name) {
-    const std::lock_guard<std::mutex> lock(sExternalLibFunctionNamesMutex);
-    return sExternalLibFunctionNames.contains(name);
-}
-
-// Register a symbol as an external library function.
-void registerExternalLibFunction(const std::string& name) {
-    const std::lock_guard<std::mutex> lock(sExternalLibFunctionNamesMutex);
-    sExternalLibFunctionNames.insert(name);
-}
-
 // The "declare ..." line that lets a later module reference `func`.
 std::string functionDeclaration(const llvm::Function& func) {
     std::string declStr;
@@ -837,7 +819,6 @@ llvm::Module* jitCompile(const std::string& irString, const CompileOptions& Opti
         // compilations can reference them. This handles both individual bind-lib
         // declarations (small IR) and AOT-cached .ll files (large IR).
         // We capture before optimization because LLVM may drop unused declarations.
-        const bool isBindLibDeclaration = irString.starts_with("declare") && irString.size() < 500;
         {
             const std::lock_guard<std::mutex> lock(sPreambleMutex);
             for (const auto& func : mod->functions()) {
@@ -848,58 +829,7 @@ llvm::Module* jitCompile(const std::string& irString, const CompileOptions& Opti
                 if (sPreamble.funcDecls.contains(name))
                     continue;
 
-                // For bind-lib declarations, register as external library function
-                // so the JIT uses C calling convention.
-                if (isBindLibDeclaration) {
-                    registerExternalLibFunction(name);
-                }
-
                 ir_preamble::add(sPreamble.funcDecls, name, functionDeclaration(func));
-            }
-        }
-
-        // Add function/global declarations for previously compiled symbols.
-        // This allows the current module to reference symbols from earlier compiles.
-        for (const auto& func : mod->functions()) {
-            if (!func.isDeclaration())
-                continue;
-            if (func.isIntrinsic())
-                continue;
-
-            const std::string name = func.getName().str();
-
-            // Look up in global map of compiled functions.
-            auto gv = jit::getGlobalValue(name.c_str());
-            if (!gv)
-                continue;
-
-            if (auto srcFunc = dyn_cast<llvm::Function>(gv)) {
-                auto funcType = srcFunc->getFunctionType();
-                auto callee = mod->getOrInsertFunction(name, funcType);
-                if (auto* newFunc = llvm::dyn_cast<llvm::Function>(callee.getCallee())) {
-                    if (newFunc->isDeclaration()) {
-                        if (isExternalLibFunction(name)) {
-                            newFunc->setCallingConv(llvm::CallingConv::C);
-                        } else {
-                            newFunc->setCallingConv(srcFunc->getCallingConv());
-                        }
-                    }
-                }
-            }
-        }
-
-        for (const auto& global : mod->globals()) {
-            if (!global.isDeclaration())
-                continue;
-
-            const std::string name = global.getName().str();
-
-            auto gv = jit::getGlobalValue(name.c_str());
-            if (!gv)
-                continue;
-
-            if (auto srcGlobal = dyn_cast<llvm::GlobalVariable>(gv)) {
-                mod->getOrInsertGlobal(name, srcGlobal->getValueType());
             }
         }
 
