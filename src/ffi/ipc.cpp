@@ -90,6 +90,11 @@ pointer connectToProcess(s7_scheme* Scheme, pointer Args) {
     return s7_f(Scheme);
 }
 
+pointer allowRemote(s7_scheme* Scheme, pointer Args) {
+    SchemeProcess::allowRemote();
+    return s7_t(Scheme);
+}
+
 bool appendArg(s7_scheme* Scheme, std::stringstream& Stream, pointer Value) {
     Stream << ' ';
     if (is_pair(Value) || is_vector(Value) || is_symbol(Value)) {
@@ -186,6 +191,7 @@ std::span<const FFIEntry> ipcDefs() {
     static const FFIEntry defs[] = {
         FFI_DEF("ipc:new", newSchemeProcess, 2, 0, false),
         FFI_DEF("ipc:connect", connectToProcess, 3, 0, false),
+        FFI_DEF("ipc:allow-remote", allowRemote, 0, 0, false),
         FFI_DEF("ipc:call-async", ipcCall, 2, 0, true),
         FFI_DEF("ipc:define", ipcDefine, 3, 0, false),
         FFI_DEF("ipc:eval-string", ipcEval, 2, 0, false),

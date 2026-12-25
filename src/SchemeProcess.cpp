@@ -39,7 +39,7 @@
 #include "HangReport.h"
 #include "SchemeFFI.h"
 #include "SchemeFFIRegistry.h"
-#include "OSC.h"
+#include "ext/UdpSocket.h"
 #include "ExtemporeVersion.h"
 #include "AudioDevice.h"
 #include "NreplServer.h"
@@ -89,6 +89,7 @@ llvm_zone_t* llvm_zone_create(uint64_t);
 namespace extemp {
 
 thread_local SchemeProcess* SchemeProcess::sm_current = nullptr;
+std::atomic<bool> SchemeProcess::sm_allowRemote{false};
 std::array<std::atomic<SchemeProcess*>, 16> SchemeProcess::sm_live{};
 std::mutex SchemeProcess::sm_liveMutex;
 std::atomic<uint64_t> SchemeProcess::sm_pushes{0};
@@ -220,12 +221,7 @@ bool SchemeProcess::start(bool subsume) {
         memset(&address, 0, sizeof(address));
         address.sin_family = AF_INET;
         address.sin_port = htons(m_serverPort);
-        const std::string host = univ::LEGACY_BIND == "localhost" ? "127.0.0.1" : univ::LEGACY_BIND;
-        if (inet_pton(AF_INET, host.c_str(), &address.sin_addr) != 1) {
-            log::error(log::server, "not an IPv4 address: {}", univ::LEGACY_BIND);
-            m_running = false;
-            return false;
-        }
+        address.sin_addr.s_addr = htonl(INADDR_ANY);  // serverImpl checks who connects
         if (bind(m_serverSocket, reinterpret_cast<sockaddr*>(&address), sizeof(address)) < 0) {
             log::error(log::server, "could not bind server socket on port {}: {}", m_serverPort,
                        net::errorText(net::lastError()));
@@ -722,6 +718,15 @@ void SchemeProcess::writeHangReports() {
 }
 #endif
 
+namespace {
+
+// Whether a connection comes from this machine, through 127.0.0.0/8.
+bool isThisMachine(const sockaddr_in& Address) {
+    return ntohl(Address.sin_addr.s_addr) >> 24 == 127;
+}
+
+}  // namespace
+
 void* SchemeProcess::serverImpl() {
     while (!m_libsLoaded && m_running) {
         std::this_thread::sleep_for(std::chrono::microseconds(1000));
@@ -764,6 +769,12 @@ void* SchemeProcess::serverImpl() {
             if (sock == INVALID_SOCKET) [[unlikely]] {
                 log::error(log::server, "could not accept a connection to the {} process: {}",
                            m_name, net::errorText(net::lastError()));
+            } else if (!sm_allowRemote && !isThisMachine(client_address)) {
+                log::warn(log::server,
+                          "turned away a connection to the {} process from {}: (ipc:allow-remote) "
+                          "lets other machines connect",
+                          m_name, UdpSocket::addressText(client_address));
+                closesocket(sock);
             } else {
                 log::info(log::server, "Accepted a connection to the {} process", m_name);
                 clients.push_back({sock, std::string()});

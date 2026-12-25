@@ -108,8 +108,6 @@ const std::vector<Subcommand>& subcommands() {
              {"no-nrepl", Kind::Flag, "", "don't start the nREPL server"},
              {"legacy-port", Kind::Whole, "N",
               "port for the legacy eval server [7099]; the utility process takes N-1"},
-             {"legacy-bind", Kind::Text, "ADDR",
-              "IPv4 address the legacy eval server listens on [127.0.0.1]"},
              {"no-legacy-server", Kind::Flag, "", "don't start the legacy eval server"},
              {"telemetry", Kind::Flag, "",
               "send a display the audio's level and spectrum, and each eval and event, as OSC"},

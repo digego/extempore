@@ -76,20 +76,19 @@ You can spawn your own process with a name and a network port like this:
 (ipc:new "myproc" 7090)
 ```
 
-or you can connect to a remote process like this:
+or you can connect to a process on another machine like this:
 
 ```xtlang
 ;; assuming a host at 192.168.1.1 is running Extempore
 (ipc:connect "192.168.1.1" "myproc" 7099)
 ```
 
-The remote Extempore has to be started with `--legacy-bind 0.0.0.0`: by default
-its eval server only listens on `127.0.0.1`. Anyone who can reach that port can
-run code on the machine, so do this only on a network you trust.
+The other machine has to allow it first (see [two machines](#two-machines)).
 
 Either way, _myproc_ is now a local name which defines a process running
 _somewhere_. IPC calls work regardless of whether the process is local or
-remote.
+remote, except that `ipc:call` needs to know
+[where a remote process should send its answer](#two-machines).
 
 You can explicitly call into `my-scm-func` in the primary process like so:
 
@@ -143,6 +142,37 @@ These are again executing concurrently but now also in parallel (i.e. on
 different cores). Importantly, `global-val` is independent, not shared. Anyway,
 so far so good, the main point being the independence of the memory spaces, and
 Extempore's IPC layer for communication between Scheme processes.
+
+## Two machines {#two-machines}
+
+Extempore turns away connections from other machines until you tell it not to.
+To play a set across two of them, put this in the prelude on both:
+
+```xtlang
+(ipc:allow-remote)
+```
+
+It covers all of an Extempore's processes. Anyone who can reach the machine can
+then run code on it, so do this on a network you trust.
+
+Then connect each to the other, once both have called it:
+
+```xtlang
+;; on 192.168.1.2, with the same the other way round on 192.168.1.1
+(ipc:connect "192.168.1.1" "server" 7099)
+```
+
+`ipc:call-async`, `ipc:define` and `ipc:eval` now work as they do between local
+processes. `ipc:call` waits for an answer, so it also takes the name which the
+other machine gave this one when it connected back:
+
+```xtlang
+;; on 192.168.1.2, which 192.168.1.1 knows as "client"
+(ipc:call "server" "client" 'my-scm-func 'a 5)
+```
+
+Without that name the answer goes to a process on the other machine, and the
+call never returns.
 
 ## Callbacks and the compiler {#callbacks-and-the-compiler}
 

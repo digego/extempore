@@ -949,6 +949,12 @@
 (define-macro (ipc:eval proc expr)
   `(ipc:eval-string ,proc ,(sexpr->string expr)))
 
+(index:describe 'ipc:allow-remote '()
+                "Let other machines connect to this Extempore, with ipc:connect or from an
+                 editor. Until it is called only this machine can. It goes in the prelude of
+                 a set played on two machines. Anyone who can reach this one's ports can then
+                 run code on it, so call it on a network you trust.")
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define (io:osc:receive time address . args)

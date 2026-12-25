@@ -158,6 +158,7 @@ class SchemeProcess {
 
     static const char* sm_banner;
     static thread_local SchemeProcess* sm_current;
+    static std::atomic<bool> sm_allowRemote;
     // Every live process, for the hang report (which can't take a lock) and
     // for IPC to reach a process in this address space by name.
     static std::array<std::atomic<SchemeProcess*>, 16> sm_live;
@@ -303,6 +304,11 @@ class SchemeProcess {
     static bool waitAllDone(const std::atomic<bool>& Cancel);
     static void wakeIdleWaiters();
     static std::vector<std::string> liveNames();
+    // Let other machines connect to the processes' eval servers, which turn
+    // them away until then.
+    static void allowRemote() {
+        sm_allowRemote = true;
+    }
 #ifndef _WIN32
     // For HangReport, from a signal handler: writes each process's state to
     // stderr.

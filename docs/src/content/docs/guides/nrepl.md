@@ -22,8 +22,9 @@ If 7888 is taken (by a second extempore, say), extempore prints a warning and
 runs without the server. A taken `--nrepl-port` is an error.
 
 `--no-legacy-server` starts a session without the eval server on 7099, for when
-everything which talks to it speaks nREPL. Like the nREPL server it listens only
-on `127.0.0.1`, and `--legacy-bind ADDR` changes that.
+everything which talks to it speaks nREPL. The eval server turns other machines
+away until something calls
+[`(ipc:allow-remote)`](/reference/concurrency/#two-machines).
 
 ## From the command line
 

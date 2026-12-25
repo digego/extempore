@@ -6,10 +6,10 @@ really bad at keeping a changelog. But hopefully we'll be better in the future.
 ## Unreleased
 
 The eval server on port 7099 (and the utility process's on 7098, and those of
-`ipc:new`) listens only on `127.0.0.1`. It used to accept connections from any
-machine which could reach it, and it runs whatever code it is sent. To use
-`ipc:connect` or an editor from another machine, start Extempore with
-`--legacy-bind 0.0.0.0`.
+`ipc:new`) turns other machines away until you call `(ipc:allow-remote)`. It
+runs whatever code it is sent, and used to take connections from any machine
+which could reach it. A set which another machine connects to, with
+`ipc:connect` or from an editor, needs the call in its prelude.
 
 `io:osc:start-server` no longer takes `"TCP-OSC"`: OSC servers are UDP only.
 

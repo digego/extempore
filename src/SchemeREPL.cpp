@@ -143,11 +143,11 @@ bool SchemeREPL::connectToProcessAtHostname(const std::string& hostname, int por
 
     // should now be connected
     const long rc = net::recv(m_serverSocket, m_buf, sizeof(m_buf));
-    if (!rc) {
+    if (rc <= 0) {
         this->closeREPL();
-        extemp::log::warn("could not connect {} process to port {} (port is in use by another "
-                          "process)",
-                          m_title, port);
+        extemp::log::error("could not connect to the {} process: {}:{} closed the connection. If "
+                           "it is another machine, it has to call (ipc:allow-remote) first",
+                           m_title, hostname, port);
         return false;
     }
     extemp::log::info("Connected to the {} process at {}:{}", m_title, hostname, port);

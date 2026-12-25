@@ -13,7 +13,7 @@ import time
 import unittest
 from pathlib import Path
 
-from harness import BIN, Extempore
+from harness import BIN, Extempore, values
 
 
 class Clients(unittest.TestCase):
@@ -222,33 +222,46 @@ class SessionRepl(unittest.TestCase):
             xtm.stop()
 
 
-class LegacyBind(unittest.TestCase):
-    """The eval server runs any code it is sent, so other machines can't reach
-    it unless --legacy-bind says so."""
+class OtherMachines(unittest.TestCase):
+    """The eval servers run any code they are sent, so they turn other machines
+    away until (ipc:allow-remote)."""
 
-    def reachable(self, xtm: Extempore, host: str) -> bool:
-        try:
-            socket.create_connection((host, xtm.eval_port), timeout=2).close()
-            return True
-        except OSError:
-            return False
+    def own_address(self) -> str:
+        """This machine's address on its network. A connection which comes from
+        it looks like another machine's. Nothing is sent to find it out."""
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.connect(("192.0.2.1", 9))
+            except OSError:
+                self.skipTest("this machine isn't on a network")
+            return s.getsockname()[0]
 
-    # Linux and Windows answer on all of 127/8, so 127.0.0.2 stands in for the
-    # machine's other addresses; macOS has only 127.0.0.1.
-    def test_localhost_only_by_default(self) -> None:
+    def welcomed(self, host: str, port: int) -> bool:
+        """Whether the eval server greets a client, or hangs up on it."""
+        with socket.create_connection((host, port), timeout=30) as s:
+            try:
+                return s.recv(1024) != b""
+            except ConnectionResetError:
+                return False
+
+    def test_other_machines_are_turned_away_until_allowed(self) -> None:
+        address = self.own_address()
         xtm = Extempore()
         try:
-            self.assertTrue(self.reachable(xtm, "127.0.0.1"))
-            self.assertFalse(self.reachable(xtm, "127.0.0.2"))
-        finally:
-            xtm.stop()
+            primary, utility = xtm.eval_port, xtm.eval_port - 1
+            connect = f'(ipc:connect "{address}" "there" {primary})'
+            with xtm.client() as c:
+                self.assertTrue(self.welcomed("127.0.0.1", primary))
+                self.assertTrue(self.welcomed("127.0.0.1", utility))
+                self.assertFalse(self.welcomed(address, utility))
+                self.assertEqual(values(c.request(op="eval", code=connect)), ["#f"])
+                # both ends say what to do about it
+                xtm.wait_for(r"turned away a connection .*\(ipc:allow-remote\)")
+                xtm.wait_for(r"could not connect .*\(ipc:allow-remote\)")
 
-    def test_legacy_bind(self) -> None:
-        xtm = Extempore("--legacy-bind", "0.0.0.0")
-        try:
-            self.assertTrue(self.reachable(xtm, "127.0.0.1"))
-            if sys.platform != "darwin":
-                self.assertTrue(self.reachable(xtm, "127.0.0.2"))
+                c.request(op="eval", code="(ipc:allow-remote)")
+                self.assertTrue(self.welcomed(address, utility))
+                self.assertEqual(values(c.request(op="eval", code=connect)), ["#t"])
         finally:
             xtm.stop()
 

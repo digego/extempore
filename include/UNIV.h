@@ -130,8 +130,6 @@ extern double AUDIO_OUTFILE_DURATION;
 // False under --no-legacy-server: the processes open no eval-server sockets
 // (7099 and below); nREPL is then the only way in.
 extern bool LEGACY_SERVER;
-// The IPv4 address the eval servers listen on (--legacy-bind).
-extern std::string LEGACY_BIND;
 // The code said it failed (sys:note-failure); a run also fails when an error
 // was logged. exec and render then exit with status 1.
 extern std::atomic<bool> FAILED;

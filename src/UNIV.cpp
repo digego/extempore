@@ -388,7 +388,6 @@ double AUDIO_OUTPUT_LATENCY = 0.0;
 std::string AUDIO_OUTFILE_PATH;
 double AUDIO_OUTFILE_DURATION = 0.0;
 bool LEGACY_SERVER = true;
-std::string LEGACY_BIND = "127.0.0.1";
 std::atomic<bool> FAILED{false};
 bool SEEDED = false;
 uint64_t SEED = 0;
