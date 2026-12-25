@@ -488,8 +488,8 @@ int16_t i16value(pointer p) {
 int8_t i8value(pointer p) {
     return static_cast<int8_t>(ivalue(p));
 }
-bool i1value(s7_scheme* sc, pointer p) {
-    return p == s7_t(sc);
+bool i1value(pointer p) {
+    return ivalue(p) != 0;
 }
 double r64value(pointer p) {
     return rvalue(p);

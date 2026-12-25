@@ -11,6 +11,14 @@
 
 ;;; Code:
 
+;; an i1 is an integer to Scheme, 0 or 1, both ways
+
+(bind-func test_i1_from_scheme (lambda (flag:i1) (if flag 1 2)))
+(xtmtest-result (test_i1_from_scheme 1) 1)
+(xtmtest-result (test_i1_from_scheme 0) 2)
+(bind-func test_i1_to_scheme (lambda (x:i64) (> x 0)))
+(xtmtest-result (list (test_i1_to_scheme 5) (test_i1_to_scheme -5)) '(1 0))
+
 ;; bit twiddling
 
 (bind-func test_bit_twiddle_1

@@ -82,7 +82,7 @@ EXPORT int64_t i64value(pointer p);
 EXPORT int32_t i32value(pointer p);
 EXPORT int16_t i16value(pointer p);
 EXPORT int8_t i8value(pointer p);
-EXPORT bool i1value(s7_scheme* sc, pointer p);
+EXPORT bool i1value(pointer p);
 
 }  // extern "C"
 
