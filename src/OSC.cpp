@@ -37,7 +37,7 @@
 #include "OSC.h"
 #include "SchemeFFIRegistry.h"
 #include "SchemeProcess.h"
-#include "ext/NetUtil.h"
+#include "ext/NetCompat.h"
 #include "ext/OscText.h"
 #include "ext/OscWire.h"
 #include <stdexcept>
@@ -361,7 +361,7 @@ void OSC::sendOSC(TaskI* task) {
 
     log::trace(log::osc, "message is {} bytes", message.size());
 
-    const uint32_t resolved = extemp::net_util::resolve_ipv4(host);
+    const uint32_t resolved = extemp::net::resolveIpv4(host);
     if (!resolved) {
         log::error(log::osc, "could not resolve host name {}", host);
         return;
@@ -388,12 +388,12 @@ void OSC::sendOSC(TaskI* task) {
     // sendto reports the byte count, never an errno -- the reason for a
     // failure is in errno / WSAGetLastError.
     if (sendSocket->sendTo(message.data(), message.size(), destination) < 0) {
-        const int error = UdpSocket::lastError();
-        if (UdpSocket::messageTooBig(error)) {
+        const int error = net::lastError();
+        if (net::messageTooBig(error)) {
             log::error(log::osc, "message of {} bytes is too large for one UDP datagram",
                        message.size());
         } else {
-            log::error(log::osc, "could not send message: {}", UdpSocket::errorText(error));
+            log::error(log::osc, "could not send message: {}", net::errorText(error));
         }
     }
 }
@@ -474,7 +474,7 @@ pointer OSC::registerScheme(s7_scheme* _sc, pointer args) {
     if (!osc->getSocket().isOpen()) {
         if (!osc->getSocket().bindAny(port)) {
             log::error(log::osc, "could not open OSC socket on port {}: {}", port,
-                       UdpSocket::errorText(UdpSocket::lastError()));
+                       net::errorText(net::lastError()));
             return s7_f(_sc);
         }
         log::info(log::osc, "Starting OSC server on port {}, calling back to {}", port, name);

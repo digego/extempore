@@ -14,14 +14,16 @@
 #include <SDKDDKVer.h>
 #endif
 
-// NetUtil.h supplies the platform socket headers and the one-time WSAStartup.
-#include "ext/NetUtil.h"
-
 #include <cstddef>
+#include <cstdint>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
 // winsock2.h already supplies SOCKET, INVALID_SOCKET, closesocket() and the
 // WSAPoll flavour of struct pollfd.
 
@@ -30,8 +32,14 @@ constexpr int SHUT_RD = SD_RECEIVE;
 constexpr int SHUT_WR = SD_SEND;
 constexpr int SHUT_RDWR = SD_BOTH;
 #else
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <sys/socket.h>
+#include <sys/types.h>
 #include <unistd.h>
 #include <cerrno>
 #include <cstring>
@@ -46,10 +54,44 @@ inline int closesocket(SOCKET Socket) {
 
 namespace extemp::net {
 
-// Winsock refuses every socket call until WSAStartup has run; a no-op on
-// POSIX.
+// Winsock refuses every socket call (getaddrinfo included) until WSAStartup
+// has run; a no-op on POSIX.
 inline void ensureInitialised() {
-    net_util::ensure_winsock_initialised();
+#ifdef _WIN32
+    static std::once_flag flag;
+    std::call_once(flag, []() {
+        WSADATA wsa;
+        WSAStartup(MAKEWORD(2, 2), &wsa);
+    });
+#endif
+}
+
+// Resolves Host (IPv4) to an address in network byte order. Returns 0 on
+// failure. Thread-safe (uses getaddrinfo, not gethostbyname).
+inline std::uint32_t resolveIpv4(const char* Host) {
+    if (!Host) {
+        return 0;
+    }
+    ensureInitialised();
+    struct addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo* res = nullptr;
+    if (getaddrinfo(Host, nullptr, &hints, &res) != 0 || !res) {
+        return 0;
+    }
+    const std::uint32_t addr = reinterpret_cast<sockaddr_in*>(res->ai_addr)->sin_addr.s_addr;
+    freeaddrinfo(res);
+    return addr;
+}
+
+inline void setNonBlocking(SOCKET Socket) {
+#ifdef _WIN32
+    u_long mode = 1;
+    ::ioctlsocket(Socket, FIONBIO, &mode);
+#else
+    ::fcntl(Socket, F_SETFL, ::fcntl(Socket, F_GETFL, 0) | O_NONBLOCK);
+#endif
 }
 
 // The errno of the socket API. Winsock keeps its own per-thread code rather
@@ -87,6 +129,23 @@ inline bool interrupted([[maybe_unused]] int Code) {
     return Code == EINTR;
 #endif
 }
+
+// True when a send failed because the datagram was larger than the path would
+// carry.
+inline bool messageTooBig(int Code) {
+#ifdef _WIN32
+    return Code == WSAEMSGSIZE;
+#else
+    return Code == EMSGSIZE;
+#endif
+}
+
+// The type of a buffer length in the socket calls.
+#ifdef _WIN32
+using IoSize = int;
+#else
+using IoSize = std::size_t;
+#endif
 
 // send(2)/recv(2) over a connected socket, returning the byte count or -1.
 // Winsock takes char* buffers with int lengths and returns int; that is the

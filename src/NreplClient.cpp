@@ -35,7 +35,7 @@ Connection::~Connection() {
 
 std::string Connection::open(const std::string& Host, std::uint16_t Port) {
     net::ensureInitialised();
-    const uint32_t address = net_util::resolve_ipv4(Host.c_str());
+    const uint32_t address = net::resolveIpv4(Host.c_str());
     if (address == 0 && Host != "0.0.0.0") {
         return "unknown host";
     }

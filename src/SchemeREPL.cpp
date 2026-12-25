@@ -37,7 +37,6 @@
 #include "Log.h"
 #include "UNIV.h"
 #include "ext/NetCompat.h"
-#include "ext/NetUtil.h"
 
 #include <array>
 #include <chrono>
@@ -107,7 +106,7 @@ bool SchemeREPL::connectToProcessAtHostname(const std::string& hostname, int por
     /* Address resolution stage */
 
     net::ensureInitialised();
-    const uint32_t resolved = extemp::net_util::resolve_ipv4(hostname.c_str());
+    const uint32_t resolved = extemp::net::resolveIpv4(hostname.c_str());
     if (!resolved) {
         extemp::log::error("could not resolve host name {}", hostname);
         return false;

@@ -6,7 +6,6 @@
 #include "SchemeFFIRegistry.h"
 #include "UNIV.h"
 #include "ext/AudioTap.h"
-#include "ext/NetUtil.h"
 #include "ext/OscText.h"
 #include "ext/Spectrum.h"
 #include "ext/UdpSocket.h"
@@ -213,14 +212,14 @@ bool start(const std::string& Host, int Port, std::string& Reason) {
         Reason = "port " + std::to_string(Port) + " is outside 1..65535";
         return false;
     }
-    const std::uint32_t address = net_util::resolve_ipv4(Host.c_str());
+    const std::uint32_t address = net::resolveIpv4(Host.c_str());
     if (!address) {
         Reason = "could not resolve host name " + Host;
         return false;
     }
     stopLocked(S);
     if (!S.socket.open()) {
-        Reason = "could not open a UDP socket: " + UdpSocket::errorText(UdpSocket::lastError());
+        Reason = "could not open a UDP socket: " + net::errorText(net::lastError());
         return false;
     }
     S.destination = {};

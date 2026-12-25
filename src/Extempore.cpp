@@ -33,6 +33,7 @@
  *
  */
 
+#include "ext/NetCompat.h"
 #include "UNIV.h"
 #include "SchemeProcess.h"
 #include "AudioDevice.h"
@@ -625,8 +626,7 @@ EXPORT int extempore_init(int argc, char** argv) {
 #ifndef _WIN32
     install_signal_handlers();
 #else
-    WSADATA wsadata;
-    WSAStartup(0x0202, &wsadata);  // I didn't seem to need to call this... but (?)
+    extemp::net::ensureInitialised();
     SetConsoleCtrlHandler(PHANDLER_ROUTINE(CtrlHandler), TRUE);
 #endif
 

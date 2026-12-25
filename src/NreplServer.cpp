@@ -31,12 +31,6 @@
 
 #ifdef _WIN32
 #include <io.h>
-#else
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
 #endif
 
 namespace extemp::nrepl {
@@ -69,14 +63,9 @@ long sendNoSignal(SOCKET Fd, const char* Data, std::size_t Length) {
 
 void configureClientSocket(SOCKET Fd) {
     int on = 1;
-#ifdef _WIN32
-    u_long nonBlocking = 1;
-    ioctlsocket(Fd, FIONBIO, &nonBlocking);
-#else
-    fcntl(Fd, F_SETFL, fcntl(Fd, F_GETFL, 0) | O_NONBLOCK);
+    net::setNonBlocking(Fd);
 #ifdef SO_NOSIGPIPE
     setsockopt(Fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
-#endif
 #endif
     setsockopt(Fd, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&on), sizeof(on));
 }

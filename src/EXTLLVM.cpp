@@ -99,7 +99,6 @@
 #include <AudioDevice.h>
 #include <EXTLLVM.h>
 #include <ExtemporeVersion.h>
-#include <ext/NetUtil.h>
 #include <ext/UdpSocket.h>
 #include <EXTClosureAddressTable.h>
 #include <EXTThread.h>
@@ -209,7 +208,7 @@ EXPORT char* extitoa(int64_t val) {
 }
 
 EXPORT void llvm_send_udp(char* host, int port, void* message, int message_length) {
-    const uint32_t resolved = extemp::net_util::resolve_ipv4(host);
+    const uint32_t resolved = extemp::net::resolveIpv4(host);
     if (!resolved) {
         extemp::log::error(extemp::log::osc, "could not resolve host name");
         return;
@@ -224,16 +223,16 @@ EXPORT void llvm_send_udp(char* host, int port, void* message, int message_lengt
     extemp::UdpSocket sock;
     if (!sock.open()) {
         extemp::log::error(extemp::log::osc, "could not open UDP socket: {}",
-                           extemp::UdpSocket::errorText(extemp::UdpSocket::lastError()));
+                           extemp::net::errorText(extemp::net::lastError()));
         return;
     }
     if (sock.sendTo(message, size_t(message_length), sa) < 0) {
-        const int err = extemp::UdpSocket::lastError();
-        if (extemp::UdpSocket::messageTooBig(err)) {
+        const int err = extemp::net::lastError();
+        if (extemp::net::messageTooBig(err)) {
             extemp::log::error(extemp::log::osc, "message too large: UDP messages are 8k at most");
         } else {
             extemp::log::error(extemp::log::osc, "problem sending message: {}",
-                               extemp::UdpSocket::errorText(err));
+                               extemp::net::errorText(err));
         }
     }
 }
