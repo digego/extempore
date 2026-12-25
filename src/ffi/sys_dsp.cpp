@@ -46,16 +46,16 @@ namespace extemp::ffi {
 namespace {
 
 pointer setDSPClosure(s7_scheme* Scheme, pointer Args) {
-    AudioDevice::I()->setDSPClosure(cptr_value(pair_car(Args)));
+    AudioDevice::I()->setDSPClosure(argCptr(Scheme, Args, 1));
     return s7_t(Scheme);
 }
 
 pointer setDSPMTClosure(s7_scheme* Scheme, pointer Args) {
     // The index selects one of a fixed number of realtime worker slots; a
     // Scheme integer must never index past the table.
-    const int64_t index = ivalue(pair_cadr(Args));
+    const int64_t index = argInt(Scheme, Args, 2);
     if (index < 0 || index >= int64_t(AudioDevice::MAX_RT_AUDIO_THREADS) ||
-        !AudioDevice::I()->setDSPMTClosure(cptr_value(pair_car(Args)), int(index))) {
+        !AudioDevice::I()->setDSPMTClosure(argCptr(Scheme, Args, 1), int(index))) {
         throw std::runtime_error("thread index " + std::to_string(index) + " is outside 0.." +
                                  std::to_string(AudioDevice::MAX_RT_AUDIO_THREADS - 1));
     }
@@ -63,20 +63,20 @@ pointer setDSPMTClosure(s7_scheme* Scheme, pointer Args) {
 }
 
 pointer setDSPWrapper(s7_scheme* Scheme, pointer Args) {
-    AudioDevice::I()->setDSPWrapper(dsp_f_ptr(cptr_value(pair_car(Args))));
+    AudioDevice::I()->setDSPWrapper(dsp_f_ptr(argCptr(Scheme, Args, 1)));
     return s7_t(Scheme);
 }
 
 pointer setDSPMTWrapper(s7_scheme* Scheme, pointer Args) {
-    AudioDevice::I()->setDSPMTWrapper(dsp_f_ptr_sum(cptr_value(pair_car(Args))),
-                                      dsp_f_ptr(cptr_value(pair_cadr(Args))));
+    AudioDevice::I()->setDSPMTWrapper(dsp_f_ptr_sum(argCptr(Scheme, Args, 1)),
+                                      dsp_f_ptr(argCptr(Scheme, Args, 2)));
     return s7_t(Scheme);
 }
 
 pointer initMTAudio(s7_scheme* Scheme, pointer Args) {
     const bool zerolatency = (pair_cadr(Args) == s7_t(Scheme));
     std::string reason;
-    if (!AudioDevice::I()->initMTAudio(int(ivalue(pair_car(Args))), zerolatency, reason)) {
+    if (!AudioDevice::I()->initMTAudio(int(argInt(Scheme, Args, 1)), zerolatency, reason)) {
         throw std::runtime_error(reason);
     }
     return s7_t(Scheme);

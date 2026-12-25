@@ -41,6 +41,8 @@
 (xtmtest-result (ffi-raises? (lambda () (string-hash 42))) #t "type-string-hash")
 (xtmtest-result (ffi-raises? (lambda () (regex:match? "abc" 42))) #t "type-regex-match")
 (xtmtest-result (ffi-raises? (lambda () (random-int "not-a-number"))) #t "type-random-int")
+(xtmtest-result (ffi-raises? (lambda () (sys:set-dsp-closure 5))) #t "type-set-dsp-closure")
+(xtmtest-result (ffi-raises? (lambda () (sys:init-mt-audio "a" #f))) #t "type-init-mt-audio")
 
 ;; the error names the primitive, not "#<foreign>"
 (xtmtest-result (*s7-catch* #t
