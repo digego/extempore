@@ -271,7 +271,7 @@ fun if you load & manipulate your own samples.
 :::note
 
 Note: Extempore actually ships with a bunch of piano samples in
-`assets/samples/piano/`, which are loaded by default as part of the
+`assets/samples/salamander-piano/`, which are loaded by default as part of the
 sharedsystem. But this example is instructive if you want to load some other
 samples.
 
