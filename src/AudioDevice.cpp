@@ -107,6 +107,15 @@ inline float audio_sanity(float x) {
     return 0.0f;
 }
 
+// The input sample a DSP function is given for output channel K, besides the
+// whole frame: the channel which matches, or the only one there is, or silence.
+inline float input_sample(const float* Frame, uint64_t K) {
+    if (extemp::univ::IN_CHANNELS == extemp::univ::CHANNELS) {
+        return Frame[K];
+    }
+    return extemp::univ::IN_CHANNELS == 1 ? Frame[0] : 0.0f;
+}
+
 }  // namespace
 
 namespace extemp {
@@ -204,24 +213,11 @@ void* audioCallbackMT(void* Args) {
             for (unsigned k = 0; k < univ::IN_CHANNELS; k++) {
                 indata[k] = inbuf[iin + k];
             }
-            if (univ::IN_CHANNELS == univ::CHANNELS) {
-                for (uint64_t k = 0; k < univ::CHANNELS; k++) {
-                    outbuf[iout + k] = audio_sanity(cache_wrapper(
-                        zone, (void*)closure, inbuf[iin + k], (i + LTIME), k, indata.data()));
-                    extemp::zones::llvm_zone_reset(zone);
-                }
-            } else if (univ::IN_CHANNELS == 1) {
-                for (uint64_t k = 0; k < univ::CHANNELS; k++) {
-                    outbuf[iout + k] = audio_sanity(cache_wrapper(zone, (void*)closure, inbuf[iin],
-                                                                  (i + LTIME), k, indata.data()));
-                    extemp::zones::llvm_zone_reset(zone);
-                }
-            } else {
-                for (uint64_t k = 0; k < univ::CHANNELS; k++) {
-                    outbuf[iout + k] = audio_sanity(
-                        cache_wrapper(zone, (void*)closure, 0.0, (i + LTIME), k, indata.data()));
-                    extemp::zones::llvm_zone_reset(zone);
-                }
+            for (uint64_t k = 0; k < univ::CHANNELS; k++) {
+                outbuf[iout + k] =
+                    audio_sanity(cache_wrapper(zone, (void*)closure, input_sample(indata.data(), k),
+                                               (i + LTIME), k, indata.data()));
+                extemp::zones::llvm_zone_reset(zone);
             }
         }
         sMtWorkComplete.release(1);
@@ -263,44 +259,14 @@ void AudioDevice::renderFrames(const float* InputBuffer, float* OutputBuffer,
         auto closure = *((SAMPLE(**)(SAMPLE, uint64_t, uint64_t, SAMPLE*))cache_closure);
         llvm_zone_t* zone = extemp::zones::llvm_peek_zone_stack();
         auto dat(OutputBuffer);
-        auto in(InputBuffer);
         uint64_t time(univ::DEVICE_TIME);
-        if (!univ::IN_CHANNELS) [[likely]] {
-            const float dummy(0.0);
-            for (uint64_t i = 0; i < FramesPerBuffer; ++i, ++time) {
-                for (uint64_t k = 0; k < univ::CHANNELS; ++k) {
-                    *(dat++) = audio_sanity(float(cache_wrapper(
-                        zone, reinterpret_cast<void*>(closure), 0.0, time, k, &dummy)));
-                    extemp::zones::llvm_zone_reset(zone);
-                }
-            }
-        } else if (univ::IN_CHANNELS == univ::CHANNELS) {
-            for (uint64_t i = 0; i < FramesPerBuffer; ++i, ++time) {
-                auto indata(in);
-                for (uint64_t k = 0; k < univ::CHANNELS; ++k) {
-                    *(dat++) = audio_sanity(float(cache_wrapper(
-                        zone, reinterpret_cast<void*>(closure), *(in++), time, k, indata)));
-                    extemp::zones::llvm_zone_reset(zone);
-                }
-            }
-        } else if (univ::IN_CHANNELS == 1) {
-            for (uint64_t i = 0; i < FramesPerBuffer; ++i, ++time) {
-                for (uint64_t k = 0; k < univ::CHANNELS; k++) {
-                    *(dat++) = audio_sanity(float(
-                        cache_wrapper(zone, reinterpret_cast<void*>(closure), *in, time, k, in)));
-                    extemp::zones::llvm_zone_reset(zone);
-                }
-                ++in;
-            }
-        } else {  // for when in channels & out channels don't match
-            auto indata(in);
-            for (uint64_t i = 0; i < FramesPerBuffer; ++i, ++time) {
-                for (uint64_t k = 0; k < univ::CHANNELS; ++k) {
-                    *(dat++) = audio_sanity(
-                        float(cache_wrapper(zone, reinterpret_cast<void*>(closure), 0.0, time, k,
-                                            &indata[i * univ::IN_CHANNELS])));
-                    extemp::zones::llvm_zone_reset(zone);
-                }
+        const float silence = 0.0f;
+        for (uint64_t i = 0; i < FramesPerBuffer; ++i, ++time) {
+            const float* frame = univ::IN_CHANNELS ? InputBuffer + i * univ::IN_CHANNELS : &silence;
+            for (uint64_t k = 0; k < univ::CHANNELS; ++k) {
+                *(dat++) = audio_sanity(cache_wrapper(zone, reinterpret_cast<void*>(closure),
+                                                      input_sample(frame, k), time, k, frame));
+                extemp::zones::llvm_zone_reset(zone);
             }
         }
         return;

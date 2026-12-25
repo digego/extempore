@@ -119,7 +119,6 @@ class SchemeProcess {
     std::string m_loadPath;
     std::string m_name;
     uint16_t m_serverPort;
-    bool m_banner;
     std::string m_initExpr;
     // Set once by the task thread after the runtime libs finish loading and
     // the startup tasks are queued, so a request queued after it runs after
@@ -156,7 +155,6 @@ class SchemeProcess {
     // Guarded by m_guardMutex.
     bool m_busy = true;
 
-    static const char* sm_banner;
     static thread_local SchemeProcess* sm_current;
     static std::atomic<bool> sm_allowRemote;
     // Every live process, for the hang report (which can't take a lock) and
@@ -212,7 +210,7 @@ class SchemeProcess {
 
   public:
     SchemeProcess(const std::string& LoadPath, const std::string& Name, int ServerPort = 7010,
-                  bool Banner = false, const std::string& InitExpr = std::string());
+                  const std::string& InitExpr = std::string());
     // Stops and joins the task and server threads, then tears down the
     // interpreter. The primary/utility processes live for the whole run; this
     // is for processes created (and possibly abandoned) by ipc:new.

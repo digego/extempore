@@ -690,7 +690,7 @@ EXPORT int extempore_init(int argc, char** argv) {
     if (!session) {
         // every subcommand: a single process, no servers, no utility process
         auto* primary = new extemp::SchemeProcess(extemp::univ::SHARE_DIR, primary_name,
-                                                  primary_port, false, settings.initexpr);
+                                                  primary_port, settings.initexpr);
         extemp::AudioDevice::startFileDriver();
         if (settings.exit_when_done) {
             std::thread([] {
@@ -704,15 +704,14 @@ EXPORT int extempore_init(int argc, char** argv) {
     }
 
     // a session: utility + primary processes with server threads
-    auto* utility =
-        new extemp::SchemeProcess(extemp::univ::SHARE_DIR, utility_name, utility_port, false);
+    auto* utility = new extemp::SchemeProcess(extemp::univ::SHARE_DIR, utility_name, utility_port);
     if (!utility->start()) {
         extemp::log::error("the utility process failed to start");
         extemp::log::flush();
         exit(1);
     }
     auto* primary = new extemp::SchemeProcess(extemp::univ::SHARE_DIR, primary_name, primary_port,
-                                              false, settings.initexpr);
+                                              settings.initexpr);
 
     // The default port being taken (usually by another extempore) costs only
     // the nREPL server; a port asked for by name is worth stopping for, and so

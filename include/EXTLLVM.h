@@ -55,12 +55,6 @@ struct llvm_callback_struct_ {
     llvm_zone_t* zone;
 };
 
-///////////////////////////////////////////////////
-// this added for dogdy continuations support
-/* ucontext_t* llvm_make_ucontext(); */
-/* ucontext_t* llvm_scheme_process_ucontext(); */
-///////////////////////////////////////////////////
-
 namespace llvm {
 
 class Module;

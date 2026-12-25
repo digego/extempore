@@ -96,27 +96,10 @@ std::atomic<uint64_t> SchemeProcess::sm_pushes{0};
 std::mutex SchemeProcess::sm_idleMutex;
 std::condition_variable SchemeProcess::sm_idleCond;
 uint64_t SchemeProcess::sm_idleEvents = 0;
-const char* SchemeProcess::sm_banner = "\n"
-                                       "##########################################\n"
-                                       "##                                      ##\n"
-                                       "##               EXTEMPORE              ##\n"
-                                       "##                                      ##\n"
-                                       "##    (c) Andrew Sorensen, Ben Swift    ##\n"
-                                       "##                                      ##\n"
-                                       "##           ben@benswift.me            ##\n"
-                                       "##                                      ##\n"
-                                       "##########################################\n"
-                                       "     ################################\n"
-                                       "          ######################\n"
-                                       "               ############\n"
-                                       "                    ##\n\n"
-                                       "              " EXTEMPORE_VERSION "\n\n";
-
 SchemeProcess::SchemeProcess(const std::string& LoadPath, const std::string& Name, int ServerPort,
-                             bool Banner, const std::string& InitExpr)
-    : m_loadPath(LoadPath), m_name(Name), m_serverPort(ServerPort), m_banner(Banner),
-      m_initExpr(InitExpr), m_libsLoaded(false), m_running(true),
-      m_threadTask(&taskTrampoline, this, "SP_task"),
+                             const std::string& InitExpr)
+    : m_loadPath(LoadPath), m_name(Name), m_serverPort(ServerPort), m_initExpr(InitExpr),
+      m_libsLoaded(false), m_running(true), m_threadTask(&taskTrampoline, this, "SP_task"),
       m_threadServer(&serverTrampoline, this, "SP_server") {
     if (m_loadPath.empty() || m_loadPath.back() != '/') {
         m_loadPath.push_back('/');
@@ -462,16 +445,6 @@ void SchemeProcess::evalForClient(const SchemeTask& Task) {
     std::string answer = "error";
     if (!m_scheme->retcode) [[likely]] {
         std::stringstream ss;
-        if (m_banner) {
-            uint64_t time(univ::TIME);
-            const auto hours(time / univ::HOUR());
-            time -= hours * univ::HOUR();
-            const auto minutes(time / univ::MINUTE());
-            time -= minutes * univ::MINUTE();
-            const auto seconds(time / univ::SECOND());
-            ss << std::format("\n[extempore {:02}:{:02}:{:02}]: ", hours % 100, minutes % 60,
-                              seconds % 60);
-        }
         univ::printSchemeCell(m_scheme->sc, ss, m_scheme->value);
         answer = ss.str();
     }
@@ -779,19 +752,7 @@ void* SchemeProcess::serverImpl() {
                 log::info(log::server, "Accepted a connection to the {} process", m_name);
                 clients.push_back({sock, std::string()});
                 std::string outString;
-                if (m_banner) {
-                    outString += sm_banner;
-                    uint64_t time(univ::TIME);
-                    const auto hours(time / univ::HOUR());
-                    time -= hours * univ::HOUR();
-                    const auto minutes(time / univ::MINUTE());
-                    time -= minutes * univ::MINUTE();
-                    const auto seconds(time / univ::SECOND());
-                    outString += std::format("[extempore {:02}:{:02}:{:02}]: ", hours % 100,
-                                             minutes % 60, seconds % 60);
-                } else {
-                    outString += "Welcome to extempore!";
-                }
+                outString += "Welcome to extempore!";
                 send(sock, outString.c_str(), int(outString.length() + 1), 0);
             }
         }
