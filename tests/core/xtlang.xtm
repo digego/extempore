@@ -1418,6 +1418,16 @@
 (bind-func test_uses_a_helper (lambda (x:double) (dtoi64 x)))
 (xtmtest-result (begin (test_uses_a_helper 2.5) (llvm:get-function "dtoi64")) #f)
 
+;; a function is still there when one which used it has gone (that takes effect
+;; when the next one is compiled)
+(llvm:jit-compile-ir-string "define i64 @test_used(i64 %x) { ret i64 %x }")
+(llvm:jit-compile-ir-string "declare i64 @test_used(i64)
+define i64 @test_user(i64 %x) { %y = call i64 @test_used(i64 %x) ret i64 %y }")
+(llvm:erase-function "test_user")
+(llvm:jit-compile-ir-string "define i64 @test_next(i64 %x) { ret i64 %x }")
+(xtmtest-result (map (lambda (name) (if (llvm:get-function name) #t #f)) '("test_used" "test_user")) '(#t #f)
+                "a-function-outlives-its-user")
+
 ;; sys_slurp_file reads a file to its last byte, and puts a zero after that
 (bind-func test_sys_slurp_file
   (lambda ()

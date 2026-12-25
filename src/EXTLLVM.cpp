@@ -650,17 +650,24 @@ std::unordered_map<std::string, TrackedModule*> sSymbolOwner;
 std::unordered_map<std::string, int> sImportRefs;  // live modules importing a symbol
 std::vector<std::string> sPendingErase;
 GraceReaper* sGraceReaper = nullptr;
-// Name -> global in a metadata module, for getGlobalValue()/getFunction().
+// Name -> global in a metadata module, for getGlobalValue()/getFunction(): its
+// definition, rather than its declaration in a module which uses it.
 std::unordered_map<std::string, const llvm::GlobalValue*> sGlobalMap;
 
 void indexMetadataModule(llvm::Module* Module) {
+    const auto add = [](const llvm::GlobalValue& Value) {
+        const auto [entry, added] = sGlobalMap.try_emplace(Value.getName().str(), &Value);
+        if (!added && !Value.isDeclaration()) {
+            entry->second = &Value;
+        }
+    };
     for (const auto& function : Module->functions()) {
         if (!function.hasLocalLinkage()) {  // as bitcode.ll's helpers have
-            sGlobalMap[function.getName().str()] = &function;
+            add(function);
         }
     }
     for (const auto& global : Module->globals()) {
-        sGlobalMap[global.getName().str()] = &global;
+        add(global);
     }
     Ms.push_back(Module);
 }
