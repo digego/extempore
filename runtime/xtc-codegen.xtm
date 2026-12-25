@@ -3011,6 +3011,25 @@
               "(" (string-join (map (lambda (val) (string-append typestr " " (car val))) vals) ", ") ")\n" os)
         (xtc:codegen:strip-space os)))))
 
+;; Emit to OS what an integer division divides by for VAL, an integer or a vector
+;; of them, and return its name. Zero would end the process on x86, so it becomes
+;; the lowest number of the type: x / 0 is 0 and x % 0 is x, as on ARM (unless x
+;; is the lowest number itself).
+(define xtc:codegen:divisor
+  (lambda (val os)
+    (let* ((type (cadr val))
+           (vector? (xtc:codegen:vector? type))
+           (ir (xtc:codegen:ir-type type))
+           (element (if vector? (xtc:codegen:ir-type (caddr type)) ir)) ;; "i64"
+           (lowest (number->string (ash -1 (- (string->number (substring element 1)) 1))))
+           (zero (xtc:codegen:ssa-temp "zero" (if vector? (list (car type) (cadr type) *xtc:codegen:i1*) *xtc:codegen:i1*)))
+           (zero-type (xtc:codegen:ir-type (cadr (xtc:codegen:ssa-temp)))))
+      (emit zero " = icmp eq " ir " " (car val) ", zeroinitializer\n" os)
+      (emit (xtc:codegen:ssa-temp "divisor" type) " = select " zero-type " " zero ", "
+            ir " " (if vector? (string-append "splat (" element " " lowest ")") lowest) ", "
+            ir " " (car val) "\n" os)
+      (car (xtc:codegen:ssa-temp)))))
+
 (define xtc:codegen:compiler:math
   (let ((fops '("fadd" "fsub" "fmul" "fdiv" "frem"))
         (iops '("add" "sub" "mul" "sdiv" "srem")))
@@ -3018,10 +3037,15 @@
       (let* ((os (xtc:emit:new-buffer))
              (vals (xtc:codegen:compiler:operands (cdr ast) types hint os))
              (type (xtc:codegen:operands-type vals ast))
-             (element (if (xtc:codegen:vector? type) (caddr type) type)))
+             (integer? (xtc:codegen:fixed-point? (if (xtc:codegen:vector? type) (caddr type) type)))
+             (bval (if (and integer?
+                            (memq (car ast) '(/ %))
+                            (or (not (number? (caddr ast))) (zero? (caddr ast))))
+                       (xtc:codegen:divisor (cadr vals) os)
+                       (car (cadr vals)))))
         (emit (xtc:codegen:ssa-temp "val" type) " = "
-              (list-ref (if (xtc:codegen:fixed-point? element) iops fops) v)
-              " " (xtc:codegen:ir-type type) " " (car (car vals)) ", " (car (cadr vals)) "\n" os)
+              (list-ref (if integer? iops fops) v)
+              " " (xtc:codegen:ir-type type) " " (car (car vals)) ", " bval "\n" os)
         (xtc:codegen:strip-space os)))))
 
 (define xtc:codegen:compiler:bitwise

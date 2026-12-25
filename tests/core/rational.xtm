@@ -142,3 +142,10 @@
   (lambda ()
     (= (rtoi64 (Rat 9 3)) 3)))
 (xtmtest-result (test_rtoi64) 1)
+
+;; by zero there is no result, but the process goes on
+(bind-func test_by_zero
+  (lambda (n:i64)
+    (let ((q (/ (Rat 5 2) (Rat n 1))) (r (% (Rat 5 2) (Rat n 1))))
+      (+ (tref q 1) (tref r 1)))))
+(xtmtest-result (test_by_zero 0) 0)

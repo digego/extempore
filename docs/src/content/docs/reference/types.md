@@ -55,6 +55,7 @@ A couple of gotchas:
   be read as an `i32`.
 - there is no `char` type, only `i8`. In xtlang, strings are null-terminated
   char arrays/pointers with the signature `i8*`.
+- dividing an integer by zero gives `0`, and the remainder `(% x 0)` is `x`.
 
 ### Floats {#floats}
 

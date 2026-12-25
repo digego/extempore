@@ -58,6 +58,22 @@
     (* a 5)))
 (xtmtest-result (int-literal-test 6) 30)
 
+;; an integer can be divided by zero, on every platform
+(bind-func my-test-divide (lambda (x:i64 y:i64) (+ (* 100 (/ x y)) (% x y))))
+(xtmtest-result (my-test-divide 17 5) 302)
+(xtmtest-result (my-test-divide 17 0) 17)
+(xtmtest-result (my-test-divide -17 0) -17)
+(bind-func my-test-divide-by-0 (lambda (x:i64) (+ 5 (/ x 0) (% x 0))))
+(xtmtest-result (my-test-divide-by-0 17) 22)
+(bind-func my-test-divide-vector
+  (lambda (x:i8 y:i8)
+    (let ((a:/4,i32/* (alloc)) (b:/4,i32/* (alloc)) (c:/4,i32/* (alloc)))
+      (vfill! a 10 11 12 13)
+      (vfill! b 0 2 0 5)
+      (pset! c 0 (+ (/ a b) (% a b)))
+      (+ (* 10000 (convert (vref c 0))) (* 100 (convert (vref c 1))) (convert (vref c 3)) (convert (/ x y))))))
+(xtmtest-result (my-test-divide-vector 5 0) 100605)
+
 ;; float literals default to doubles
 (bind-func float-literal-test
   (lambda (a)

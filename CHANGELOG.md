@@ -50,6 +50,10 @@ the byte with that number in hex, which is written `\x41;`. In a function which
 a second process (`ipc:new`, or the utility one) compiled, a string could be one
 from the first process's code.
 
+Dividing an integer by zero gives `0`, and the remainder `(% x 0)` is `x`, on
+every platform. On x86 it ended the process, as did the remainder of a rational
+by zero.
+
 A number too big for its type is an error: `(let ((x:i8 300)) x)` was 44. So is
 a complex number for a `bind-val` of a `float` or a `double`, which was 0. And a
 literal can come first in a comparison or a bitwise operation of any type:
