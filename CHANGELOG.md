@@ -65,8 +65,10 @@ function with a type variable inside an argument's type, such as the `[!b,!a]*`
 of a `map`.
 
 Overloads of a generic function can differ only in a generic type's parameters
-or in whether an argument is a pointer, where the second replaced the first. And
-`constrain-genericfunc` works: it ended in an error, and changed nothing.
+or in whether an argument is a pointer, where the second replaced the first, and
+a number is never taken for a pointer: `(f 3)` didn't compile if `f` had
+overloads for `!a` and `!a*`. And `constrain-genericfunc` works: it ended in an
+error, and changed nothing.
 
 A `tref`, `aref` or `vref` of something which isn't a tuple, an array or a
 vector, and a `tset!` whose index is a variable, say what is wrong, where they

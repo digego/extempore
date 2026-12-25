@@ -172,6 +172,12 @@
 (bind-func gvoice_test (lambda () (gvoice (GVoice 1.0 2 3))))
 (xtmtest-result (gvoice_test) 6)
 
+;; a number can't be a pointer
+(bind-func gnumber:[i64,!a]* (lambda (x) 1))
+(bind-func gnumber:[i64,!a*]* (lambda (x) 2))
+(bind-func gnumber_test (lambda () (let ((p:i64* (salloc))) (+ (* 100 (gnumber 3)) (* 10 (gnumber 3.0)) (gnumber p)))))
+(xtmtest-result (gnumber_test) 112)
+
 ;; constrain-genericfunc leaves only the types it's given
 (bind-func gconstrain:[!a,!a]* (lambda (x) (* x x)))
 (constrain-genericfunc gconstrain [i64,i64]* [double,double]*)

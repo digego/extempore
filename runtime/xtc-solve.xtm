@@ -432,10 +432,10 @@
                           (let ((class (cdr datum)))
                             (or (not class)
                                 (cond ((number? pcode) (and (member pcode class) #t))
-                                      ((symbol? pcode)
+                                      ((symbol? pcode) ; !a, but not !a*
                                        (let ((s (symbol->string pcode)))
-                                         (and (> (string-length s) 0)
-                                              (char=? (string-ref s 0) #\!))))
+                                         (and (char=? (string-ref s 0) #\!)
+                                              (not (char=? (string-ref s (- (string-length s) 1)) #\*)))))
                                       (else #f)))))))
            (r (cl:remove
                #f
