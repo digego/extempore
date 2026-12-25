@@ -58,7 +58,7 @@ struct FFIEntry {
 };
 
 // Call Body, and raise what it throws as a Scheme error which names it.
-pointer callPrimitive(s7_scheme* sc, pointer Args, foreign_func Body, const char* Name);
+pointer callPrimitive(s7_scheme* sc, pointer Args, s7_function Body, const char* Name);
 
 // An FFIEntry for FN, with a function of its own for s7 to call.
 #define FFI_DEF(NAME, FN, REQUIRED, OPTIONAL, REST)                                                \
@@ -88,8 +88,8 @@ std::span<const FFIEntry> utilityDefs();
 // the list is built from its end: s7_reverse reads a whole list while it
 // allocates another, and leaves its caller to protect the one it reads.
 template <std::ranges::bidirectional_range Range, class Fn>
-pointer makeList(scheme* Scheme, const Range& Items, Fn Make) {
-    pointer list = Scheme->NIL;
+pointer makeList(s7_scheme* Scheme, const Range& Items, Fn Make) {
+    pointer list = s7_nil(Scheme);
     for (const auto& item : std::views::reverse(Items)) {
         list = cons(Scheme, Make(item), list);
     }
@@ -99,16 +99,16 @@ pointer makeList(scheme* Scheme, const Range& Items, Fn Make) {
 // Write Text to s7's current output port: stdout by default, a string port
 // inside with-output-to-string, and during an nREPL eval a port that copies it
 // to the client as well as the console.
-inline void schemeWrite(scheme* Scheme, std::string_view Text) {
-    s7_scheme* sc = Scheme->sc;
-    s7_display(sc, s7_make_string_with_length(sc, Text.data(), s7_int(Text.size())),
-               s7_current_output_port(sc));
+inline void schemeWrite(s7_scheme* Scheme, std::string_view Text) {
+    s7_display(Scheme, s7_make_string_with_length(Scheme, Text.data(), s7_int(Text.size())),
+               s7_current_output_port(Scheme));
     std::fflush(stdout);
 }
 
 // Switch the text colour of what is written to the current output port: what
 // the user's code prints, which is coloured when stdout is.
-inline void schemeWriteColor(scheme* Scheme, bool Bold, unsigned Foreground, unsigned Background) {
+inline void schemeWriteColor(s7_scheme* Scheme, bool Bold, unsigned Foreground,
+                             unsigned Background) {
     const std::string code = log::colour_code(stdout, Bold, Foreground, Background);
     if (!code.empty()) {
         schemeWrite(Scheme, code);

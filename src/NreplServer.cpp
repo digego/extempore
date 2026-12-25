@@ -192,7 +192,7 @@ struct Running {
     std::uint64_t serial;
     std::string session;
     std::string id;
-    scheme* sc;
+    Interpreter* sc;
 };
 
 // A request which is waiting its turn on its process's task queue.
@@ -995,7 +995,7 @@ void teeChar(s7_scheme* /*S7*/, uint8_t C, s7_pointer /*Port*/) {
     }
 }
 
-s7_pointer teePort(scheme* Scheme) {
+s7_pointer teePort(Interpreter* Scheme) {
     if (!Scheme->nrepl_port) {
         Scheme->nrepl_port = s7_open_output_function(Scheme->sc, teeChar);
         s7_gc_protect(Scheme->sc, Scheme->nrepl_port);
@@ -1007,11 +1007,10 @@ s7_pointer teePort(scheme* Scheme) {
 // is running: keys are strings, values as fromScheme takes them. A response
 // whose status includes done is the request's last (completions go out with
 // their done, as proof expects).
-pointer nreplSend(scheme* Scheme, pointer Args) {
+pointer nreplSend(s7_scheme* Scheme, pointer Args) {
     if (!t_request) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
-    s7_scheme* s7 = Scheme->sc;
     Dict response;
     for (pointer p = Args; s7_is_pair(p) && s7_is_pair(s7_cdr(p)); p = s7_cddr(p)) {
         s7_pointer key = s7_car(p);
@@ -1019,20 +1018,20 @@ pointer nreplSend(scheme* Scheme, pointer Args) {
                            : s7_is_symbol(key) ? s7_symbol_name(key)
                                                : nullptr;
         if (name) {
-            response.insert_or_assign(name, fromScheme(s7, s7_cadr(p)));
+            response.insert_or_assign(name, fromScheme(Scheme, s7_cadr(p)));
         }
     }
     t_request->reply(std::move(response));
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
 // (nrepl:logged-error): the first error logged so far by the eval which is
 // running, without the level it was logged at, or #f if there is none. An
 // eval which logs an error has failed, to an editor and to `extempore send`,
 // though it returns a value.
-pointer nreplLoggedError(scheme* Scheme, pointer /*Args*/) {
+pointer nreplLoggedError(s7_scheme* Scheme, pointer /*Args*/) {
     if (!t_request || !t_request->loggedError) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     return mk_string(Scheme, t_request->loggedError->c_str());
 }
@@ -1094,7 +1093,7 @@ RequestSetAside::~RequestSetAside() {
     t_request = m_request;
 }
 
-void runRequest(scheme* Scheme, Request* Req, std::uint64_t MaxDuration) {
+void runRequest(Interpreter* Scheme, Request* Req, std::uint64_t MaxDuration) {
     std::unique_ptr<Request> req(Req);
     s7_scheme* s7 = Scheme->sc;
     if (!s_server->setRunning(req->process,
@@ -1106,7 +1105,7 @@ void runRequest(scheme* Scheme, Request* Req, std::uint64_t MaxDuration) {
     }
     t_request = req.get();
     const log::ScopedForward forward(forwardLog, req.get());
-    Scheme->stop_reason = scheme::StopReason::None;
+    Scheme->stop_reason = Interpreter::StopReason::None;
     Scheme->running_serial = req->serial;
 
     s7_pointer previous = s7_current_output_port(s7);
@@ -1127,12 +1126,12 @@ void runRequest(scheme* Scheme, Request* Req, std::uint64_t MaxDuration) {
     s_server->clearRunning(req->process);
     // s7 abandons a stopped evaluation where it stands, so nrepl:handle never
     // gets to say how the eval ended: nrepl:stopped does.
-    const scheme::StopReason stopped = Scheme->stop_reason;
-    if (stopped != scheme::StopReason::None) {
+    const Interpreter::StopReason stopped = Scheme->stop_reason;
+    if (stopped != Interpreter::StopReason::None) {
         s7_pointer hook = s7_name_to_value(s7, "nrepl:stopped");
         if (s7_is_procedure(hook)) {
             const char* reason =
-                stopped == scheme::StopReason::Interrupted ? "interrupted" : "time-limit";
+                stopped == Interpreter::StopReason::Interrupted ? "interrupted" : "time-limit";
             s7_pointer args = s7_list(s7, 1, s7_make_string(s7, reason));
             const s7_int loc = s7_gc_protect(s7, args);
             scheme_call(Scheme, hook, args, univ::TIME, MaxDuration);
@@ -1140,15 +1139,15 @@ void runRequest(scheme* Scheme, Request* Req, std::uint64_t MaxDuration) {
         }
     }
     switch (stopped) {
-    case scheme::StopReason::Interrupted:
+    case Interpreter::StopReason::Interrupted:
         req->reply(Dict{{"status", Value(statuses({"interrupted"}))}});
         break;
-    case scheme::StopReason::TimeLimit:
+    case Interpreter::StopReason::TimeLimit:
         req->reply(Dict{{"ex", Value("time-limit")},
                         {"root-ex", Value("time-limit")},
                         {"status", Value(statuses({"eval-error"}))}});
         break;
-    case scheme::StopReason::None:
+    case Interpreter::StopReason::None:
         if (failed) {
             req->reply(Dict{{"err", Value("nREPL: the request failed inside extempore; "
                                           "see its console\n")},

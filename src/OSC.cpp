@@ -104,12 +104,12 @@ uint32_t unswap32i(uint32_t a) {
 
 namespace extemp {
 
-std::map<scheme*, OSC*> OSC::SCHEME_MAP;
+std::map<SchemeProcess*, OSC*> OSC::SCHEME_MAP;
 std::mutex OSC::SCHEME_MAP_MUTEX;
 
-OSC* OSC::I(scheme* _sc) {
+OSC* OSC::I(SchemeProcess* Process) {
     const std::lock_guard<std::mutex> lock(SCHEME_MAP_MUTEX);
-    const auto entry = SCHEME_MAP.find(_sc);
+    const auto entry = SCHEME_MAP.find(Process);
     return entry == SCHEME_MAP.end() ? nullptr : entry->second;
 }
 
@@ -117,8 +117,8 @@ namespace {
 
 // The primitives go through this: the exception becomes a Scheme error the
 // user can catch.
-OSC* osc_for_scheme(scheme* _sc) {
-    OSC* osc = OSC::I(_sc);
+OSC* current_osc() {
+    OSC* osc = OSC::I(SchemeProcess::I());
     if (!osc) {
         throw std::runtime_error("no OSC server for this interpreter "
                                  "-- call (io:osc:start-server ...) first");
@@ -299,7 +299,7 @@ OSC::OSC() : scheme_real_type('f'), threadOSC(&osc_mesg_callback, this, "OSC"), 
 // Encode one Scheme argument list into `out`, appending a type tag per value.
 // The writer grows as it goes, so the size of the arguments is bounded by what
 // the datagram can carry, not by a fixed scratch buffer.
-void OSC::processArgs(pointer arg, osc::Writer& out, std::string& typetags, scheme* _sc,
+void OSC::processArgs(pointer arg, osc::Writer& out, std::string& typetags, s7_scheme* _sc,
                       char realType) {
     const int items = list_length(_sc, arg);
     for (int i = 0; i < items; ++i) {
@@ -332,17 +332,14 @@ void OSC::processArgs(pointer arg, osc::Writer& out, std::string& typetags, sche
 void OSC::sendOSC(TaskI* task) {
     // This runs on the scheduler thread, so the message goes back to the
     // interpreter's thread to be freed.
-    const auto release = [](SchemeObj* Message) {
-        Message->getScheme()->m_process->release(Message);
-    };
+    const auto release = [](SchemeObj* Message) { Message->getProcess()->release(Message); };
     const std::unique_ptr<SchemeObj, decltype(release)> held(
         static_cast<Task<SchemeObj*>*>(task)->getArg(), release);
     pointer args = held->getValue();
-    scheme* _sc = held->getScheme();
 
     // Nor is it a primitive, so a missing server has to be reported rather than
     // thrown.
-    OSC* osc = OSC::I(_sc);
+    OSC* osc = OSC::I(held->getProcess());
     if (!osc) {
         log::error(log::osc, "no OSC server for this interpreter");
         return;
@@ -354,7 +351,8 @@ void OSC::sendOSC(TaskI* task) {
 
     std::string typetags(",");
     osc::Writer argbytes;
-    processArgs(pair_cadddr(args), argbytes, typetags, _sc, osc->scheme_real_type);
+    processArgs(pair_cadddr(args), argbytes, typetags, held->getProcess()->interpreter()->sc,
+                osc->scheme_real_type);
 
     osc::Writer message;
     message.string(string_value(pair_caddr(args)));
@@ -400,23 +398,23 @@ void OSC::sendOSC(TaskI* task) {
     }
 }
 
-pointer OSC::set_real_type(scheme* _sc, pointer args) {
-    OSC* osc = osc_for_scheme(_sc);
+pointer OSC::set_real_type(s7_scheme* _sc, pointer args) {
+    OSC* osc = current_osc();
 
-    if (pair_car(args) == _sc->T) {
+    if (pair_car(args) == s7_t(_sc)) {
         osc->scheme_real_type = 'd';
     } else {
         osc->scheme_real_type = 'f';
     }
-    return _sc->T;
+    return s7_t(_sc);
 }
 
-pointer OSC::set_msg_include_netaddr(scheme* _sc, pointer args) {
-    OSC* osc = osc_for_scheme(_sc);
+pointer OSC::set_msg_include_netaddr(s7_scheme* _sc, pointer args) {
+    OSC* osc = current_osc();
     OscReceiver receiver = osc->getReceiver();
-    receiver.includeNetaddr = pair_car(args) == _sc->T;
+    receiver.includeNetaddr = pair_car(args) == s7_t(_sc);
     osc->setReceiver(std::move(receiver));
-    return _sc->T;
+    return s7_t(_sc);
 }
 
 namespace {
@@ -427,26 +425,27 @@ namespace {
 // use-after-free -- but keeping them in a registry means re-running
 // io:osc:start-server on a port reuses that server instead of stacking up
 // another socket and thread on every call.
-std::map<scheme*, std::map<int, OSC*>>& oscServers() {
-    static auto* servers = new std::map<scheme*, std::map<int, OSC*>>();
+std::map<SchemeProcess*, std::map<int, OSC*>>& oscServers() {
+    static auto* servers = new std::map<SchemeProcess*, std::map<int, OSC*>>();
     return *servers;
 }
 
 }  // namespace
 
-pointer OSC::registerScheme(scheme* _sc, pointer args) {
+pointer OSC::registerScheme(s7_scheme* _sc, pointer args) {
     const int port = int(argInt(_sc, args, 1));
     const char* name = argString(_sc, args, 2);
     if (is_pair(pair_cddr(args)) && is_string(pair_caddr(args))) {
         log::error(log::osc, "OSC servers are UDP only: \"{}\" isn't a transport",
                    string_value(pair_caddr(args)));
-        return _sc->F;
+        return s7_f(_sc);
     }
 
+    SchemeProcess* const process = SchemeProcess::I();
     OSC* osc = nullptr;
     {
         const std::lock_guard<std::mutex> lock(SCHEME_MAP_MUTEX);
-        auto& servers = oscServers()[_sc];
+        auto& servers = oscServers()[process];
         auto entry = servers.find(port);
         if (entry == servers.end()) {
             entry = servers.emplace(port, new OSC()).first;
@@ -454,15 +453,15 @@ pointer OSC::registerScheme(scheme* _sc, pointer args) {
         osc = entry->second;
         // I() answers with the most recently started server, which is the one
         // io:osc:send and the type-flag foreign functions act on.
-        SCHEME_MAP[_sc] = osc;
+        SCHEME_MAP[process] = osc;
     }
     OscReceiver receiver;
-    receiver.process = _sc->m_process;
+    receiver.process = process;
     receiver.function = name;
     receiver.includeNetaddr = osc->getReceiver().includeNetaddr;
     // should we use native callback?
-    if (pair_cddr(args) != _sc->NIL && is_cptr(pair_caddr(args))) {
-        if (pair_cdddr(args) != _sc->NIL && pair_cadddr(args) == _sc->T) {
+    if (pair_cddr(args) != s7_nil(_sc) && is_cptr(pair_caddr(args))) {
+        if (pair_cdddr(args) != s7_nil(_sc) && pair_cadddr(args) == s7_t(_sc)) {
             receiver.nativeUDP = (int (*)(char*, int))cptr_value(pair_caddr(args));
         } else {
             receiver.nativeOSC = (int (*)(char*, char*, char*, int))cptr_value(pair_caddr(args));
@@ -470,14 +469,13 @@ pointer OSC::registerScheme(scheme* _sc, pointer args) {
     }
     osc->setReceiver(std::move(receiver));
 
-    SchemeProcess* scm = _sc->m_process;
-    scm->addGlobalCptr("*io:osc:send-msg*", mk_cb(osc, OSC, sendOSC));
+    s7_define_variable(_sc, "*io:osc:send-msg*", mk_cptr(_sc, mk_cb(osc, OSC, sendOSC)));
 
     if (!osc->getSocket().isOpen()) {
         if (!osc->getSocket().bindAny(port)) {
             log::error(log::osc, "could not open OSC socket on port {}: {}", port,
                        UdpSocket::errorText(UdpSocket::lastError()));
-            return _sc->F;
+            return s7_f(_sc);
         }
         log::info(log::osc, "Starting OSC server on port {}, calling back to {}", port, name);
     } else {
@@ -488,7 +486,7 @@ pointer OSC::registerScheme(scheme* _sc, pointer args) {
         osc->getThread().start();
         osc->setStarted(true);
     }
-    return _sc->NIL;
+    return s7_nil(_sc);
 }
 }  // namespace extemp
 

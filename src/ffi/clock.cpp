@@ -42,25 +42,25 @@ namespace extemp::ffi {
 
 namespace {
 
-pointer setClockOffset(scheme* Scheme, pointer Args) {
+pointer setClockOffset(s7_scheme* Scheme, pointer Args) {
     univ::CLOCK_OFFSET = argReal(Scheme, Args, 1);
     return pair_car(Args);
 }
 
-pointer getClockOffset(scheme* Scheme, pointer Args) {
+pointer getClockOffset(s7_scheme* Scheme, pointer Args) {
     return mk_real(Scheme, univ::CLOCK_OFFSET);
 }
 
-pointer adjustClockOffset(scheme* Scheme, pointer Args) {
+pointer adjustClockOffset(s7_scheme* Scheme, pointer Args) {
     univ::CLOCK_OFFSET = argReal(Scheme, Args, 1) + univ::CLOCK_OFFSET;
     return mk_real(Scheme, univ::CLOCK_OFFSET);
 }
 
-pointer getClockTime(scheme* Scheme, pointer Args) {
+pointer getClockTime(s7_scheme* Scheme, pointer Args) {
     return mk_real(Scheme, getRealTime() + univ::CLOCK_OFFSET);
 }
 
-pointer lastSampleBlockClock(scheme* Scheme, pointer Args) {
+pointer lastSampleBlockClock(s7_scheme* Scheme, pointer Args) {
     return cons(Scheme, mk_integer(Scheme, univ::TIME),
                 mk_real(Scheme, AudioDevice::REALTIME + univ::CLOCK_OFFSET));
 }

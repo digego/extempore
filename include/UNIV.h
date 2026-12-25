@@ -56,7 +56,7 @@
 #define EXPORT extern "C"
 #endif
 
-struct scheme;
+struct s7_scheme;
 struct s7_cell;
 using pointer = struct s7_cell*;
 
@@ -152,7 +152,7 @@ extern std::vector<std::string> ATTRS;
 extern double midi2frq(double pitch);
 extern double frqRatio(double semitones);
 extern void initRand();
-extern void printSchemeCell(scheme* sc, std::stringstream& ss, pointer cell, bool = false,
+extern void printSchemeCell(s7_scheme* sc, std::stringstream& ss, pointer cell, bool = false,
                             bool = true);
 
 }  // namespace extemp::univ

@@ -66,47 +66,47 @@ bool sendExpr(const std::string& Name, std::string&& Expr) {
     return false;
 }
 
-pointer newSchemeProcess(scheme* Scheme, pointer Args) {
+pointer newSchemeProcess(s7_scheme* Scheme, pointer Args) {
     const std::string proc_name(argString(Scheme, Args, 1));
     const int port = int(argInt(Scheme, Args, 2));
     SchemeProcess* sp = new SchemeProcess(univ::SHARE_DIR, proc_name, port, false);
     // A failed start means another process holds the port.
     if (!sp->start()) {
         delete sp;
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     return pair_car(Args);
 }
 
-pointer connectToProcess(scheme* Scheme, pointer Args) {
+pointer connectToProcess(s7_scheme* Scheme, pointer Args) {
     const std::string host_name(argString(Scheme, Args, 1));
     const std::string proc_name(argString(Scheme, Args, 2));
     const int port = int(argInt(Scheme, Args, 3));
     SchemeREPL* repl = new SchemeREPL(proc_name);
     if (repl->connectToProcessAtHostname(host_name, port)) {
-        return Scheme->T;
+        return s7_t(Scheme);
     }
     delete repl;
-    return Scheme->F;
+    return s7_f(Scheme);
 }
 
-bool appendArg(scheme* Scheme, std::stringstream& Stream, pointer Value) {
+bool appendArg(s7_scheme* Scheme, std::stringstream& Stream, pointer Value) {
     Stream << ' ';
     if (is_pair(Value) || is_vector(Value) || is_symbol(Value)) {
         Stream << "'";
         univ::printSchemeCell(Scheme, Stream, Value, true);
-    } else if (Scheme->NIL == Value) {
+    } else if (s7_nil(Scheme) == Value) {
         Stream << "'()";
-    } else if (Value == Scheme->F) {
+    } else if (Value == s7_f(Scheme)) {
         Stream << "#f";
-    } else if (Value == Scheme->T) {
+    } else if (Value == s7_t(Scheme)) {
         Stream << "#t";
-    } else if (Value == Scheme->EOF_OBJ) {
+    } else if (Value == s7_eof_object(Scheme)) {
         // ignore end of file
     } else if (is_closure(Value)) {
         std::stringstream tmp;
-        pointer cargs = s7_closure_args(Scheme->sc, Value);
-        pointer cbody = s7_closure_body(Scheme->sc, Value);
+        pointer cargs = s7_closure_args(Scheme, Value);
+        pointer cbody = s7_closure_body(Scheme, Value);
         pointer code = cons(Scheme, cargs, cbody);
         univ::printSchemeCell(Scheme, tmp, code, true);
         Stream << "(lambda " << tmp.str().substr(1);
@@ -120,32 +120,34 @@ bool appendArg(scheme* Scheme, std::stringstream& Stream, pointer Value) {
     return true;
 }
 
-pointer ipcCall(scheme* Scheme, pointer Args) {
+pointer ipcCall(s7_scheme* Scheme, pointer Args) {
     const std::string name(argString(Scheme, Args, 1));
     std::stringstream ss;
     pointer sym = pair_cadr(Args);
     Args = pair_cddr(Args);
     for (; is_pair(Args); Args = pair_cdr(Args)) {
         if (!appendArg(Scheme, ss, pair_car(Args))) {
-            return Scheme->F;
+            return s7_f(Scheme);
         }
     }
-    return sendExpr(name, std::string("(") + symname(sym) + ss.str() + ')') ? Scheme->T : Scheme->F;
+    return sendExpr(name, std::string("(") + symname(sym) + ss.str() + ')') ? s7_t(Scheme)
+                                                                            : s7_f(Scheme);
 }
 
-pointer ipcDefine(scheme* Scheme, pointer Args) {
+pointer ipcDefine(s7_scheme* Scheme, pointer Args) {
     const std::string name(argString(Scheme, Args, 1));
     std::stringstream ss;
     pointer sym = pair_cadr(Args);
     if (!appendArg(Scheme, ss, pair_caddr(Args))) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
-    return sendExpr(name, std::string("(define ") + symname(sym) + ss.str() + ')') ? Scheme->T
-                                                                                   : Scheme->F;
+    return sendExpr(name, std::string("(define ") + symname(sym) + ss.str() + ')') ? s7_t(Scheme)
+                                                                                   : s7_f(Scheme);
 }
 
-pointer ipcEval(scheme* Scheme, pointer Args) {
-    return sendExpr(argString(Scheme, Args, 1), argString(Scheme, Args, 2)) ? Scheme->T : Scheme->F;
+pointer ipcEval(s7_scheme* Scheme, pointer Args) {
+    return sendExpr(argString(Scheme, Args, 1), argString(Scheme, Args, 2)) ? s7_t(Scheme)
+                                                                            : s7_f(Scheme);
 }
 
 // Priority is a property of a process in this extempore.
@@ -157,25 +159,25 @@ SchemeProcess* findLocalProcess(const std::string& Name) {
     return process;
 }
 
-pointer ipcSetPriority(scheme* Scheme, pointer Args) {
+pointer ipcSetPriority(s7_scheme* Scheme, pointer Args) {
     auto* process = findLocalProcess(argString(Scheme, Args, 1));
     if (!process) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     process->setPriority(argInt(Scheme, Args, 2));
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer ipcGetPriority(scheme* Scheme, pointer Args) {
+pointer ipcGetPriority(s7_scheme* Scheme, pointer Args) {
     auto* process = findLocalProcess(argString(Scheme, Args, 1));
     if (!process) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     return mk_integer(Scheme, process->getPriority());
 }
 
-pointer getNameOfCurrentProcess(scheme* Scheme, pointer Args) {
-    return mk_string(Scheme, Scheme->m_process->getName().c_str());
+pointer getNameOfCurrentProcess(s7_scheme* Scheme, pointer Args) {
+    return mk_string(Scheme, SchemeProcess::I()->getName().c_str());
 }
 
 }  // namespace

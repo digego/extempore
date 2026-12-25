@@ -40,7 +40,7 @@
 
 namespace extemp::ffi {
 
-void initSchemeFFI(scheme* Scheme);
+void initSchemeFFI(s7_scheme* Scheme);
 
 // What (quit) does: flushes stdout, finalises an offline render's WAV, removes
 // the .nrepl-port file and ends the process without running destructors.

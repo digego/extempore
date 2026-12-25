@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-struct scheme;
+struct Interpreter;
 
 namespace extemp::nrepl {
 
@@ -57,7 +57,7 @@ void tellEditors(const Event& Of);
 
 // Run Request on the calling task thread (the process Scheme belongs to), then
 // delete it. Every request gets exactly one done, sent from here.
-void runRequest(scheme* Scheme, Request* Req, std::uint64_t MaxDuration);
+void runRequest(Interpreter* Scheme, Request* Req, std::uint64_t MaxDuration);
 
 // While one is alive, the calling task thread isn't working on a request: what
 // a callback in the middle of one prints or logs goes to the console, and not

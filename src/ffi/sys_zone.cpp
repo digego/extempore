@@ -44,44 +44,44 @@ namespace extemp::ffi {
 
 namespace {
 
-pointer createMallocZone(scheme* Scheme, pointer Args) {
-    if (Args == Scheme->NIL) {
+pointer createMallocZone(s7_scheme* Scheme, pointer Args) {
+    if (Args == s7_nil(Scheme)) {
         return mk_cptr(Scheme, extemp::zones::llvm_zone_create(uint64_t{1024} * 100));
     }
     return mk_cptr(Scheme, extemp::zones::llvm_zone_create(argInt(Scheme, Args, 1)));
 }
 
-pointer defaultMallocZone(scheme* Scheme, pointer Args) {
-    return mk_cptr(Scheme, Scheme->m_process->getDefaultZone());
+pointer defaultMallocZone(s7_scheme* Scheme, pointer Args) {
+    return mk_cptr(Scheme, SchemeProcess::I()->getDefaultZone());
 }
 
-pointer destroyMallocZone(scheme* Scheme, pointer Args) {
+pointer destroyMallocZone(s7_scheme* Scheme, pointer Args) {
     llvm_zone_t* ptr = reinterpret_cast<llvm_zone_t*>(argCptr(Scheme, Args, 1));
-    if (pair_cdr(Args) != Scheme->NIL) {
+    if (pair_cdr(Args) != s7_nil(Scheme)) {
         llvm_destroy_zone_after_delay(ptr, argInt(Scheme, Args, 2));
     } else {
         extemp::zones::llvm_zone_destroy(ptr);
     }
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer resetMallocZone(scheme* Scheme, pointer Args) {
+pointer resetMallocZone(s7_scheme* Scheme, pointer Args) {
     llvm_zone_t* zone = reinterpret_cast<llvm_zone_t*>(argCptr(Scheme, Args, 1));
     extemp::zones::llvm_zone_reset(zone);
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer peekMemoryZone(scheme* Scheme, pointer Args) {
+pointer peekMemoryZone(s7_scheme* Scheme, pointer Args) {
     return mk_cptr(Scheme, extemp::zones::llvm_peek_zone_stack());
 }
 
-pointer popMemoryZone(scheme* Scheme, pointer Args) {
+pointer popMemoryZone(s7_scheme* Scheme, pointer Args) {
     return mk_cptr(Scheme, extemp::zones::llvm_pop_zone_stack());
 }
 
-pointer pushMemoryZone(scheme* Scheme, pointer Args) {
+pointer pushMemoryZone(s7_scheme* Scheme, pointer Args) {
     extemp::zones::llvm_push_zone_stack(reinterpret_cast<llvm_zone_t*>(argCptr(Scheme, Args, 1)));
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
 }  // namespace

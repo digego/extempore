@@ -48,22 +48,22 @@ namespace extemp::ffi {
 
 namespace {
 
-pointer asciiColor(scheme* Scheme, pointer Args) {
+pointer asciiColor(s7_scheme* Scheme, pointer Args) {
     schemeWriteColor(Scheme, bool(argInt(Scheme, Args, 1)), unsigned(argInt(Scheme, Args, 2)),
                      unsigned(argInt(Scheme, Args, 3)));
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer emit(scheme* Scheme, pointer Args) {
+pointer emit(s7_scheme* Scheme, pointer Args) {
     const int lgth = list_length(Scheme, Args);
     pointer io = list_ref(Scheme, lgth - 1, Args);
 
-    if (s7_is_output_port(Scheme->sc, io)) {
+    if (s7_is_output_port(Scheme, io)) {
         pointer a = Args;
         for (int i = 0; i < lgth - 1; ++i) {
             pointer arg = pair_car(a);
             if (is_string(arg)) {
-                s7_display(Scheme->sc, arg, io);
+                s7_display(Scheme, arg, io);
             }
             a = pair_cdr(a);
         }
@@ -73,14 +73,14 @@ pointer emit(scheme* Scheme, pointer Args) {
     std::stringstream ss;
     if (!is_string(io)) {
         ffiPrintError("emit accepts only string arguments");
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     ss << string_value(io);
     for (int i = 0; i < lgth - 1; ++i) {
         pointer arg = pair_car(Args);
         if (!is_string(arg)) {
             ffiPrintError("emit accepts only string arguments");
-            return Scheme->F;
+            return s7_f(Scheme);
         }
         ss << string_value(arg);
         Args = pair_cdr(Args);
@@ -103,8 +103,8 @@ void exitExtempore(int Status) {
 
 namespace {
 
-pointer exit_extempore(scheme* Scheme, pointer Args) {
-    exitExtempore((Args != Scheme->NIL) ? int(argInt(Scheme, Args, 1)) : 0);
+pointer exit_extempore(s7_scheme* Scheme, pointer Args) {
+    exitExtempore((Args != s7_nil(Scheme)) ? int(argInt(Scheme, Args, 1)) : 0);
 }
 
 }  // namespace

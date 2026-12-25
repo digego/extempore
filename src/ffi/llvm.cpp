@@ -71,6 +71,7 @@
 #include "EXTLLVM.h"
 #include "IRPreamble.h"
 #include "EXTRegex.h"
+#include "SchemeProcess.h"
 #include "UNIV.h"
 
 #include <algorithm>
@@ -112,16 +113,16 @@ llvm::Module* jitCompile(const std::string& String, const CompileOptions& Option
 // the compile thread could be using. A primitive which reads them is registered
 // as locked<primitive>, unless it has to wait for that thread: then it takes
 // the lock itself, for less than all of its work.
-template <foreign_func Primitive> pointer locked(scheme* Scheme, pointer Args) {
+template <s7_function Primitive> pointer locked(s7_scheme* Scheme, pointer Args) {
     return jit::getThreadSafeContext().withContextDo(
         [&](llvm::LLVMContext*) { return Primitive(Scheme, Args); });
 }
 
 // The address of a compiled function. The first time one of a module's is
 // wanted is when LLVM generates its machine code.
-uint64_t functionAddress(scheme* Scheme, const std::string& Name) {
+uint64_t functionAddress(s7_scheme* Scheme, const std::string& Name) {
     uint64_t address = 0;
-    jit::offThread(*Scheme->m_process, [&] { address = jit::getFunctionAddress(Name); });
+    jit::offThread(*SchemeProcess::I(), [&] { address = jit::getFunctionAddress(Name); });
     return address;
 }
 
@@ -161,13 +162,13 @@ ir_preamble::Entries sPreamble;
 std::mutex sPreambleMutex;
 bool sRuntimeHelpersLoaded = false;
 
-pointer optimizeCompiles(scheme* Scheme, pointer Args) {
-    jit::OPTIMIZE_COMPILES = (argAt(Scheme, Args, 1) == Scheme->T);
-    return Scheme->T;
+pointer optimizeCompiles(s7_scheme* Scheme, pointer Args) {
+    jit::OPTIMIZE_COMPILES = (argAt(Scheme, Args, 1) == s7_t(Scheme));
+    return s7_t(Scheme);
 }
 
-pointer optimizationLevel(scheme* Scheme, pointer Args) {
-    if (Args == Scheme->NIL) {
+pointer optimizationLevel(s7_scheme* Scheme, pointer Args) {
+    if (Args == s7_nil(Scheme)) {
         return mk_integer(Scheme, jit::OPTIMIZATION_LEVEL);
     }
     // Set optimization level (0-3)
@@ -218,30 +219,30 @@ void instrumentForASan(llvm::Module& M) {
 }
 #endif
 
-pointer jitCompileIRString(scheme* Scheme, pointer Args) {
+pointer jitCompileIRString(s7_scheme* Scheme, pointer Args) {
     const std::string ir(argString(Scheme, Args, 1));
     const CompileOptions options;
     llvm::Module* modulePtr = nullptr;
-    jit::offThread(*Scheme->m_process, [&] { modulePtr = jitCompile(ir, options); });
+    jit::offThread(*SchemeProcess::I(), [&] { modulePtr = jitCompile(ir, options); });
     if (!modulePtr) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     return mk_cptr(Scheme, modulePtr);
 }
 
-pointer ff_set_name(scheme* Scheme, pointer Args) {
+pointer ff_set_name(s7_scheme* Scheme, pointer Args) {
     pointer x = argAt(Scheme, Args, 1);
     // In the s7 adapter, foreign functions don't expose their raw function pointer.
     // This is a no-op for now — ff_set_name/ff_get_name are used for debugging only.
     (void)x;
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer ff_get_name(scheme* Scheme, pointer Args) {
+pointer ff_get_name(s7_scheme* Scheme, pointer Args) {
     pointer x = argAt(Scheme, Args, 1);
     // Return the s7 function name if available
     if (s7_is_function(x)) {
-        char* name = s7_object_to_c_string(Scheme->sc, x);
+        char* name = s7_object_to_c_string(Scheme, x);
         pointer result = mk_string(Scheme, name ? name : "#<unknown>");
         free(name);
         return result;
@@ -249,18 +250,18 @@ pointer ff_get_name(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, "#<unknown>");
 }
 
-pointer get_function(scheme* Scheme, pointer Args) {
+pointer get_function(s7_scheme* Scheme, pointer Args) {
     auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
     if (!func) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     return mk_cptr(Scheme, const_cast<llvm::Function*>(func));
 }
 
-pointer get_globalvar(scheme* Scheme, pointer Args) {
+pointer get_globalvar(s7_scheme* Scheme, pointer Args) {
     auto var(extemp::jit::getGlobalVariable(argString(Scheme, Args, 1)));
     if (!var) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     return mk_cptr(Scheme, const_cast<llvm::GlobalVariable*>(var));
 }
@@ -269,7 +270,7 @@ pointer get_globalvar(scheme* Scheme, pointer Args) {
 // string, measured with the JIT's DataLayout: the layout every compiled module
 // gets.  The string must be self-contained: a %named type would parse as a
 // fresh opaque struct, so the caller expands named types first.
-pointer get_type_size(scheme* Scheme, pointer Args) {
+pointer get_type_size(s7_scheme* Scheme, pointer Args) {
     const char* type_str = argString(Scheme, Args, 1);
     long size = -1;
     jit::getThreadSafeContext().withContextDo([&](llvm::LLVMContext* ctx) {
@@ -282,7 +283,7 @@ pointer get_type_size(scheme* Scheme, pointer Args) {
         size = jit::JIT->getDataLayout().getTypeAllocSize(type).getFixedValue();
     });
     if (size < 0) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     return mk_integer(Scheme, size);
 }
@@ -294,20 +295,20 @@ llvm::StructType* getNamedType(const char* name) {
     return result;
 }
 
-pointer get_named_struct_size(scheme* Scheme, pointer Args) {
+pointer get_named_struct_size(s7_scheme* Scheme, pointer Args) {
     auto type(getNamedType(argString(Scheme, Args, 1)));
     if (!type) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     auto& DL = jit::JIT->getDataLayout();
     const long size = DL.getStructLayout(type)->getSizeInBytes();
     return mk_integer(Scheme, size);
 }
 
-pointer get_function_args(scheme* Scheme, pointer Args) {
+pointer get_function_args(s7_scheme* Scheme, pointer Args) {
     auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
     if (!func) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     std::vector<llvm::Type*> types{func->getReturnType()};
     const auto params = func->getFunctionType()->params();
@@ -317,15 +318,15 @@ pointer get_function_args(scheme* Scheme, pointer Args) {
     });
 }
 
-pointer get_function_varargs(scheme* Scheme, pointer Args) {
+pointer get_function_varargs(s7_scheme* Scheme, pointer Args) {
     auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
-    return (func && func->isVarArg()) ? Scheme->T : Scheme->F;
+    return (func && func->isVarArg()) ? s7_t(Scheme) : s7_f(Scheme);
 }
 
-pointer get_function_type(scheme* Scheme, pointer Args) {
+pointer get_function_type(s7_scheme* Scheme, pointer Args) {
     auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
     if (!func) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     std::string typestr;
     llvm::raw_string_ostream ss(typestr);
@@ -333,18 +334,18 @@ pointer get_function_type(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, ss.str().c_str());
 }
 
-pointer get_function_calling_conv(scheme* Scheme, pointer Args) {
+pointer get_function_calling_conv(s7_scheme* Scheme, pointer Args) {
     auto func(extemp::jit::getFunction(argString(Scheme, Args, 1)));
     if (!func) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     return mk_integer(Scheme, func->getCallingConv());
 }
 
-pointer get_global_variable_type(scheme* Scheme, pointer Args) {
+pointer get_global_variable_type(s7_scheme* Scheme, pointer Args) {
     auto var(extemp::jit::getGlobalVariable(argString(Scheme, Args, 1)));
     if (!var) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     std::string typestr;
     llvm::raw_string_ostream ss(typestr);
@@ -352,11 +353,11 @@ pointer get_global_variable_type(scheme* Scheme, pointer Args) {
     return mk_string(Scheme, ss.str().c_str());
 }
 
-pointer get_function_pointer(scheme* Scheme, pointer Args) {
+pointer get_function_pointer(s7_scheme* Scheme, pointer Args) {
     const std::string name(argString(Scheme, Args, 1));
     const auto addr = functionAddress(Scheme, name);
     if (!addr) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     return mk_cptr(Scheme, reinterpret_cast<void*>(addr));
 }
@@ -364,17 +365,17 @@ pointer get_function_pointer(scheme* Scheme, pointer Args) {
 // llvm:remove-function, llvm:remove-globalvar and llvm:erase-function are all
 // the same operation --- remove a JIT symbol and drop its global-map entry ---
 // so one body is registered under all three names.
-pointer remove_symbol_and_global(scheme* Scheme, pointer Args) {
+pointer remove_symbol_and_global(s7_scheme* Scheme, pointer Args) {
     const char* name = argString(Scheme, Args, 1);
     if (jit::removeSymbol(name)) {
         jit::removeFromGlobalMap(name);
-        return Scheme->T;
+        return s7_t(Scheme);
     }
-    return Scheme->F;
+    return s7_f(Scheme);
 }
 
 // Call a compiled function which takes no arguments and returns nothing.
-pointer llvm_call_void_native(scheme* Scheme, pointer Args) {
+pointer llvm_call_void_native(s7_scheme* Scheme, pointer Args) {
     const std::string name(argString(Scheme, Args, 1));
 
     auto addr = functionAddress(Scheme, name + "_native");
@@ -382,19 +383,19 @@ pointer llvm_call_void_native(scheme* Scheme, pointer Args) {
         // Try without _native suffix.
         addr = functionAddress(Scheme, name);
         if (!addr) {
-            return Scheme->F;
+            return s7_f(Scheme);
         }
     }
     auto p = reinterpret_cast<void (*)()>(addr);
     p();
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
 // Call a compiled function which takes no arguments and returns a pointer.
-pointer llvm_call_ptr_native(scheme* Scheme, pointer Args) {
+pointer llvm_call_ptr_native(s7_scheme* Scheme, pointer Args) {
     const auto addr = functionAddress(Scheme, std::string(argString(Scheme, Args, 1)));
     if (!addr) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     return mk_cptr(Scheme, reinterpret_cast<void* (*)()>(addr)());
 }
@@ -422,31 +423,31 @@ std::string floatConstant(const char* In, const llvm::fltSemantics& Semantics) {
     return std::format("{}0x1.{:013x}p{:+d}", sign, mantissa, exponent - 1023);
 }
 
-pointer llvm_convert_float_constant(scheme* Scheme, pointer Args) {
+pointer llvm_convert_float_constant(s7_scheme* Scheme, pointer Args) {
     return mk_string(
         Scheme, floatConstant(argString(Scheme, Args, 1), llvm::APFloat::IEEEsingle()).c_str());
 }
 
-pointer llvm_convert_double_constant(scheme* Scheme, pointer Args) {
+pointer llvm_convert_double_constant(s7_scheme* Scheme, pointer Args) {
     return mk_string(
         Scheme, floatConstant(argString(Scheme, Args, 1), llvm::APFloat::IEEEdouble()).c_str());
 }
 
-pointer llvm_count(scheme* Scheme, pointer Args) {
+pointer llvm_count(s7_scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, jit::LLVM_COUNT);
 }
 
-pointer llvm_count_set(scheme* Scheme, pointer Args) {
+pointer llvm_count_set(s7_scheme* Scheme, pointer Args) {
     jit::LLVM_COUNT = argInt(Scheme, Args, 1);
     return llvm_count(Scheme, Args);
 }
 
-pointer llvm_count_inc(scheme* Scheme, pointer Args) {
+pointer llvm_count_inc(s7_scheme* Scheme, pointer Args) {
     ++jit::LLVM_COUNT;
     return llvm_count(Scheme, Args);
 }
 
-pointer callClosure(scheme* Scheme, pointer Args) {
+pointer callClosure(s7_scheme* Scheme, pointer Args) {
     uint32_t* const* closure = reinterpret_cast<uint32_t**>(argCptr(Scheme, Args, 1));
     if (!closure) {
         throw ScmRuntimeError("null closure pointer");
@@ -455,7 +456,7 @@ pointer callClosure(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, (*fptr)(closure[0], argInt(Scheme, Args, 2)));
 }
 
-pointer printLLVMFunction(scheme* Scheme, pointer Args) {
+pointer printLLVMFunction(s7_scheme* Scheme, pointer Args) {
     const char* name = argString(Scheme, Args, 1);
     auto func(extemp::jit::getFunction(name));
     if (!func) {
@@ -465,10 +466,10 @@ pointer printLLVMFunction(scheme* Scheme, pointer Args) {
     llvm::raw_string_ostream ss(str);
     ss << *func;
     puts(ss.str().c_str());
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer llvm_print_all_closures(scheme* Scheme, pointer Args)  // TODO
+pointer llvm_print_all_closures(s7_scheme* Scheme, pointer Args)  // TODO
 {
     std::string rgx(argString(Scheme, Args, 1));
     rgx += "_.*";
@@ -483,10 +484,10 @@ pointer llvm_print_all_closures(scheme* Scheme, pointer Args)  // TODO
             }
         }
     }
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer llvm_print_all_modules(scheme* Scheme, pointer Args)  // TODO
+pointer llvm_print_all_modules(s7_scheme* Scheme, pointer Args)  // TODO
 {
     for (auto module : jit::getModules()) {
         std::string str;
@@ -494,10 +495,10 @@ pointer llvm_print_all_modules(scheme* Scheme, pointer Args)  // TODO
         ss << *module;
         printf("\n---------------------------------------------------\n%s", ss.str().c_str());
     }
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer llvm_print_closure(scheme* Scheme, pointer Args)  // TODO
+pointer llvm_print_closure(s7_scheme* Scheme, pointer Args)  // TODO
 {
     auto fname(argString(Scheme, Args, 1));
     for (auto module : jit::getModules()) {
@@ -512,7 +513,7 @@ pointer llvm_print_closure(scheme* Scheme, pointer Args)  // TODO
             }
         }
     }
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
 // The function the last compile of the closure Name gave it, or "".
@@ -529,12 +530,12 @@ std::string closureLastName(const char* Name) {
     return last_name;
 }
 
-pointer llvm_closure_last_name(scheme* Scheme, pointer Args) {
+pointer llvm_closure_last_name(s7_scheme* Scheme, pointer Args) {
     const std::string name = closureLastName(argString(Scheme, Args, 1));
-    return name.empty() ? Scheme->F : mk_string(Scheme, name.c_str());
+    return name.empty() ? s7_f(Scheme) : mk_string(Scheme, name.c_str());
 }
 
-pointer llvm_disasm(scheme* Scheme, pointer Args) {
+pointer llvm_disasm(s7_scheme* Scheme, pointer Args) {
     const int lgth = list_length(Scheme, Args);
     int syntax = (lgth > 1) ? int(argInt(Scheme, Args, 2)) : 1;
     if (syntax > 1) {
@@ -567,7 +568,7 @@ bool defineJITSymbol(const char* name, void* addr) {
     return true;
 }
 
-pointer bind_symbol(scheme* Scheme, pointer Args) {
+pointer bind_symbol(s7_scheme* Scheme, pointer Args) {
     auto library(argCptr(Scheme, Args, 1));
     auto sym(argString(Scheme, Args, 2));
 
@@ -577,12 +578,12 @@ pointer bind_symbol(scheme* Scheme, pointer Args) {
     auto ptr(dlsym(library, sym));
 #endif
     if (ptr && defineJITSymbol(sym, ptr)) [[likely]] {
-        return Scheme->T;
+        return s7_t(Scheme);
     }
-    return Scheme->F;
+    return s7_f(Scheme);
 }
 
-pointer update_mapping(scheme* Scheme, pointer Args) {
+pointer update_mapping(s7_scheme* Scheme, pointer Args) {
     auto sym(argString(Scheme, Args, 1));
     auto ptr(argCptr(Scheme, Args, 2));
 
@@ -596,29 +597,29 @@ pointer update_mapping(scheme* Scheme, pointer Args) {
 std::mutex LLVM_ALIAS_TABLE_MUTEX;
 std::unordered_map<std::string, std::string> LLVM_ALIAS_TABLE;
 
-pointer add_llvm_alias(scheme* Scheme, pointer Args) {
+pointer add_llvm_alias(s7_scheme* Scheme, pointer Args) {
     std::string alias(argString(Scheme, Args, 1));
     std::string target(argString(Scheme, Args, 2));
     const std::lock_guard<std::mutex> lock(LLVM_ALIAS_TABLE_MUTEX);
     LLVM_ALIAS_TABLE[std::move(alias)] = std::move(target);
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer get_llvm_alias(scheme* Scheme, pointer Args) {
+pointer get_llvm_alias(s7_scheme* Scheme, pointer Args) {
     const std::string alias(argString(Scheme, Args, 1));
     std::string target;
     {
         const std::lock_guard<std::mutex> lock(LLVM_ALIAS_TABLE_MUTEX);
         const auto iter(LLVM_ALIAS_TABLE.find(alias));
         if (iter == LLVM_ALIAS_TABLE.end()) {
-            return Scheme->F;
+            return s7_f(Scheme);
         }
         target = iter->second;
     }
     return mk_string(Scheme, target.c_str());
 }
 
-pointer get_named_type(scheme* Scheme, pointer Args) {
+pointer get_named_type(s7_scheme* Scheme, pointer Args) {
     const char* name = argString(Scheme, Args, 1);
     if (name[0] == '%') {
         ++name;
@@ -644,19 +645,19 @@ pointer get_named_type(scheme* Scheme, pointer Args) {
         ss << " }";
         return mk_string(Scheme, (ss.str() + std::string(ptrDepth, '*')).c_str());
     }
-    return Scheme->NIL;
+    return s7_nil(Scheme);
 }
 
-pointer list_modules(scheme* Scheme, pointer Args) {
+pointer list_modules(s7_scheme* Scheme, pointer Args) {
     // ORC keeps multiple modules. Expose the stored metadata clones.
     return makeList(Scheme, jit::getModules(),
                     [&](llvm::Module* module) { return mk_cptr(Scheme, module); });
 }
 
-pointer export_llvmmodule_bitcode(scheme* Scheme, pointer Args) {
+pointer export_llvmmodule_bitcode(s7_scheme* Scheme, pointer Args) {
     auto m(reinterpret_cast<llvm::Module*>(argCptr(Scheme, Args, 1)));
     if (!m) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     auto filename(argString(Scheme, Args, 2));
 #ifdef _WIN32
@@ -688,11 +689,11 @@ pointer export_llvmmodule_bitcode(scheme* Scheme, pointer Args) {
     llvm::raw_fd_ostream ss(filename, errcode, llvm::sys::fs::OF_None);
     if (errcode) {
         log::error(log::jit, "could not write bitcode to {}: {}", filename, errcode.message());
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     llvm::WriteBitcodeToFile(*m, ss);
 #endif
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
 long long llvm_emitcounter = 0;  // guarded by the context's lock

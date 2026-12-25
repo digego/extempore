@@ -1,59 +1,11 @@
 #include "SchemeFFIRegistry.h"
 #include "SchemeS7Private.h"
-#include <array>
 #include <atomic>
 #include <chrono>
 #include <format>
-#include <mutex>
 #include <string>
-#include <unordered_map>
 
 namespace {
-
-std::mutex s_wrapperMapMutex;
-std::unordered_map<s7_scheme*, scheme*> s_wrapperMap;
-
-}  // namespace
-
-scheme* scheme_wrapper_from_s7(s7_scheme* raw_sc) {
-    const std::lock_guard<std::mutex> lock(s_wrapperMapMutex);
-    const auto it = s_wrapperMap.find(raw_sc);
-    if (it != s_wrapperMap.end())
-        return it->second;
-    return nullptr;
-}
-
-void scheme_register_wrapper(s7_scheme* raw_sc, scheme* wrapper) {
-    const std::lock_guard<std::mutex> lock(s_wrapperMapMutex);
-    s_wrapperMap[raw_sc] = wrapper;
-}
-
-namespace {
-
-// mk-ff makes a Scheme function of a compiled one while the program runs. s7
-// doesn't tell a C function which of the function objects made from it is being
-// called, so each name needs a C function of its own: one of these, which looks
-// up the compiled code by its number. Atomics give us a happens-before between
-// the store in mk_foreign_func_named and the load here, with no mutex.
-constexpr int MAX_FFI_FUNCS = 4096;
-std::atomic<foreign_func> s_ffiTable[MAX_FFI_FUNCS];
-
-template <int N> s7_pointer compiled_function(s7_scheme* raw_sc, s7_pointer args) {
-    return s_ffiTable[N].load(std::memory_order_acquire)(scheme_wrapper_from_s7(raw_sc), args);
-}
-
-template <int... Is>
-constexpr std::array<s7_function, sizeof...(Is)>
-make_compiled_function_table(std::integer_sequence<int, Is...>) {
-    return {{compiled_function<Is>...}};
-}
-
-const auto s_compiledFunctions =
-    make_compiled_function_table(std::make_integer_sequence<int, MAX_FFI_FUNCS>{});
-
-// The number each name has.
-std::mutex s_ffiSlotMutex;
-std::unordered_map<std::string, int> s_ffiSlots;
 
 s7_pointer lenient_string_ref(s7_scheme* sc, s7_pointer args) {
     s7_pointer s = s7_car(args);
@@ -79,7 +31,7 @@ int64_t steady_nanoseconds() {
 }
 
 // Every evaluation's time limit starts here.
-void set_call_times(scheme* sc, uint64_t start_time, uint64_t end_time) {
+void set_call_times(Interpreter* sc, uint64_t start_time, uint64_t end_time) {
     sc->call_start_time = start_time;
     sc->call_end_time = end_time;
     if (extemp::univ::MODE == extemp::univ::Mode::Render) [[unlikely]] {
@@ -93,66 +45,35 @@ void report_uncaught_error(const char* message) {
     extemp::log::emit(extemp::log::Level::Error, {}, message);
 }
 
-void begin_hook(s7_scheme* raw_sc, bool* val) {
-    scheme* wrapper = scheme_wrapper_from_s7(raw_sc);
-    if (!wrapper)
-        return;
-    if (wrapper->running_serial != 0 &&
-        wrapper->interrupt_serial.load(std::memory_order_relaxed) == wrapper->running_serial) {
-        wrapper->stop_reason = scheme::StopReason::Interrupted;
-        *val = true;
-        return;
+}  // namespace
+
+bool scheme_should_stop(Interpreter* sc) {
+    if (sc->running_serial != 0 &&
+        sc->interrupt_serial.load(std::memory_order_relaxed) == sc->running_serial) {
+        sc->stop_reason = Interpreter::StopReason::Interrupted;
+        return true;
     }
     uint64_t now = extemp::univ::TIME;
     if (extemp::univ::MODE == extemp::univ::Mode::Render) [[unlikely]] {
         // An offline render holds audio time still while a task runs, so the
         // limit is counted in wall time from the start of the call.
-        const double elapsed = double(steady_nanoseconds() - wrapper->call_wall_start) / 1e9;
-        now = wrapper->call_start_time + uint64_t(elapsed * extemp::univ::SAMPLE_RATE);
+        const double elapsed = double(steady_nanoseconds() - sc->call_wall_start) / 1e9;
+        now = sc->call_start_time + uint64_t(elapsed * extemp::univ::SAMPLE_RATE);
     }
-    if (wrapper->call_end_time > 0 && now > wrapper->call_end_time) {
+    if (sc->call_end_time > 0 && now > sc->call_end_time) {
         // s7 abandons the evaluation without raising an error, so say so here.
         extemp::log::error("evaluation stopped at its time limit ({} ms over)",
-                           (now - wrapper->call_end_time) * 1000 / extemp::univ::SAMPLE_RATE);
-        wrapper->stop_reason = scheme::StopReason::TimeLimit;
-        *val = true;
+                           (now - sc->call_end_time) * 1000 / extemp::univ::SAMPLE_RATE);
+        sc->stop_reason = Interpreter::StopReason::TimeLimit;
+        return true;
     }
+    return false;
 }
 
-}  // namespace
-
-// An interrupt and the time limit stop an evaluation through begin_hook, which
-// s7 calls every few thousand steps.  With it set, s7 also compiles closures and
-// do loops without its fast paths that loop in C, where the hook can't be
-// called (see Begin_Hook_Interval in s7.c).  So it is set once the runtime has
-// loaded: the xtlang compiler keeps those fast paths, and what is defined after
-// it can always be stopped.
-void scheme_enable_stops(scheme* sc) {
-    s7_set_begin_hook(sc->sc, begin_hook);
-}
-
-scheme* scheme_init_new() {
-    scheme* sc = new scheme{};
-
+Interpreter* scheme_init_new() {
+    auto* sc = new Interpreter{};
     sc->sc = s7_init();
-    if (!sc->sc) {
-        delete sc;
-        return nullptr;
-    }
-
-    scheme_register_wrapper(sc->sc, sc);
-
-    sc->NIL = s7_nil(sc->sc);
-    sc->T = s7_t(sc->sc);
-    sc->F = s7_f(sc->sc);
-    sc->EOF_OBJ = s7_eof_object(sc->sc);
-    sc->global_env = s7_rootlet(sc->sc);
-    sc->retcode = 0;
-    sc->value = sc->NIL;
-    sc->m_process = nullptr;
-    sc->call_default_time = uint64_t{44100} * 60;
-    sc->call_start_time = 0;
-    sc->call_end_time = 0;
+    sc->value = s7_nil(sc->sc);
 
     // The current input port is an empty one, not stdin. Nothing in Extempore
     // reads code from stdin, but *sys:toplevel-continuation* (which sys:sleep
@@ -271,19 +192,12 @@ scheme* scheme_init_new() {
     return sc;
 }
 
-void scheme_deinit(scheme* sc) {
-    if (sc && sc->sc) {
-        {
-            const std::lock_guard<std::mutex> lock(s_wrapperMapMutex);
-            s_wrapperMap.erase(sc->sc);
-        }
-        s7_free(sc->sc);
-        sc->sc = nullptr;
-    }
+void scheme_deinit(Interpreter* sc) {
+    s7_free(sc->sc);
     delete sc;
 }
 
-void scheme_note_ports(scheme* sc) {
+void scheme_note_ports(Interpreter* sc) {
     s7_pointer output = s7_current_output_port(sc->sc);
     if (output != sc->task_output) {
         sc->task_output = output;
@@ -291,7 +205,7 @@ void scheme_note_ports(scheme* sc) {
     }
 }
 
-void scheme_use_noted_ports(scheme* sc) {
+void scheme_use_noted_ports(Interpreter* sc) {
     s7_set_current_input_port(sc->sc, sc->no_input);
     s7_set_current_output_port(sc->sc, sc->task_output);
 }
@@ -337,7 +251,7 @@ s7_pointer apply_source(s7_scheme* s7, s7_pointer func, s7_pointer args) {
 // back too: s7 leaves stdin in its place when it stops an evaluation (at the
 // time limit, or for an interrupt), and the next sys:sleep would read from it
 // (see scheme_init_new).
-template <class Fn> void eval_with_error_trap(scheme* sc, Fn Eval) {
+template <class Fn> void eval_with_error_trap(Interpreter* sc, Fn Eval) {
     sc->retcode = 0;
 
     s7_pointer input_port = s7_current_input_port(sc->sc);
@@ -358,16 +272,16 @@ template <class Fn> void eval_with_error_trap(scheme* sc, Fn Eval) {
     s7_set_current_input_port(sc->sc, input_port);
     s7_gc_unprotect_at(sc->sc, gc_loc);
 
-    sc->value = result ? result : sc->NIL;
+    sc->value = result ? result : s7_nil(sc->sc);
 }
 
-void eval_with_error_trap(scheme* sc, const char* str) {
+void eval_with_error_trap(Interpreter* sc, const char* str) {
     eval_with_error_trap(sc, [&] { return eval_source(sc->sc, str, s7_int(strlen(str))); });
 }
 
 }  // namespace
 
-void scheme_load_file(scheme* sc, FILE* fin) {
+void scheme_load_file(Interpreter* sc, FILE* fin) {
     if (!fin)
         return;
 
@@ -380,7 +294,7 @@ void scheme_load_file(scheme* sc, FILE* fin) {
     fclose(fin);
 
     const uint64_t now = extemp::univ::TIME;
-    set_call_times(sc, now, now + sc->call_default_time * 10);
+    set_call_times(sc, now, now + DEFAULT_CALL_TIME * 10);
 
     // File loads stay on s7_load_c_string: it interleaves read and eval with
     // the file as the current input port, so error reports carry the line
@@ -391,97 +305,67 @@ void scheme_load_file(scheme* sc, FILE* fin) {
         sc, [&] { return s7_load_c_string(sc->sc, content.c_str(), s7_int(content.size())); });
 }
 
-void scheme_load_string(scheme* sc, const char* cmd, uint64_t start_time, uint64_t end_time) {
+void scheme_load_string(Interpreter* sc, const char* cmd, uint64_t start_time, uint64_t end_time) {
     set_call_times(sc, start_time, end_time);
 
     eval_with_error_trap(sc, cmd);
 }
 
-void scheme_call(scheme* sc, pointer func, pointer args, uint64_t start_time,
+void scheme_call(Interpreter* sc, pointer func, pointer args, uint64_t start_time,
                  uint64_t call_duration) {
     set_call_times(sc, start_time, start_time + call_duration);
     eval_with_error_trap(sc, [&] { return apply_source(sc->sc, func, args); });
 }
 
-void scheme_define(scheme* sc, pointer env, pointer symbol, pointer value) {
-    s7_define(sc->sc, env, symbol, value);
+pointer cons(s7_scheme* sc, pointer a, pointer b) {
+    return s7_cons(sc, a, b);
 }
 
-pointer cons(scheme* sc, pointer a, pointer b) {
-    return s7_cons(sc->sc, a, b);
+pointer mk_integer(s7_scheme* sc, long long num) {
+    return s7_make_integer(sc, num);
+}
+pointer mk_i64(s7_scheme* sc, long long num) {
+    return s7_make_integer(sc, num);
+}
+pointer mk_i32(s7_scheme* sc, int num) {
+    return s7_make_integer(sc, num);
+}
+pointer mk_i16(s7_scheme* sc, short num) {
+    return s7_make_integer(sc, num);
+}
+pointer mk_i8(s7_scheme* sc, char num) {
+    return s7_make_integer(sc, num);
+}
+pointer mk_i1(s7_scheme* sc, bool num) {
+    return s7_make_integer(sc, num ? 1 : 0);
+}
+pointer mk_real(s7_scheme* sc, double num) {
+    return s7_make_real(sc, num);
+}
+pointer mk_double(s7_scheme* sc, double num) {
+    return s7_make_real(sc, num);
+}
+pointer mk_float(s7_scheme* sc, float num) {
+    return s7_make_real(sc, static_cast<double>(num));
 }
 
-pointer mk_integer(scheme* sc, long long num) {
-    return s7_make_integer(sc->sc, num);
-}
-pointer mk_i64(scheme* sc, long long num) {
-    return s7_make_integer(sc->sc, num);
-}
-pointer mk_i32(scheme* sc, int num) {
-    return s7_make_integer(sc->sc, num);
-}
-pointer mk_i16(scheme* sc, short num) {
-    return s7_make_integer(sc->sc, num);
-}
-pointer mk_i8(scheme* sc, char num) {
-    return s7_make_integer(sc->sc, num);
-}
-pointer mk_i1(scheme* sc, bool num) {
-    return s7_make_integer(sc->sc, num ? 1 : 0);
-}
-pointer mk_real(scheme* sc, double num) {
-    return s7_make_real(sc->sc, num);
-}
-pointer mk_double(scheme* sc, double num) {
-    return s7_make_real(sc->sc, num);
-}
-pointer mk_float(scheme* sc, float num) {
-    return s7_make_real(sc->sc, static_cast<double>(num));
+pointer mk_rational(s7_scheme* sc, long long n, long long d) {
+    return s7_make_ratio(sc, n, d);
 }
 
-pointer mk_rational(scheme* sc, long long n, long long d) {
-    return s7_make_ratio(sc->sc, n, d);
+pointer mk_symbol(s7_scheme* sc, const char* name) {
+    return s7_make_symbol(sc, name);
 }
 
-pointer mk_symbol(scheme* sc, const char* name) {
-    return s7_make_symbol(sc->sc, name);
+pointer mk_string(s7_scheme* sc, const char* str) {
+    return s7_make_string(sc, str);
 }
 
-pointer mk_string(scheme* sc, const char* str) {
-    return s7_make_string(sc->sc, str);
+pointer mk_counted_string(s7_scheme* sc, const char* str, int len) {
+    return s7_make_string_with_length(sc, str, len);
 }
 
-pointer mk_counted_string(scheme* sc, const char* str, int len) {
-    return s7_make_string_with_length(sc->sc, str, len);
-}
-
-pointer mk_foreign_func_named(scheme* sc, foreign_func f, const char* name) {
-    const char* stableName = nullptr;
-    int slot = -1;
-    {
-        const std::lock_guard<std::mutex> lock(s_ffiSlotMutex);
-        const auto found = s_ffiSlots.find(name);
-        if (found != s_ffiSlots.end() || s_ffiSlots.size() < MAX_FFI_FUNCS) {
-            const auto entry = s_ffiSlots.emplace(name, int(s_ffiSlots.size())).first;
-            // s7 stores the name pointer rather than copying it, and
-            // unordered_map is node-based, so the key is a stable home for it
-            stableName = entry->first.c_str();
-            slot = entry->second;
-            s_ffiTable[slot].store(f, std::memory_order_release);
-        }
-    }
-    if (slot < 0) {
-        return s7_error(sc->sc, s7_make_symbol(sc->sc, "out-of-range"),
-                        s7_list(sc->sc, 2,
-                                s7_make_string(sc->sc, "too many foreign functions "
-                                                       "registered, cannot bind ~S"),
-                                s7_make_string(sc->sc, name)));
-    }
-    // Compiled code checks its own arguments, so this takes any number.
-    return s7_make_function(sc->sc, stableName, s_compiledFunctions[slot], 0, 0, true, nullptr);
-}
-
-pointer extemp::ffi::callPrimitive(s7_scheme* sc, pointer Args, foreign_func Body,
+pointer extemp::ffi::callPrimitive(s7_scheme* sc, pointer Args, s7_function Body,
                                    const char* Name) {
     s7_pointer type = nullptr;
     s7_pointer info = nullptr;
@@ -490,7 +374,7 @@ pointer extemp::ffi::callPrimitive(s7_scheme* sc, pointer Args, foreign_func Bod
         info = s7_list(sc, 1, s7_make_string(sc, std::format("{}: {}", Name, What).c_str()));
     };
     try {
-        return Body(scheme_wrapper_from_s7(sc), Args);
+        return Body(sc, Args);
     } catch (const ScmRuntimeError& e) {
         describe("wrong-type-arg", e.what());
     } catch (const std::exception& e) {
@@ -503,8 +387,8 @@ pointer extemp::ffi::callPrimitive(s7_scheme* sc, pointer Args, foreign_func Bod
     return s7_error(sc, type, info);
 }
 
-pointer mk_cptr(scheme* sc, void* p) {
-    return s7_make_c_pointer(sc->sc, p);
+pointer mk_cptr(s7_scheme* sc, void* p) {
+    return s7_make_c_pointer(sc, p);
 }
 
 pointer vector_elem(pointer vec, int ielem) {
@@ -604,8 +488,8 @@ int16_t i16value(pointer p) {
 int8_t i8value(pointer p) {
     return static_cast<int8_t>(ivalue(p));
 }
-bool i1value(scheme* sc, pointer p) {
-    return p == sc->T;
+bool i1value(s7_scheme* sc, pointer p) {
+    return p == s7_t(sc);
 }
 double r64value(pointer p) {
     return rvalue(p);
@@ -634,6 +518,6 @@ void* cptr_value(pointer p) {
     return s7_c_pointer(p);
 }
 
-pointer list_ref(scheme* sc, int pos, pointer a) {
-    return s7_list_ref(sc->sc, a, pos);
+pointer list_ref(s7_scheme* sc, int pos, pointer a) {
+    return s7_list_ref(sc, a, pos);
 }

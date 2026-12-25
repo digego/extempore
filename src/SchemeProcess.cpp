@@ -121,10 +121,9 @@ SchemeProcess::SchemeProcess(const std::string& LoadPath, const std::string& Nam
         m_loadPath.push_back('/');
     }
     m_scheme = scheme_init_new();
-    m_scheme->m_process = this;
     m_defaultZone = extemp::zones::llvm_zone_create(uint64_t{50} * 1024 *
                                                     1024);  // allocate default zone of 50M
-    m_maxDuration = m_scheme->call_default_time;
+    m_maxDuration = DEFAULT_CALL_TIME;
     FILE* initscm = fopen((m_loadPath + "runtime/init.xtm").c_str(), "r");
     if (!initscm) {
         log::error("could not open {}runtime/init.xtm, exiting", m_loadPath);
@@ -145,10 +144,10 @@ SchemeProcess::SchemeProcess(const std::string& LoadPath, const std::string& Nam
                sizeof(flag));
     setsockopt(m_serverSocket, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<char*>(&flag),
                sizeof(flag));
-    scheme_define(m_scheme, m_scheme->global_env, mk_symbol(m_scheme, "*callback*"),
-                  mk_cptr(m_scheme, mk_cb(this, SchemeProcess, schemeCallback)));
+    s7_define_variable(m_scheme->sc, "*callback*",
+                       mk_cptr(m_scheme->sc, mk_cb(this, SchemeProcess, schemeCallback)));
     m_extemporeCallback = mk_cb(this, SchemeProcess, extemporeCallback);
-    ffi::initSchemeFFI(m_scheme);
+    ffi::initSchemeFFI(m_scheme->sc);
     // Straight from s7, not through the foreign function table: the compiler
     // calls it at every step. It has to be a function s7 takes to be unsafe
     // (see s7_run_isolated).
@@ -439,7 +438,7 @@ void SchemeProcess::runCallback(const SchemeTask& Task) {
             scheme_call(m_scheme, func, pair_cdr(call->getValue()), now, Task.getMaxDuration());
         } else {
             std::stringstream ss;
-            univ::printSchemeCell(m_scheme, ss, call->getValue());
+            univ::printSchemeCell(m_scheme->sc, ss, call->getValue());
             log::error(log::scheme, "ignoring a callback request: {} is not callable", ss.str());
         }
     }
@@ -477,7 +476,7 @@ void SchemeProcess::evalForClient(const SchemeTask& Task) {
             ss << std::format("\n[extempore {:02}:{:02}:{:02}]: ", hours % 100, minutes % 60,
                               seconds % 60);
         }
-        univ::printSchemeCell(m_scheme, ss, m_scheme->value);
+        univ::printSchemeCell(m_scheme->sc, ss, m_scheme->value);
         answer = ss.str();
     }
     send(client, answer.c_str(), int(answer.length() + 1), 0);
@@ -522,7 +521,7 @@ void SchemeProcess::runDueCallbacks() {
 // as if nothing had happened. What the interpreter keeps for the task is
 // s7_run_isolated's to save, and the rest is saved here.
 void SchemeProcess::runInTask(const SchemeTask& Callback) {
-    scheme* const sc = m_scheme;
+    Interpreter* const sc = m_scheme;
     const int retcode = sc->retcode;
     const uint64_t callStart = sc->call_start_time;
     const uint64_t callEnd = sc->call_end_time;
@@ -580,7 +579,7 @@ void SchemeProcess::wake() {
 }
 
 void SchemeProcess::callInTurn(pointer Func) {
-    auto* call = new SchemeObj(m_scheme, cons(m_scheme, Func, m_scheme->NIL));
+    auto* call = new SchemeObj(this, s7_list(m_scheme->sc, 1, Func));
     SchemeTask task(m_maxDuration, call, "resumed", SchemeTask::Type::RESUMED);
     task.setSerial(m_currentSerial);
     pushTask(std::move(task));
@@ -600,7 +599,14 @@ void* SchemeProcess::taskImpl() {
     loadFile("runtime/xtc-bind.xtm", univ::SHARE_DIR);
     loadFile("runtime/xtc-codegen.xtm", univ::SHARE_DIR);
     loadFile("runtime/nrepl.xtm", univ::SHARE_DIR);
-    scheme_enable_stops(m_scheme);  // after the compiler: see scheme_enable_stops
+    // s7 calls this every few thousand steps. With it set, s7 also compiles
+    // closures and do loops without its fast paths that loop in C, where it
+    // can't be called (see Begin_Hook_Interval in s7.c). So it is set once the
+    // runtime has loaded: the xtlang compiler keeps those fast paths, and what
+    // is defined after it can always be stopped.
+    s7_set_begin_hook(m_scheme->sc, [](s7_scheme*, bool* Stop) {
+        *Stop = scheme_should_stop(sm_current->m_scheme);
+    });
     // only load extempore.xtm in primary process
     if (m_name == "primary") {
         const std::lock_guard<std::recursive_mutex> lock(m_guardMutex);

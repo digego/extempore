@@ -44,15 +44,15 @@ namespace extemp::ffi {
 
 namespace {
 
-pointer randomReal(scheme* Scheme, pointer Args) {
+pointer randomReal(s7_scheme* Scheme, pointer Args) {
     return mk_real(Scheme, xtc_randd());
 }
 
-pointer randomInt(scheme* Scheme, pointer Args) {
+pointer randomInt(s7_scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, xtc_rand1_i64(argInt(Scheme, Args, 1)));
 }
 
-pointer realToInteger(scheme* Scheme, pointer Args) {
+pointer realToInteger(s7_scheme* Scheme, pointer Args) {
     // int64_t, not uint64_t: casting a negative double to an unsigned type is
     // UB, and on ARM64 it saturates to 0 rather than wrapping
     return mk_integer(Scheme, int64_t(argReal(Scheme, Args, 1)));
@@ -115,22 +115,22 @@ void realToRatio(double Val, int64_t MaxDenom, int64_t& NumOut, int64_t& DenOut)
     DenOut = (den > 0) ? den : 1;
 }
 
-pointer realToRational(scheme* Scheme, pointer Args) {
+pointer realToRational(s7_scheme* Scheme, pointer Args) {
     int64_t num = 0;
     int64_t den = 1;
     realToRatio(argReal(Scheme, Args, 1), REAL_TO_RATIONAL_MAX_DENOM, num, den);
     return mk_rational(Scheme, num, den);
 }
 
-pointer rationalToReal(scheme* Scheme, pointer Args) {
+pointer rationalToReal(s7_scheme* Scheme, pointer Args) {
     return mk_real(Scheme, argReal(Scheme, Args, 1));
 }
 
-pointer integerToReal(scheme* Scheme, pointer Args) {
+pointer integerToReal(s7_scheme* Scheme, pointer Args) {
     return mk_real(Scheme, double(argInt(Scheme, Args, 1)));
 }
 
-pointer rationalToNumerator(scheme* Scheme, pointer Args) {
+pointer rationalToNumerator(s7_scheme* Scheme, pointer Args) {
     pointer rat = argAt(Scheme, Args, 1);
     if (!is_rational(rat)) {
         return mk_integer(Scheme, argInt(Scheme, Args, 1));
@@ -138,7 +138,7 @@ pointer rationalToNumerator(scheme* Scheme, pointer Args) {
     return mk_integer(Scheme, s7_numerator(rat));
 }
 
-pointer rationalToDenominator(scheme* Scheme, pointer Args) {
+pointer rationalToDenominator(s7_scheme* Scheme, pointer Args) {
     pointer rat = argAt(Scheme, Args, 1);
     if (!is_rational(rat)) {
         return mk_integer(Scheme, 1);

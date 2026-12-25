@@ -408,7 +408,7 @@ double frqRatio(double semitones) {
     return pow(2.0, (semitones / 12.0));
 }
 
-void printSchemeCell(scheme* _sc, std::stringstream& ss, pointer val, bool full,
+void printSchemeCell(s7_scheme* _sc, std::stringstream& ss, pointer val, bool full,
                      bool stringquotes) {
     if (val == nullptr) {
         ss << "-ERROR BAD POINTER-";
@@ -418,13 +418,13 @@ void printSchemeCell(scheme* _sc, std::stringstream& ss, pointer val, bool full,
     // Use s7's object->string for a general fallback, but handle common types
     // explicitly for formatting compatibility with the previous TinyScheme output.
 
-    if (val == _sc->NIL) {
+    if (val == s7_nil(_sc)) {
         ss << (full ? "()" : "NIL");
-    } else if (val == _sc->T) {
+    } else if (val == s7_t(_sc)) {
         ss << "#t";
-    } else if (val == _sc->F) {
+    } else if (val == s7_f(_sc)) {
         ss << "#f";
-    } else if (val == _sc->EOF_OBJ) {
+    } else if (val == s7_eof_object(_sc)) {
         ss << "#<EOF>";
     } else if (is_string(val)) {
         if (stringquotes) {
@@ -452,7 +452,7 @@ void printSchemeCell(scheme* _sc, std::stringstream& ss, pointer val, bool full,
     } else if (s7_is_byte_vector(val) || s7_is_int_vector(val) || s7_is_float_vector(val)) {
         // these hold raw numbers, not cells, so the walk below would read
         // them as pointers
-        char* repr = s7_object_to_c_string(_sc->sc, val);
+        char* repr = s7_object_to_c_string(_sc, val);
         ss << (repr ? repr : "#<VECTOR>");
         free(repr);
     } else if (is_vector(val)) {
@@ -492,19 +492,19 @@ void printSchemeCell(scheme* _sc, std::stringstream& ss, pointer val, bool full,
     } else if (is_closure(val)) {
         ss << "#<CLOSURE " << val << ">";
         if (full) {
-            char* repr = s7_object_to_c_string(_sc->sc, val);
+            char* repr = s7_object_to_c_string(_sc, val);
             if (repr) {
                 ss << " " << repr;
                 free(repr);
             }
         }
     } else if (is_proc(val) || is_foreign(val)) {
-        char* repr = s7_object_to_c_string(_sc->sc, val);
+        char* repr = s7_object_to_c_string(_sc, val);
         ss << (repr ? repr : "#<PROCEDURE>");
         free(repr);
     } else {
         // Fallback: use s7's object->string
-        char* repr = s7_object_to_c_string(_sc->sc, val);
+        char* repr = s7_object_to_c_string(_sc, val);
         if (repr) {
             ss << repr;
             free(repr);

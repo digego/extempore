@@ -62,11 +62,11 @@ regex::PatternPtr cachedPattern(const char* Pattern) {
     return *re;
 }
 
-pointer makeString(scheme* Scheme, std::string_view Text) {
+pointer makeString(s7_scheme* Scheme, std::string_view Text) {
     return mk_counted_string(Scheme, Text.data(), int(Text.size()));
 }
 
-pointer makeStrings(scheme* Scheme, const std::vector<std::string_view>& Texts) {
+pointer makeStrings(s7_scheme* Scheme, const std::vector<std::string_view>& Texts) {
     return makeList(Scheme, Texts, [&](std::string_view t) { return makeString(Scheme, t); });
 }
 
@@ -75,14 +75,14 @@ int regexExec(const regex::PatternPtr& Re, const regex::MatchDataPtr& MatchData,
     return regex::search(Re, MatchData, Data);
 }
 
-pointer regex_match(scheme* Scheme, pointer Args) {
+pointer regex_match(s7_scheme* Scheme, pointer Args) {
     const std::string_view data(argString(Scheme, Args, 1));
     const auto re(cachedPattern(argString(Scheme, Args, 2)));
     const auto matchData(matchDataFor(re));
-    return (regexExec(re, matchData, data) > 0) ? Scheme->T : Scheme->F;
+    return (regexExec(re, matchData, data) > 0) ? s7_t(Scheme) : s7_f(Scheme);
 }
 
-pointer regex_matched(scheme* Scheme, pointer Args) {
+pointer regex_matched(s7_scheme* Scheme, pointer Args) {
     const std::string_view data(argString(Scheme, Args, 1));
     const auto re(cachedPattern(argString(Scheme, Args, 2)));
     const auto matchData(matchDataFor(re));
@@ -95,7 +95,7 @@ pointer regex_matched(scheme* Scheme, pointer Args) {
     });
 }
 
-pointer regex_match_all(scheme* Scheme, pointer Args) {
+pointer regex_match_all(s7_scheme* Scheme, pointer Args) {
     std::string_view data(argString(Scheme, Args, 1));
     const auto re(cachedPattern(argString(Scheme, Args, 2)));
     const auto matchData(matchDataFor(re));
@@ -110,7 +110,7 @@ pointer regex_match_all(scheme* Scheme, pointer Args) {
     return makeStrings(Scheme, found);
 }
 
-pointer regex_split(scheme* Scheme, pointer Args) {
+pointer regex_split(s7_scheme* Scheme, pointer Args) {
     std::string_view data(argString(Scheme, Args, 1));
     const auto re(cachedPattern(argString(Scheme, Args, 2)));
     const auto matchData(matchDataFor(re));
@@ -130,7 +130,7 @@ pointer regex_split(scheme* Scheme, pointer Args) {
     return makeStrings(Scheme, pieces);
 }
 
-pointer regex_replace(scheme* Scheme, pointer Args) {
+pointer regex_replace(s7_scheme* Scheme, pointer Args) {
     const std::string_view data(argString(Scheme, Args, 1));
     const auto re(cachedPattern(argString(Scheme, Args, 2)));
     const std::string result = regex::replaceFirst(re, data, argString(Scheme, Args, 3));

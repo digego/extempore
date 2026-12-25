@@ -274,7 +274,7 @@ namespace {
 
 // (sys:telemetry-start), (sys:telemetry-start port) or (sys:telemetry-start
 // host port): what isn't given is telemetry::DEFAULT_HOST or DEFAULT_PORT.
-pointer telemetryStart(scheme* Scheme, pointer Args) {
+pointer telemetryStart(s7_scheme* Scheme, pointer Args) {
     std::string host = telemetry::DEFAULT_HOST;
     int port = telemetry::DEFAULT_PORT;
     if (is_pair(Args) && is_pair(pair_cdr(Args))) {
@@ -287,29 +287,29 @@ pointer telemetryStart(scheme* Scheme, pointer Args) {
     if (!telemetry::start(host, port, reason)) {
         throw std::runtime_error(reason);
     }
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer telemetryStop(scheme* Scheme, pointer /*Args*/) {
+pointer telemetryStop(s7_scheme* Scheme, pointer /*Args*/) {
     telemetry::stop();
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer telemetryRunning(scheme* Scheme, pointer /*Args*/) {
-    return telemetry::running() ? Scheme->T : Scheme->F;
+pointer telemetryRunning(s7_scheme* Scheme, pointer /*Args*/) {
+    return telemetry::running() ? s7_t(Scheme) : s7_f(Scheme);
 }
 
 // (sys:telemetry-wanted?): whether anyone is to hear of events, a display or
 // an editor.
-pointer telemetryWanted(scheme* Scheme, pointer /*Args*/) {
-    return telemetry::running() || nrepl::editorsWantEvents() ? Scheme->T : Scheme->F;
+pointer telemetryWanted(s7_scheme* Scheme, pointer /*Args*/) {
+    return telemetry::running() || nrepl::editorsWantEvents() ? s7_t(Scheme) : s7_f(Scheme);
 }
 
 // Arg as an OSC argument, its type on the end of Typetags and its value on
 // the end of Values: a string or symbol as a string, an integer as int32
 // (int64 if it needs it), another number as float32 and a boolean as T or F.
 // False, having added nothing, for anything else.
-bool appendArgument(scheme* Scheme, pointer Arg, std::string& Typetags, osc::Writer& Values) {
+bool appendArgument(s7_scheme* Scheme, pointer Arg, std::string& Typetags, osc::Writer& Values) {
     if (is_string(Arg)) {
         Values.string(telemetry::clipped(string_value(Arg), telemetry::MAX_STRING));
         Typetags += 's';
@@ -329,8 +329,8 @@ bool appendArgument(scheme* Scheme, pointer Arg, std::string& Typetags, osc::Wri
     } else if (is_number(Arg)) {
         Values.float32(float(rvalue(Arg)));
         Typetags += 'f';
-    } else if (Arg == Scheme->T || Arg == Scheme->F) {
-        Typetags += Arg == Scheme->T ? 'T' : 'F';
+    } else if (Arg == s7_t(Scheme) || Arg == s7_f(Scheme)) {
+        Typetags += Arg == s7_t(Scheme) ? 'T' : 'F';
     } else {
         return false;
     }
@@ -340,7 +340,7 @@ bool appendArgument(scheme* Scheme, pointer Arg, std::string& Typetags, osc::Wri
 // The message to Address with the arguments from Rest on, the first of which
 // is the caller's argument number Position, after the ones already in
 // Typetags and Values.
-osc::Writer messageWithArguments(scheme* Scheme, std::string_view Address, std::string Typetags,
+osc::Writer messageWithArguments(s7_scheme* Scheme, std::string_view Address, std::string Typetags,
                                  const osc::Writer& Values, pointer Rest, int Position) {
     osc::Writer values = Values;
     for (; is_pair(Rest); Rest = pair_cdr(Rest), ++Position) {
@@ -358,16 +358,16 @@ osc::Writer messageWithArguments(scheme* Scheme, std::string_view Address, std::
 // (sys:telemetry-send address arg ...): each argument as appendArgument
 // encodes it. Returns #f, having sent nothing, when telemetry isn't running:
 // callers needn't check first.
-pointer telemetrySend(scheme* Scheme, pointer Args) {
+pointer telemetrySend(s7_scheme* Scheme, pointer Args) {
     const std::string_view address = argString(Scheme, Args, 1);
     if (!osc_text::address_is_valid(address)) {
         ffiWrongType(1, "an OSC address");
     }
     if (!telemetry::running()) {
-        return Scheme->F;
+        return s7_f(Scheme);
     }
     telemetry::send(messageWithArguments(Scheme, address, ",", {}, pair_cdr(Args), 2));
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
 std::string_view eventName(pointer Name) {
@@ -379,7 +379,7 @@ std::string_view eventName(pointer Name) {
 }
 
 // A time or a duration in whole frames.
-int64_t argFrames(scheme* Scheme, pointer Args, int ArgN) {
+int64_t argFrames(s7_scheme* Scheme, pointer Args, int ArgN) {
     const double frames = argReal(Scheme, Args, ArgN);
     if (!(std::fabs(frames) < 9.0e18)) {
         ffiWrongType(ArgN, "a number of frames");
@@ -394,7 +394,7 @@ int64_t argFrames(scheme* Scheme, pointer Args, int ArgN) {
 // steps: a list of (sequence . n), as nrepl::Event has them, which are for
 // finding in code and so aren't sent to a display. Returns #f when there is
 // nobody to tell.
-pointer telemetryEvent(scheme* Scheme, pointer Args) {
+pointer telemetryEvent(s7_scheme* Scheme, pointer Args) {
     const std::string_view name = eventName(pair_car(Args));
     const int64_t time = argFrames(Scheme, Args, 2);
     const int64_t duration = argFrames(Scheme, Args, 3);
@@ -412,7 +412,7 @@ pointer telemetryEvent(scheme* Scheme, pointer Args) {
         nrepl::tellEditors(event);
     }
     if (!telemetry::running()) {
-        return editors ? Scheme->T : Scheme->F;
+        return editors ? s7_t(Scheme) : s7_f(Scheme);
     }
     osc::Writer values;
     values.string(name);
@@ -420,13 +420,13 @@ pointer telemetryEvent(scheme* Scheme, pointer Args) {
     values.int64(duration);
     telemetry::send(messageWithArguments(Scheme, "/extempore/event", ",shh", values,
                                          pair_cdr(pair_cdddr(Args)), 5));
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
 // (sys:telemetry-note call time duration): tells the editors which want events
 // that a note played by a call is to sound. The call is its atoms, with a space
 // between them.
-pointer telemetryNote(scheme* Scheme, pointer Args) {
+pointer telemetryNote(s7_scheme* Scheme, pointer Args) {
     const int64_t time = argFrames(Scheme, Args, 2);
     const int64_t duration = argFrames(Scheme, Args, 3);
     if (nrepl::editorsWantEvents()) {
@@ -435,7 +435,7 @@ pointer telemetryNote(scheme* Scheme, pointer Args) {
                             double(duration) / double(univ::SAMPLE_RATE),
                             {{argString(Scheme, Args, 1), 0}}});
     }
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
 }  // namespace

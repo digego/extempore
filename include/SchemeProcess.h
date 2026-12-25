@@ -130,7 +130,7 @@ class SchemeProcess {
     std::atomic<bool> m_running;
     EXTThread m_threadTask;
     EXTThread m_threadServer;
-    scheme* m_scheme;
+    Interpreter* m_scheme;
     uint64_t m_maxDuration;
     SOCKET m_serverSocket;
     task_queue_type m_taskQueue;  // in order of serial number
@@ -249,9 +249,9 @@ class SchemeProcess {
         return m_threadTask.getPriority();
     }
 
-    void addGlobalCptr(const char* Symbol, void* Ptr) {
-        scheme_define(m_scheme, m_scheme->global_env, mk_symbol(m_scheme, Symbol),
-                      mk_cptr(m_scheme, Ptr));
+    // Only the task thread may use it, apart from interrupt_serial.
+    Interpreter* interpreter() const {
+        return m_scheme;
     }
     void createSchemeTask(void* Arg, const std::string& label, SchemeTask::Type TaskType);
     // Delete Obj on this process's task thread. Any thread can call it.
@@ -315,15 +315,16 @@ class SchemeProcess {
 // which has finished with one sends it back (SchemeProcess::release).
 class SchemeObj {
   private:
-    scheme* m_scheme;
+    SchemeProcess* m_process;
     pointer m_value;
     s7_int m_gcLoc;
 
   public:
-    SchemeObj(scheme* Scheme, pointer Value)
-        : m_scheme(Scheme), m_value(Value), m_gcLoc(s7_gc_protect(Scheme->sc, Value)) {}
+    SchemeObj(SchemeProcess* Process, pointer Value)
+        : m_process(Process), m_value(Value),
+          m_gcLoc(s7_gc_protect(Process->interpreter()->sc, Value)) {}
     ~SchemeObj() {
-        s7_gc_unprotect_at(m_scheme->sc, m_gcLoc);
+        s7_gc_unprotect_at(m_process->interpreter()->sc, m_gcLoc);
     }
     SchemeObj(const SchemeObj&) = delete;
     SchemeObj& operator=(const SchemeObj&) = delete;
@@ -331,8 +332,8 @@ class SchemeObj {
     pointer getValue() const {
         return m_value;
     }
-    scheme* getScheme() const {
-        return m_scheme;
+    SchemeProcess* getProcess() const {
+        return m_process;
     }
 };
 

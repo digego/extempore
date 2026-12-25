@@ -45,12 +45,12 @@ namespace extemp::ffi {
 
 namespace {
 
-pointer setDSPClosure(scheme* Scheme, pointer Args) {
+pointer setDSPClosure(s7_scheme* Scheme, pointer Args) {
     AudioDevice::I()->setDSPClosure(cptr_value(pair_car(Args)));
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer setDSPMTClosure(scheme* Scheme, pointer Args) {
+pointer setDSPMTClosure(s7_scheme* Scheme, pointer Args) {
     // The index selects one of a fixed number of realtime worker slots; a
     // Scheme integer must never index past the table.
     const int64_t index = ivalue(pair_cadr(Args));
@@ -59,35 +59,35 @@ pointer setDSPMTClosure(scheme* Scheme, pointer Args) {
         throw std::runtime_error("thread index " + std::to_string(index) + " is outside 0.." +
                                  std::to_string(AudioDevice::MAX_RT_AUDIO_THREADS - 1));
     }
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer setDSPWrapper(scheme* Scheme, pointer Args) {
+pointer setDSPWrapper(s7_scheme* Scheme, pointer Args) {
     AudioDevice::I()->setDSPWrapper(dsp_f_ptr(cptr_value(pair_car(Args))));
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer setDSPMTWrapper(scheme* Scheme, pointer Args) {
+pointer setDSPMTWrapper(s7_scheme* Scheme, pointer Args) {
     AudioDevice::I()->setDSPMTWrapper(dsp_f_ptr_sum(cptr_value(pair_car(Args))),
                                       dsp_f_ptr(cptr_value(pair_cadr(Args))));
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer initMTAudio(scheme* Scheme, pointer Args) {
-    const bool zerolatency = (pair_cadr(Args) == Scheme->T);
+pointer initMTAudio(s7_scheme* Scheme, pointer Args) {
+    const bool zerolatency = (pair_cadr(Args) == s7_t(Scheme));
     std::string reason;
     if (!AudioDevice::I()->initMTAudio(int(ivalue(pair_car(Args))), zerolatency, reason)) {
         throw std::runtime_error(reason);
     }
-    return Scheme->T;
+    return s7_t(Scheme);
 }
 
-pointer getAudioLoad(scheme* Scheme, pointer Args) {
+pointer getAudioLoad(s7_scheme* Scheme, pointer Args) {
     return mk_real(Scheme, double(AudioDevice::getCPULoad()));
 }
 
 // (underflows . overflows) since startup, as counted by the audio callback
-pointer getAudioXruns(scheme* Scheme, pointer Args) {
+pointer getAudioXruns(s7_scheme* Scheme, pointer Args) {
     const auto counts = AudioDevice::I()->getXrunCounts();
     return cons(Scheme, mk_integer(Scheme, int64_t(counts.first)),
                 mk_integer(Scheme, int64_t(counts.second)));

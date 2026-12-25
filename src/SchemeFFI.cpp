@@ -43,7 +43,7 @@
 
 namespace extemp::ffi {
 
-void initSchemeFFI(scheme* sc) {
+void initSchemeFFI(s7_scheme* sc) {
     static const struct {
         const char* name;
         uint32_t value;
@@ -54,7 +54,7 @@ void initSchemeFFI(scheme* sc) {
         {"*au:in-channels*", univ::IN_CHANNELS},
     };
     for (const auto& elem : integerTable) {
-        scheme_define(sc, sc->global_env, mk_symbol(sc, elem.name), mk_integer(sc, elem.value));
+        s7_define_variable(sc, elem.name, mk_integer(sc, elem.value));
     }
     // No name is defined twice, so the order doesn't matter.
     const std::span<const FFIEntry> groups[] = {
@@ -64,7 +64,7 @@ void initSchemeFFI(scheme* sc) {
     };
     for (const auto& group : groups) {
         for (const auto& elem : group) {
-            s7_define_function(sc->sc, elem.name, elem.function, elem.required, elem.optional,
+            s7_define_function(sc, elem.name, elem.function, elem.required, elem.optional,
                                elem.rest, nullptr);
         }
     }

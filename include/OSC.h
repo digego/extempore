@@ -77,15 +77,15 @@ class OSC {
     OSC();
 
     // The OSC server for this interpreter, or null if none has been started.
-    static OSC* I(scheme* _sc);
+    static OSC* I(SchemeProcess* Process);
 
     // Encode a Scheme argument list onto Out, appending one type tag per value.
-    static void processArgs(pointer Arg, osc::Writer& Out, std::string& TypeTags, scheme* _sc,
+    static void processArgs(pointer Arg, osc::Writer& Out, std::string& TypeTags, s7_scheme* _sc,
                             char RealType);
 
-    static pointer registerScheme(scheme* _sc, pointer args);
-    static pointer set_real_type(scheme* _sc, pointer args);
-    static pointer set_msg_include_netaddr(scheme* _sc, pointer args);
+    static pointer registerScheme(s7_scheme* _sc, pointer args);
+    static pointer set_real_type(s7_scheme* _sc, pointer args);
+    static pointer set_msg_include_netaddr(s7_scheme* _sc, pointer args);
 
     UdpSocket& getSocket() {
         return m_socket;
@@ -116,7 +116,7 @@ class OSC {
     // One OSC server per interpreter. Registration happens on whichever thread
     // evaluates io:osc:start-server, while lookups happen from the scheduler
     // and from foreign functions, so the map needs a lock.
-    static std::map<scheme*, OSC*> SCHEME_MAP;
+    static std::map<SchemeProcess*, OSC*> SCHEME_MAP;
     static std::mutex SCHEME_MAP_MUTEX;
 
   private:
