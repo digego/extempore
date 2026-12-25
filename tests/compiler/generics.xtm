@@ -134,6 +134,19 @@
 (bind-func gagain_closure_test (lambda () (gagain_closure (lambda (x:i64) (* x 3)) 2)))
 (xtmtest-result (gagain_closure_test) 18)
 
+;; for each type it is used with, and when the call has its type
+(bind-func gagain_each:[i64,!a]* (lambda (x) 1))
+(bind-func gagain_each_apply (lambda (f:[i64,i8]* x) (f x)))
+(bind-func gagain_each_test
+  (lambda ()
+    (+ (gagain_each 1) (gagain_each 1.0) (gagain_each:[i64,float]* 1.0) (gagain_each_apply gagain_each:[i64,i8]* 1))))
+(xtmtest-result (gagain_each_test) 4)
+(bind-func gagain_each:[i64,!a]* (lambda (x) 2))
+(bind-func gagain_each_test
+  (lambda ()
+    (+ (gagain_each 1) (gagain_each 1.0) (gagain_each:[i64,float]* 1.0) (gagain_each_apply gagain_each:[i64,i8]* 1))))
+(xtmtest-result (gagain_each_test) 8)
+
 ;; one of any other type is an overload
 (bind-type GPair <!a,!b>)
 (bind-func goverload:[i64,GPair{!a,double}*]* (lambda (p) 1))
@@ -158,3 +171,35 @@
 (bind-func gvoice:[i64,GVoice{!b}*]* (lambda (v) (* (tref v 1) (tref v 2))))
 (bind-func gvoice_test (lambda () (gvoice (GVoice 1.0 2 3))))
 (xtmtest-result (gvoice_test) 6)
+
+;; constrain-genericfunc leaves only the types it's given
+(bind-func gconstrain:[!a,!a]* (lambda (x) (* x x)))
+(constrain-genericfunc gconstrain [i64,i64]* [double,double]*)
+(bind-func gconstrain_test (lambda (x:i64) (gconstrain x)))
+(xtmtest-result (gconstrain_test 3) 9)
+(xtmtest-compile-fails (bind-func gconstrain_other (lambda (x:i32) (gconstrain x))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; generic functions which call each other
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(bind-func geven:[i1,!a]* (lambda (n) (if (< n (convert 1)) #t (godd (- n (convert 1))))))
+(bind-func godd:[i1,!a]* (lambda (n) (if (< n (convert 1)) #f (geven (- n (convert 1))))))
+(bind-func geven_test (lambda (x:i64 y:double) (+ (* 10 (convert (geven x) i64)) (convert (godd y) i64))))
+(xtmtest-result (geven_test 4 3.0) 11)
+(xtmtest-result (geven_test 3 4.0) 0)
+
+;; a generic type in, and its type variable out
+(bind-func gfirst:[!a,GPair{!a,!b}*,i64]* (lambda (p n) (if (< n 1) (tref p 0) (gfirst_next p (- n 1)))))
+(bind-func gfirst_next:[!a,GPair{!a,!b}*,i64]* (lambda (p n) (gfirst p n)))
+(bind-func gfirst_test (lambda () (let ((p:GPair{double,i64}* (salloc))) (tfill! p 2.5 1) (gfirst p 3))))
+(xtmtest-result (gfirst_test) 2.5)
+
+;; when one of them doesn't compile, nor does what calls the other
+(bind-func gbroken:[i64,!a]* (lambda (x) (let ((y:i8 300)) (gbroken_next x))))
+(bind-func gbroken_next:[i64,!a]* (lambda (x) (if (< x (convert 1)) 5 (gbroken x))))
+(xtmtest-compile-fails (bind-func gbroken_test (lambda () (gbroken 0))))
+(xtmtest-compile-fails (bind-func gbroken_next_test (lambda () (gbroken_next 0))))
+(bind-func gbroken:[i64,!a]* (lambda (x) (gbroken_next (- x (convert 1)))))
+(bind-func gbroken_test (lambda () (gbroken 3)))
+(xtmtest-result (gbroken_test) 5)

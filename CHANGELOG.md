@@ -56,11 +56,17 @@ literal can come first in a comparison or a bitwise operation of any type:
 `(= 4 x)` and `(<< 1 x)` only compiled for an `i64`, and `(< 0.3 x)` for a
 `double`.
 
-Defining a generic function again replaces it. When one of its arguments was a
-closure or a tuple with a type variable in it, such as the `[!b,!a]*` of a
-`map`, the old one stayed in use. And overloads of one can differ only in a
-generic type's parameters or in whether an argument is a pointer, where the
-second replaced the first.
+Generic functions can call each other, which hung the compiler.
+
+Defining a generic function again replaces it for every type it is used with.
+Only the first of them compiled afterwards got the new version, a call with its
+type, such as `(f:[i64,i64]* x)`, kept the old one, and so did every call of a
+function with a type variable inside an argument's type, such as the `[!b,!a]*`
+of a `map`.
+
+Overloads of a generic function can differ only in a generic type's parameters
+or in whether an argument is a pointer, where the second replaced the first. And
+`constrain-genericfunc` works: it ended in an error, and changed nothing.
 
 A `tref`, `aref` or `vref` of something which isn't a tuple, an array or a
 vector, and a `tset!` whose index is a variable, say what is wrong, where they

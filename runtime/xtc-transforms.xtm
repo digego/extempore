@@ -794,32 +794,13 @@ Continue executing `body' forms until `test-expression' returns #f"
 (define *xtc:globals:mathbinaryaritylist* '(* - / + % bitwise-and bitwise-or bitwise-eor bitwise-shift-left bitwise-shift-right))
 (define *xtc:globals:lambdaslist* '(lambda lambdas lambdaz lambdah))
 
+;; (name:type arg ...), or #f if NAME isn't an overloaded or generic function
 (define xtc:desugar:transform-typed-poly
   (lambda (ast inbody?)
-    (let* ((head-str (symbol->string (car ast)))
-           (p (regex:type-split head-str ":")))
-      (cond
-        ((xtc:cache:get-polyfunc-candidate
-          (car p) (xtc:codegen:get-type-from-pretty-str (cadr p)))
-         (cons (xtc:cache:get-polyfunc-candidate
-                (car p) (xtc:codegen:get-type-from-pretty-str (cadr p)))
-               (xtc:desugar:first-transform (cdr ast) inbody?)))
-        ((xtc:cache:genericfunc-exists? (car p))
-         (let ((ptrdepth (xtc:codegen:get-ptr-depth (cadr p))))
-           (xtc:bind:specialize-genericfunc (car p) (cadr p))
-           (cons
-            (string->symbol (xtc:codegen:add-ptr-depth (string-append (car p) "_poly_" (cname-encode (cadr p))) (- ptrdepth 1)))
-            (xtc:desugar:first-transform (cdr ast) inbody?))))
-        ((xtc:cache:polyfunc-exists? (car p))
-         (let* ((t (if (xtc:cache:typealias-exists? (cadr p))
-                       (xtc:cache:get-typealias-type (cadr p))
-                       (cadr p)))
-                (cname (cname-encode (xtc:codegen:get-base-type t)))
-                (ptrdepth (xtc:codegen:get-ptr-depth t)))
-           (cons
-            (string->symbol (string-append (car p) "_adhoc_" cname))
-            (xtc:desugar:first-transform (cdr ast) inbody?))))
-        (else #f)))))
+    (let* ((p (regex:type-split (symbol->string (car ast)) ":"))
+           (callee (xtc:driver:typed-function (car p) (cadr p))))
+      (and callee
+           (cons callee (xtc:desugar:first-transform (cdr ast) inbody?))))))
 
 ;; the argument of a form which takes one
 (define xtc:desugar:only-arg
@@ -1030,12 +1011,10 @@ Continue executing `body' forms until `test-expression' returns #f"
              (xtc:desugar:first-transform `(Cpxd ,(* 1.0 (string->number (cadr p))) ,(* 1.0 (string->number (caddr p)))) inbody?)))
           ((and (symbol? ast)
                 (regex:match? (symbol->string ast) ":\\$(\\[|<)"))
-           (let ((t (xtc:desugar:expand-generic-type ast)))
-             (if (xtc:cache:closure-exists? (symbol->string t))
-                 t
-                 (let ((p (regex:type-split (symbol->string t) "_poly_")))
-                   (xtc:bind:specialize-genericfunc (car p) (cname-decode (cadr p)))
-                   t))))
+           (let* ((t (xtc:desugar:expand-generic-type ast))
+                  (p (regex:type-split (symbol->string t) "_poly_")))
+             (or (xtc:driver:typed-function (car p) (cname-decode (cadr p)))
+                 t)))
           ((and (symbol? ast)
                 (regex:match? (symbol->string ast) ":(f)|(i)|(f32)|(f64)|(float)|(double)|(i1)|(i8)|(i64)|(i32)|(i64)"))
            (let ((p (regex:type-split (symbol->string ast) ":")))

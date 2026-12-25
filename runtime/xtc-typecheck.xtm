@@ -57,48 +57,8 @@ xtlang's `let' syntax is the same as Scheme"
                        (xtc:diagnostics:print-compiler-error "Try forcing a type. Ambiguous polymorphic function" ast))))
                 ((string-contains? ast-str ":")
                  (let ((p (string-split-on ast-str ":")))
-                   (cond ((xtc:cache:polyfunc-exists? (car p))
-                          (let* ((pname (car p))
-                                 (ptype-str (cadr p))
-                                 (ptype (xtc:codegen:get-type-from-pretty-str
-                                         (if (xtc:cache:typealias-exists? ptype-str)
-                                             (xtc:codegen:pretty-print-type (xtc:cache:get-typealias-type ptype-str))
-                                             ptype-str)))
-                                 (candidate (xtc:cache:get-polyfunc-candidate pname ptype)))
-                            (if candidate
-                                candidate
-                                (string->symbol (string-append pname "_adhoc_" (cname-encode (xtc:codegen:get-base-type ptype-str)))))))
-                         (else
-                          (let* ((ptrs (xtc:codegen:get-ptr-depth ast))
-                                 (gpoly? (xtc:cache:genericfunc-exists? (string->symbol (car p))))
-                                 (apoly? (xtc:cache:polyfunc-exists? (car p)))
-                                 (etype (cname-encode (xtc:codegen:get-base-type (cadr p)))))
-                            (if gpoly?
-                                (let ((pfunc-str (string-append (car p) "_poly_" etype)))
-                                  (if (not (xtc:cache:closure-exists? pfunc-str))
-                                      (let* ((arity (xtc:codegen:get-arity-from-pretty-closure (cadr p)))
-                                             (ptypes (xtc:cache:genericfunc-types (string->symbol (car p)) arity (cadr p)))
-                                             (tmp (if (not ptypes)
-                                                      (xtc:diagnostics:print-bad-arity-error ast)))
-                                             (code (caddr (cadr (xtc:cache:genericfunc-types (string->symbol (car p)) arity (cadr p)))))
-                                             (pfunc (string->symbol pfunc-str)))
-                                        (if (not (xtc:cache:closure-exists? pfunc-str))
-                                            (xtc:cache:register-new-closure pfunc-str
-                                                                            '()
-                                                                            *xtc:globals:default-zone-size*
-                                                                            ""
-                                                                            code))
-                                        (set! code `(let ((,pfunc ,code)) ,pfunc))
-                                        (xtc:driver:run pfunc code *xtc:globals:default-zone-size* #f #f (cons pfunc (string->symbol (cadr p))))
-                                        (xtc:cache:register-new-polyfunc (car p)
-                                                                         pfunc-str
-                                                                         (xtc:codegen:get-type-from-pretty-str (cadr p))
-                                                                         "")
-                                        pfunc))
-                                  (string->symbol pfunc-str))
-                                (if apoly?
-                                    (string->symbol (string-append (car p) "_adhoc_" etype))
-                                    (xtc:diagnostics:print-missing-identifier-error ast 'variable))))))))
+                   (or (xtc:driver:typed-function (car p) (cadr p))
+                       (xtc:diagnostics:print-missing-identifier-error ast 'variable))))
                 ((and (string-contains? ast-str "##")
                       (assq ast types)
                       (xtc:cache:polyfunc-exists? (xtc:codegen:get-base-type ast-str)))
@@ -109,35 +69,6 @@ xtlang's `let' syntax is the same as Scheme"
                    (if (not candidate)
                        (xtc:diagnostics:print-compiler-error (string-append "Bad type: " (xtc:codegen:pretty-print-type type) " for polymorphic function " (car nm)) ast))
                    candidate))
-                ((and (string-contains? ast-str "##")
-                      (assq ast types))
-                 (let* ((nm (string-split-on ast-str "##"))
-                        (n1 (car nm))
-                        (type (cdr (assq ast types)))
-                        (ptype (xtc:codegen:pretty-print-type type))
-                        (cn (cname-encode ptype))
-                        (newn (string-append n1 "_poly_" cn)))
-                   (if (not (xtc:cache:closure-exists? newn))
-                       (let* ((arity (xtc:codegen:get-arity-from-pretty-closure ptype))
-                              (ptypes (xtc:cache:genericfunc-types (string->symbol n1) arity ptype))
-                              (tmp (if (not ptypes)
-                                       (xtc:diagnostics:print-bad-arity-error ast)))
-                              (code (caddr (cadr (xtc:cache:genericfunc-types (string->symbol n1) arity ptype))))
-                              (pfunc (string->symbol newn)))
-                         (if (not (xtc:cache:closure-exists? newn))
-                             (xtc:cache:register-new-closure newn
-                                                             '()
-                                                             *xtc:globals:default-zone-size*
-                                                             ""
-                                                             code))
-                         (set! code `(let ((,pfunc ,code)) ,pfunc))
-                         (xtc:driver:run pfunc code *xtc:globals:default-zone-size* #f #f (cons pfunc (string->symbol ptype)))
-                         (xtc:cache:register-new-polyfunc n1
-                                                          newn
-                                                          (xtc:codegen:get-type-from-pretty-str ptype)
-                                                          "")
-                         pfunc))
-                   (string->symbol newn)))
                 (else ast))))))
 
 
@@ -222,48 +153,17 @@ xtlang's `let' syntax is the same as Scheme"
                 (if (or (not (assq head types))
                         (null? (cdr (assq head types))))
                     (xtc:diagnostics:print-could-not-resolve-generic-type-error types ast))
-                (let* ((polyname-str (car (string-split-on (symbol->string head) "##")))
-                       (polyname (string->symbol polyname-str))
+                (let* ((name (car (string-split-on (symbol->string head) "##")))
                        (type (xtc:codegen:pretty-print-type (cdr (assq head types))))
-                       (cname (cname-encode type))
-                       (symp (string-split-on (symbol->string symname) "_poly_"))
-                       (symcname (if (null? (cdr symp)) "" (cadr symp)))
-                       (recursive? (and (string=? polyname-str (car symp))
-                                        (string=? cname symcname)))
-                       (arity (xtc:codegen:get-arity-from-pretty-closure type))
-                       (code (caddr (cadr (xtc:cache:genericfunc-types polyname arity type))))
-                       (exists (if (string=? type "") #f (xtc:cache:get-polyfunc-candidate (symbol->string polyname) (xtc:codegen:get-type-from-pretty-str type))))
-                       (typed-args (lambda ()
-                                     (map (lambda (jj)
-                                            (xtc:typecheck:add-types-to-source symname jj types envvars ast))
-                                          args))))
-                  (if (or (if exists
-                              (if (and (string-contains? (symbol->string exists) "_poly_")
-                                       (not *xtc:aot:current-output-port*)
-                                       (xtc:cache:genericfunc-src-changed polyname arity))
-                                  #f
-                                  #t)
-                              #f)
-                          recursive?)
-                      (if recursive?
-                          (ast:make-clrun symname (typed-args))
-                          (cons exists (typed-args)))
-                      (let* ((pfunc-str (string-append polyname-str "_poly_" (cname-encode type)))
-                             (pfunc (string->symbol pfunc-str)))
-                        (xtc:cache:genericfunc-src-compiled polyname arity)
-                        (if (not (xtc:cache:closure-exists? pfunc-str))
-                            (xtc:cache:register-new-closure pfunc-str
-                                                            '()
-                                                            *xtc:globals:default-zone-size*
-                                                            ""
-                                                            code))
-                        (set! code `(let ((,pfunc ,code)) ,pfunc))
-                        (xtc:driver:run pfunc code *xtc:globals:default-zone-size* #f #f (cons pfunc (string->symbol type)))
-                        (xtc:cache:register-new-polyfunc (symbol->string polyname)
-                                                         pfunc-str
-                                                         (xtc:codegen:get-type-from-pretty-str type)
-                                                         "")
-                        (cons pfunc (typed-args))))))
+                       (recursive? (string=? (symbol->string symname)
+                                             (string-append name "_poly_" (cname-encode type))))
+                       (callee (if recursive? symname (xtc:driver:instance name type)))
+                       (typed-args (map (lambda (jj)
+                                          (xtc:typecheck:add-types-to-source symname jj types envvars ast))
+                                        args)))
+                  (if recursive?
+                      (ast:make-clrun symname typed-args)
+                      (cons callee typed-args))))
                ;; inject polymorphic functions
                ((and (symbol? head)
                      (string-contains? (symbol->string head) "##"))

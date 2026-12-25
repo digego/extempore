@@ -1059,21 +1059,6 @@
 ;;
 (define *xtc:cache:genericfunc-cache* (make-hashtable 64))
 
-(define *xtc:cache:genericfunc-needs-update* '())
-
-(define xtc:cache:genericfunc-src-changed
-  (lambda (name arity)
-    (if (string? name) (set! name (string->symbol name)))
-    (let ((res (member (cons name arity) *xtc:cache:genericfunc-needs-update*)))
-      ;; (println 'name: name 'res: res)
-      (if res #t #f))))
-
-(define xtc:cache:genericfunc-src-compiled
-  (lambda (name arity)
-    (if (string? name) (set! name (string->symbol name)))
-    (set! *xtc:cache:genericfunc-needs-update*
-          (cl:remove-if (lambda (x) (equal? x (cons name arity))) *xtc:cache:genericfunc-needs-update*))))
-
 (define xtc:cache:genericfunc-apply-macros
   (lambda (ast)
     (cond ((atom? ast) ast)
@@ -1156,7 +1141,6 @@
           (if old
               (set-cdr! old (cdr new))
               (hashtable-set! *xtc:cache:genericfunc-cache* name-str (cons new entries)))
-          (set! *xtc:cache:genericfunc-needs-update* (cons (cons name arity) *xtc:cache:genericfunc-needs-update*))
           #t)))))
 
 ;; with an optional arity check

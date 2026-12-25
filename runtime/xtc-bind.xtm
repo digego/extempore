@@ -1097,15 +1097,20 @@ e.g.
         (or (llvm:call-ptr-func (string-append name "_getter"))
             '()))))
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;;
-;; very dodgy
-;; generic constraints
-;;
-;; simply forces supplied specialisations
-;; add to polys and remove gpoly
-;;
-;; for example
+;; compile the instances of the generic function SYM with TYPES
+(define xtc:bind:specialize-genericfunc
+  (lambda (sym . types)
+    (if (not (xtc:cache:genericfunc-exists? sym))
+        (xtc:diagnostics:print-missing-identifier-error sym "generic function"))
+    (for-each (lambda (t)
+                (xtc:driver:instance sym (if (regex:match? t "_poly_")
+                                             (cname-decode (cadr (regex:type-split t "_poly_")))
+                                             t)))
+              types)
+    #t))
+
+;; Compile them, and forget the generic function, so that it has no others. For
+;; example
 ;;
 ;; (bind-func test:[!a,!a]*
 ;;   (lambda (x) (* x x)))
@@ -1114,39 +1119,9 @@ e.g.
 ;;
 (define xtc:bind:constrain-genericfunc
   (lambda (sym . types)
-    ;; (println 'xtc:bind:constrain-genericfunc 'sym: sym types)
-    (if (not (xtc:cache:genericfunc-exists? (string->symbol sym)))
-        (xtc:diagnostics:print-missing-identifier-error sym "generic function")
-        (let ((printspec *xtc:globals:print-code-specialization-compiles*))
-          (set! *xtc:globals:print-code-specialization-compiles* #t)
-          (for-each
-           (lambda (t)
-             (if (regex:match? t "_poly_")
-                 (set! t (cname-decode (cadr (regex:type-split t "_poly_")))))
-             (let ((etype (cname-encode t)))
-               (if (not (xtc:cache:closure-exists? (string-append sym "_poly_" etype)))
-                   (let* ((arity (xtc:codegen:get-arity-from-pretty-closure t))
-                          (code (caddr (cadr (xtc:cache:genericfunc-types (string->symbol sym) arity t))))
-                          (pfunc (string->symbol (string-append sym "_poly_" etype))))
-                     ;; (println 'arity: arity 'code: code 'pfunc: pfunc)
-                     ;; pre-populate the closure cache for the new specialised func
-                     (if (not (xtc:cache:closure-exists? (symbol->string pfunc)))
-                         (xtc:cache:register-new-closure (symbol->string pfunc)
-                                                         '()
-                                                         *xtc:globals:default-zone-size*
-                                                         ""
-                                                         code))
-                     (set! code `(let ((,pfunc ,code)) ,pfunc))
-                     (xtc:driver:run pfunc code *xtc:globals:default-zone-size* #f #f (cons pfunc (string->symbol t)))
-                     (xtc:cache:register-new-polyfunc sym
-                                                      (symbol->string pfunc)
-                                                      (xtc:codegen:get-type-from-pretty-str t)
-                                                      "")
-                     pfunc))))
-           types)
-          (set! *xtc:globals:print-code-specialization-compiles* printspec)
-          (hashtable-delete! *xtc:cache:genericfunc-cache* sym)
-          #t))))
+    (apply xtc:bind:specialize-genericfunc sym types)
+    (hashtable-remove! *xtc:cache:genericfunc-cache* sym)
+    #t))
 
 (define-macro (constrain-genericfunc sym . args)
   (sys:wait-turn)
@@ -1159,46 +1134,6 @@ e.g.
 
 ;; old name (for compatibility)
 (define constrain-generic constrain-genericfunc)
-
-;; force specializations on a generic funtion
-(define xtc:bind:specialize-genericfunc
-  (lambda (sym . types)
-    ;; (println 'xtc:bind:specialize-genericfunc 'sym: sym types)
-    (if (not (xtc:cache:genericfunc-exists? (string->symbol sym)))
-        (xtc:diagnostics:print-missing-identifier-error sym "generic function")
-        (let ((printspec *xtc:globals:print-code-specialization-compiles*))
-          (set! *xtc:globals:print-code-specialization-compiles* #t)
-          (for-each
-           (lambda (t)
-             (if (regex:match? t "_poly_")
-                 (set! t (cname-decode (cadr (regex:type-split t "_poly_")))))
-             (let ((etype (cname-encode t)))
-               (if (not (xtc:cache:closure-exists? (string-append sym "_poly_" etype)))
-                   (let* ((arity (xtc:codegen:get-arity-from-pretty-closure t))
-                          (gftypes (xtc:cache:genericfunc-types (string->symbol sym) arity t))
-                          (res (if (not gftypes)
-                                   (xtc:diagnostics:print-compiler-error "Bad generic closure type:" (list sym t))))
-                          (code (caddr (cadr gftypes)))
-                          (pfunc (string->symbol (string-append sym "_poly_" etype))))
-                     ;; (println 'makesym etype 't: t)
-                     ;; (println 'arity: arity 'code: code 'pfunc: pfunc)
-                     ;; pre-populate the closure cache for the new specialised func
-                     (if (not (xtc:cache:closure-exists? (symbol->string pfunc)))
-                         (xtc:cache:register-new-closure (symbol->string pfunc)
-                                                         '()
-                                                         *xtc:globals:default-zone-size*
-                                                         ""
-                                                         code))
-                     (set! code `(let ((,pfunc ,code)) ,pfunc))
-                     (xtc:driver:run pfunc code *xtc:globals:default-zone-size* #f #f (cons pfunc (string->symbol t)))
-                     (xtc:cache:register-new-polyfunc sym
-                                                      (symbol->string pfunc)
-                                                      (xtc:codegen:get-type-from-pretty-str t)
-                                                      "")
-                     pfunc))))
-           types)
-          (set! *xtc:globals:print-code-specialization-compiles* printspec)
-          #t))))
 
 (define-macro (call-as-xtlang . expr)
   (sys:wait-turn)

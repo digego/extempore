@@ -246,6 +246,63 @@
                      "ret void\n"
                      "}\n\n"))))
 
+;; What a call to the closure NAME needs, which depends only on its TYPE: the
+;; variable which holds it, and the functions which call the closure in it. A
+;; list of (suffix . IR).
+(define xtc:driver:stubs
+  (lambda (name type)
+    (let ((sig (cdr type))
+          (variable (lambda (suffix)
+                      (cons suffix (string-append "@" name suffix " = dllexport global [1 x ptr] [ ptr null ]\n\n")))))
+      ;; there is no _scheme for a type which can't cross into Scheme
+      (filter cdr
+              (list (variable "_var")
+                    (variable "_var_zone")
+                    (cons "_getter" (string-append "define dllexport ccc ptr @" name "_getter() alwaysinline nounwind {\n"
+                                                   "entry:\n"
+                                                   "%ptr = getelementptr [1 x ptr], ptr @" name "_var, i32 0, i32 0\n"
+                                                   "%func = load ptr, ptr %ptr\n"
+                                                   "ret ptr %func\n}\n\n"))
+                    (cons "" (xtc:driver:thunk-ir name "" "fastcc" sig))
+                    (cons "_native" (xtc:driver:thunk-ir name "_native" "ccc" sig))
+                    (cons "_scheme" (xtc:driver:scheme-stub-ir
+                                     name sig
+                                     "%_zonei8 = call ccc ptr @llvm_peek_zone_stack()\n"
+                                     (xtc:driver:closure-call-ir name "%_zonei8" sig)))
+                    (cons "_callback" (xtc:driver:callback-ir name sig)))))))
+
+;; Compile PARTS of the closure NAME, each (suffix . IR), or add them to the
+;; library being compiled
+(define xtc:driver:compile-parts
+  (lambda (name parts)
+    (if *xtc:globals:print*
+        (for-each (lambda (part)
+                    (println '------------------------------compiling (string-append name (car part)) '----------------------------------->)
+                    (print-full-nq (cdr part)))
+                  parts))
+    (if *xtc:globals:compile*
+        (let ((jit? (not (xtc:aot:currently-compiling?))))
+          ;; an interrupted compile can leave IR in the queue, and some of the
+          ;; parts defined
+          (if jit? (xtc:codegen:reset-jit-compilation-queue))
+          (for-each (lambda (part)
+                      (llvm:erase-function (string-append name (car part)))
+                      (xtc:codegen:queue-ir-for-compilation (cdr part)))
+                    parts)
+          (if (and jit? (not (xtc:codegen:flush-jit-compilation-queue)))
+              (xtc:diagnostics:print-compiler-error "could not compile helper functions" (string->symbol name)))))))
+
+;; Give the closure NAME its TYPE. From then on other code can call it.
+(define xtc:driver:set-type
+  (lambda (name type)
+    (xtc:cache:set-closure-type name type)
+    ;; add to the AOT-header if we're precompiling
+    (xtc:aot:insert-closure-binding-details name
+                                            type
+                                            (xtc:cache:get-closure-zone-size name)
+                                            (xtc:cache:get-closure-docstring name)
+                                            (xtc:cache:get-closure-body name))))
+
 (define xtc:driver:run
   (lambda (symname code zone-size poly static . args)
     (xtc:driver:clear-pipeline-state)
@@ -357,96 +414,29 @@
              (xtc:codegen:pretty-print-type closure-type)
              0 "[static]"))
           (let* ((closure-type (cadr (xtc:codegen:ssa-temp))) ;; normal closure
-                 ;; Check if closure has a type. If not, this is first compilation and we need stubs.
-                 (compile-stub? (or (not (xtc:cache:closure-exists? symname-string))
-                                    (null? (xtc:cache:get-closure-type symname-string))))
-                 ;; Erase what this compile defines. An interrupt can stop one
-                 ;; before the closure has a type, with all of it defined.
-                 (_ (if *xtc:globals:compile*
-                        (for-each (lambda (part)
-                                    (llvm:erase-function (string-append symname-string part)))
-                                  (if compile-stub?
-                                      '("_setter" "_maker" "" "_native" "_getter" "_scheme" "_callback" "_var" "_var_zone")
-                                      '("_setter" "_maker")))))
+                 (compile-stubs? (not (xtc:cache:closure-exists? symname-string)))
                  (maker-ir (string-append "define dllexport ccc ptr @" symname-string "_maker"
                                           "(ptr %_zonei8) nounwind {\nentry:\n"
-                                          ;; "%_zone = bitcast ptr %_zonei8 to ptr\n"
-                                          ;; ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-                                          ;; ;; new lines for impz
                                           "%_zonei8Ptr = alloca ptr\n"
                                           "store ptr %_zonei8, ptr %_zonei8Ptr\n"
-                                          ;; ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
                                           fstr "}\n\n"))
-                 (setter-ir (string-append (if compile-stub?
-                                               (string-append "@" symname-string "_var = dllexport global [1 x ptr] [ ptr null ]\n\n"
-                                                              "@" symname-string "_var_zone = dllexport global [1 x ptr] [ ptr null ]\n\n")
-                                               "")
-                                           "define dllexport ccc void @" (string-append symname-string "_setter")
+                 (setter-ir (string-append "define dllexport ccc void @" symname-string "_setter"
                                            "() alwaysinline nounwind {\nentry:\n"
                                            "%_zonei8 = call ccc ptr @llvm_peek_zone_stack()\n"
                                            "%oldzone1 = getelementptr [1 x ptr], ptr @" symname-string "_var_zone, i32 0, i32 0\n"
                                            "%oldzone2 = load ptr, ptr %oldzone1\n"
                                            "store ptr %_zonei8, ptr %oldzone1\n"
-                                           ; existing code
                                            "%closure = call ccc ptr @" symname-string "_maker" "(ptr %_zonei8)\n"
                                            "store ptr %closure, ptr @" symname-string "_var\n"
-                                           ;; new code
                                            "; destroy oldzone if not null\n"
                                            "%test = icmp ne ptr %oldzone2, null\n"
                                            "br i1 %test, label %then, label %cont\n"
-                                           ;"then:\ncall ccc void @llvm_zone_destroy(ptr %oldzone3)\nbr label %cont\n"
                                            "then:\ncall ccc void @llvm_destroy_zone_after_delay(ptr %oldzone2, i64 441000)\nbr label %cont\n"
                                            "cont:\n"
-                                           "ret void\n}\n\n"))
-                 (stub-type (cdr closure-type))
-                 (getter-ir (string-append "define dllexport ccc ptr @" symname-string "_getter() alwaysinline nounwind {\n"
-                                           "entry:\n"
-                                           "%ptr = getelementptr [1 x ptr], ptr @" symname-string "_var, i32 0, i32 0\n"
-                                           "%func = load ptr, ptr %ptr\n"
-                                           "ret ptr %func\n}\n\n"))
-                 (callback-ir (xtc:driver:callback-ir symname-string stub-type))
-                 (scheme-stub-ir (xtc:driver:scheme-stub-ir
-                                  symname-string stub-type
-                                  "%_zonei8 = call ccc ptr @llvm_peek_zone_stack()\n"
-                                  (xtc:driver:closure-call-ir symname-string "%_zonei8" stub-type)))
-                 (stub-ir (xtc:driver:thunk-ir symname-string "" "fastcc" stub-type))
-                 (native-ir (xtc:driver:thunk-ir symname-string "_native" "ccc" stub-type)))
-            ;; an interrupted compile leaves its IR in the queue
-            (if (not (xtc:aot:currently-compiling?))
-                (xtc:codegen:reset-jit-compilation-queue))
-            (if *xtc:globals:print*
-                (println '------------------------------compiling 'maker----------------------------------->))
-            (if *xtc:globals:print* (print-full-nq maker-ir))
-            (if *xtc:globals:compile*
-                (xtc:codegen:queue-ir-for-compilation maker-ir))
-            (if *xtc:globals:print*
-                (println '--------------------------------compiling 'setter----------------------------------->))
-            (if *xtc:globals:print* (print-full-nq setter-ir))
-            (if *xtc:globals:compile*
-                (xtc:codegen:queue-ir-for-compilation setter-ir))
-            (if *xtc:globals:print*
-                (println '--------------------------------compiling 'getter----------------------------------->))
-            (if *xtc:globals:print* (print-full-nq getter-ir))
-            (if (and *xtc:globals:compile* compile-stub?)
-                (xtc:codegen:queue-ir-for-compilation getter-ir))
-            (if *xtc:globals:print*
-                (println '--------------------------------compiling 'stubs----------------------------------->))
-            (if *xtc:globals:print* (print-full-nq stub-ir))
-            (if *xtc:globals:print* (print-full-nq native-ir))
-            (if (and *xtc:globals:print* scheme-stub-ir) (print-full-nq scheme-stub-ir))
-            (if (and *xtc:globals:compile* compile-stub?)
-                (begin (xtc:codegen:queue-ir-for-compilation stub-ir)
-                       (xtc:codegen:queue-ir-for-compilation native-ir)
-                       (if scheme-stub-ir
-                           (xtc:codegen:queue-ir-for-compilation scheme-stub-ir))))
-            (if *xtc:globals:print*
-                (println '----------------------------compiling 'callback----------------------------------->))
-            (if *xtc:globals:print* (print-full-nq callback-ir))
-            (if (and *xtc:globals:compile* compile-stub?)
-                (xtc:codegen:queue-ir-for-compilation callback-ir))
-            (if (not (xtc:aot:currently-compiling?))
-                (if (not (xtc:codegen:flush-jit-compilation-queue))
-                    (xtc:diagnostics:print-compiler-error "could not compile helper functions" symname)))
+                                           "ret void\n}\n\n")))
+            (xtc:driver:compile-parts symname-string
+                                      (append (list (cons "_maker" maker-ir) (cons "_setter" setter-ir))
+                                              (if compile-stubs? (xtc:driver:stubs symname-string closure-type) '())))
             ;; before it has a type: an interrupt can come in between, and a
             ;; function which has a type gets called
             (if *xtc:globals:compile*
@@ -466,14 +456,8 @@
                                  (not (regex:match? adhoc-poly-name-string "(_poly_|_adhoc_)")))
                             (begin
                               (xtc:cache:update-closure-name adhoc-poly-name-string symname-string)
-                              (xtc:cache:set-closure-type symname-string closure-type-list)
                               (xtc:cache:set-closure-body symname-string code)
-                              ;; add to the AOT-header if we're precompiling
-                              (xtc:aot:insert-closure-binding-details symname-string
-                                                                      closure-type-list
-                                                                      (xtc:cache:get-closure-zone-size symname-string)
-                                                                      (xtc:cache:get-closure-docstring symname-string)
-                                                                      (xtc:cache:get-closure-body symname-string))
+                              (xtc:driver:set-type symname-string closure-type-list)
                               ;; Clear old polyfunc candidates of same type before adding new one
                               ;; This prevents accumulation of candidates that causes "ambiguous wrapper" errors
                               (let ((pfdata (hashtable-ref *xtc:cache:polyfunc-cache* adhoc-poly-name-string)))
@@ -482,14 +466,8 @@
                                                  (cl:remove-if (lambda (x) (equal? (vector-ref x 1) closure-type-list))
                                                                (vector-ref pfdata 0)))))
                               (eval `(bind-poly ,adhoc-poly-name ,symname) (interaction-environment)))
-                            (begin
-                              (xtc:cache:set-closure-type symname-string closure-type-list)
-                              ;; add to the AOT-header if we're precompiling
-                              (xtc:aot:insert-closure-binding-details symname-string
-                                                                      closure-type-list
-                                                                      (xtc:cache:get-closure-zone-size symname-string)
-                                                                      (xtc:cache:get-closure-docstring symname-string)
-                                                                      (xtc:cache:get-closure-body symname-string))))))
+                            (if (not (xtc:cache:closure-exists? symname-string))
+                                (xtc:driver:set-type symname-string closure-type-list)))))
                   (cond ((regex:match? symname-string "_poly_")
                          ;; (println 'spec: symname-string)
                          (xtc:diagnostics:print-bind-func-details-to-log
@@ -525,3 +503,65 @@
                         (*xtc:codegen:ls_var* *xtc:codegen:ls_var*)
                         (*xtc:globals:bound-lambdas* *xtc:globals:bound-lambdas*))
                        (apply run-fresh args)))))
+
+;; The instances of generic functions made so far for the outermost one under
+;; way, which is one of them: a list of (name type generic-function)
+(define *xtc:driver:instances* '())
+
+;; The function which NAME:TYPE stands for, or #f if NAME isn't an overloaded or
+;; generic function
+(define xtc:driver:typed-function
+  (lambda (name type)
+    (let ((type (if (xtc:cache:typealias-exists? type)
+                    (xtc:codegen:pretty-print-type (xtc:cache:get-typealias-type type))
+                    type)))
+      (cond ((xtc:cache:genericfunc-exists? name)
+             (xtc:driver:instance name type))
+            ((xtc:cache:polyfunc-exists? name)
+             (or (xtc:cache:get-polyfunc-candidate name (xtc:codegen:get-type-from-pretty-str type))
+                 (string->symbol (string-append name "_adhoc_" (cname-encode (xtc:codegen:get-base-type type))))))
+            (else #f)))))
+
+;; The function which the generic function NAME calls for TYPE, a pretty closure
+;; type: an overload written for that type, or an instance. The instance is
+;; compiled if there isn't one yet, or NAME has changed since.
+(define xtc:driver:instance
+  (lambda (name type)
+    (let* ((type-code (xtc:codegen:get-type-from-pretty-str type))
+           (known (xtc:cache:get-polyfunc-candidate name type-code))
+           (symbol (or known (string->symbol (string-append name "_poly_" (cname-encode type)))))
+           (instance (symbol->string symbol)))
+      (cond ((assoc instance *xtc:driver:instances*)
+             ;; a call back to one which is still being compiled needs its stubs
+             (if (not (xtc:cache:closure-exists? instance))
+                 (begin
+                   (xtc:driver:compile-parts instance (xtc:driver:stubs instance type-code))
+                   (xtc:driver:set-type instance type-code))))
+            ((or (not known) (string-contains? instance "_poly_"))
+             (let* ((entry (xtc:cache:genericfunc-types name (xtc:codegen:get-arity-from-pretty-closure type) type))
+                    (code (if entry
+                              (caddr (cadr entry))
+                              (xtc:diagnostics:print-compiler-error "Bad generic closure type:" (list name type)))))
+               (if (not (and known
+                             (or (xtc:aot:currently-compiling?)
+                                 (equal? code (xtc:cache:get-closure-body instance)))))
+                   (xtc:driver:compile-instance name instance type type-code code)))))
+      symbol)))
+
+(define xtc:driver:compile-instance
+  (lambda (name instance type type-code code)
+    (if (not (xtc:cache:closure-exists? instance))
+        (xtc:cache:register-new-closure instance '() *xtc:globals:default-zone-size* "" code))
+    (let* ((symbol (string->symbol instance))
+           (this (list instance type-code name))
+           (made (let-temporarily ((*xtc:driver:instances* (cons this *xtc:driver:instances*)))
+                                  (xtc:driver:run symbol `(let ((,symbol ,code)) ,symbol)
+                                                  *xtc:globals:default-zone-size* #f #f (cons symbol (string->symbol type)))
+                                  (xtc:cache:set-closure-body instance code)
+                                  (cons this (cl:remove this *xtc:driver:instances*)))))
+      ;; Calls can use them once all are compiled: if one of them fails, the
+      ;; others may call it.
+      (if (null? *xtc:driver:instances*)
+          (for-each (lambda (i) (xtc:cache:register-new-polyfunc (caddr i) (car i) (cadr i) ""))
+                    (reverse made))
+          (set! *xtc:driver:instances* made)))))
