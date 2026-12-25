@@ -373,8 +373,8 @@ void OSC::sendOSC(TaskI* task) {
     destination.sin_addr.s_addr = resolved;
 
     // Normally we send from the server socket, so replies come back to the
-    // port the user started the server on. A TCP-OSC server has no UDP socket,
-    // so fall back to a throwaway one.
+    // port the user started the server on. If that port couldn't be bound there
+    // is no such socket, so fall back to a throwaway one.
     UdpSocket fallback;
     UdpSocket* sendSocket = &osc->getSocket();
     if (!sendSocket->isOpen()) {
