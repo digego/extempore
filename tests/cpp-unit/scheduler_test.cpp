@@ -30,8 +30,8 @@ struct Body {
 
 void* spin_until_stopped(void* arg) {
     auto* body = static_cast<Body*>(arg);
-    body->entered = true;
     body->sawSelf = (EXTThread::activeThread() == body->self) && body->self->isCurrentThread();
+    body->entered = true;  // last: the test reads sawSelf once it sees this
     while (!body->self->stopRequested()) {
         std::this_thread::sleep_for(std::chrono::microseconds(200));
     }
