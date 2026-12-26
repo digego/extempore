@@ -92,6 +92,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 
 #include <AudioDevice.h>
@@ -1189,12 +1190,16 @@ const std::pair<const char*, void*> kRuntimeSymbols[] = {
     {"fp80_to_double_portable", (void*)&fp80_to_double_portable},
 #ifdef _WIN32
     // What ucrtbase.dll, which has the rest of the C library, doesn't export:
-    // these are inline in stdio.h.
+    // most of these are inline in stdio.h and math.h, and two have an
+    // underscore in front.
     {"printf", (void*)&printf},
     {"fprintf", (void*)&fprintf},
     {"sprintf", (void*)&sprintf},
     {"fscanf", (void*)&fscanf},
     {"sscanf", (void*)&sscanf},
+    {"hypotf", (void*)&hypotf},
+    {"strdup", (void*)&_strdup},
+    {"fileno", (void*)&_fileno},
 #endif
 };
 

@@ -68,6 +68,17 @@
       (and (< (strcoll "a" "b") 0) (= (strxfrm buf "abc" 8) 3)))))
 (xtmtest-result (test_c_strings) 1)
 
+;; no DLL on Windows exports these names
+(bind-func test_c_unexported
+  (lambda ()
+    (let ((copy (strdup "abc")) (file (fopen "std-test-d" "wb")))
+      (let ((good (and (= (strcmp copy "abc") 0) (= (hypotf 3.0 4.0) 5.0) (> (fileno file) -1))))
+        (free copy)
+        (fclose file)
+        (remove "std-test-d")
+        good))))
+(xtmtest-result (test_c_unexported) 1)
+
 (bind-func test_c_files
   (lambda ()
     (let ((file (fopen "std-test-a" "wb+")))
