@@ -1188,9 +1188,8 @@ const std::pair<const char*, void*> kRuntimeSymbols[] = {
     {"sys_slurp_file", (void*)&sys_slurp_file},
     {"fp80_to_double_portable", (void*)&fp80_to_double_portable},
 #ifdef _WIN32
-    // Inline functions of stdio.h there. The only DLL which exports them is
-    // msvcrt.dll, and its stdout and files aren't those of ucrtbase.dll, which
-    // putchar, fopen and the others come from.
+    // What ucrtbase.dll, which has the rest of the C library, doesn't export:
+    // these are inline in stdio.h.
     {"printf", (void*)&printf},
     {"fprintf", (void*)&fprintf},
     {"sprintf", (void*)&sprintf},
@@ -1340,16 +1339,22 @@ void initLLVM() {
     JIT->getExecutionSession().setErrorReporter(
         [](llvm::Error Err) { log::error(log::jit, "{}", llvm::toString(std::move(Err))); });
 
-    // Add DynamicLibrarySearchGenerator to make all process symbols available.
     auto& MainJD = JIT->getMainJITDylib();
+    const char prefix = JIT->getDataLayout().getGlobalPrefix();
+    using DLSG = llvm::orc::DynamicLibrarySearchGenerator;
+#ifdef _WIN32
+    // The C library which Extempore uses comes first. The search of the process
+    // takes a function from whichever DLL was loaded last, which can be
+    // msvcrt.dll, and a file which one library opens crashes the other.
+    MainJD.addGenerator(orExit(DLSG::Load("ucrtbase.dll", prefix)));
+#endif
+    // Add DynamicLibrarySearchGenerator to make all process symbols available.
     // The last two arguments are the defaults, spelt out. The header's own
     // default for the third is `nullptr`, which leaves unique_function's inline
     // storage unset, and GCC's -Wmaybe-uninitialized (an error here) fires when
     // the move is inlined into this function. `Fn()` zeroes the storage.
-    using DLSG = llvm::orc::DynamicLibrarySearchGenerator;
-    MainJD.addGenerator(
-        orExit(DLSG::GetForCurrentProcess(JIT->getDataLayout().getGlobalPrefix(),
-                                          DLSG::SymbolPredicate(), DLSG::AddAbsoluteSymbolsFn())));
+    MainJD.addGenerator(orExit(
+        DLSG::GetForCurrentProcess(prefix, DLSG::SymbolPredicate(), DLSG::AddAbsoluteSymbolsFn())));
 
     if (univ::MODE == univ::Mode::Session) {
         // a release's version is its tag, vN.N.N; a dev build's says how far past
